@@ -77,4 +77,35 @@ test.describe('Skins, colour modes, fullscreen overlays, and sidebar controls', 
     await toggleModules.click();
     await expect(toggleModules).toHaveAttribute('data-state', 'expanded');
   });
+
+  test('shows rich Instance, Node & Cluster tooltip dialog on hovering titlebar URL, supports pin and Escape', async ({ rabPage, product }) => {
+    await openNewUi(rabPage, product);
+
+    const site = rabPage.getByTestId('site');
+    await expect(site).toBeVisible();
+    expect(await site.evaluate((el) => ({ tag: el.tagName, href: el.getAttribute('href') }))).toEqual({
+      tag: 'BUTTON',
+      href: null,
+    });
+    await site.hover();
+
+    const dialog = rabPage.getByTestId('site-dialog');
+    await expect(dialog).toBeVisible();
+    const dialogUrlLink = rabPage.getByTestId('site-dialog-url');
+    await expect(dialogUrlLink).toHaveAttribute('href', /^https?:\/\//);
+    await expect(dialogUrlLink).toHaveAttribute('target', '_blank');
+    await expect(dialog).toContainText(new RegExp(product.name, 'i'));
+    await expect(rabPage.getByTestId('site-dialog-uptime')).toBeVisible();
+    await expect(rabPage.getByTestId('site-dialog-heap')).toBeVisible();
+    await expect(rabPage.getByTestId('site-dialog-paths')).toBeVisible();
+    const hasScroll = await rabPage.locator('.rab-n-site-pop-body').evaluate((el) => el.scrollHeight > el.clientHeight);
+    expect(hasScroll).toBe(false);
+
+    await site.click();
+    await rabPage.mouse.move(10, 10);
+    await expect(dialog).toBeVisible();
+
+    await rabPage.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+  });
 });

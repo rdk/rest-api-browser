@@ -43,7 +43,7 @@
   .rab-n-topbar { grid-template-columns: minmax(0, 1fr) auto; }
   .rab-n-top-center { display: none; }
 }
-.rab-n a.rab-n-site, .rab-n a.rab-n-site:link, .rab-n a.rab-n-site:visited {
+.rab-n .rab-n-site {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -58,13 +58,12 @@
   color: var(--rab-topbar-fg);
   font: 12.5px/1 var(--rab-mono);
   white-space: nowrap;
-  text-decoration: none;
+  cursor: pointer;
   transition: background var(--rab-ease), border-color var(--rab-ease);
 }
-.rab-n a.rab-n-site:hover {
+.rab-n .rab-n-site:hover {
   background: var(--rab-topbar-glass-hover);
   border-color: color-mix(in srgb, var(--rab-topbar-fg) 48%, transparent);
-  text-decoration: none;
 }
 .rab-n-site .rab-n-svg { flex: none; opacity: 0.85; }
 .rab-n-site-host { font-weight: 700; overflow: hidden; text-overflow: ellipsis; }

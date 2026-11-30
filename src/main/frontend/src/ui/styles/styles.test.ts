@@ -111,4 +111,22 @@ describe('ui/styles', () => {
     expect(classTipZ).toBeGreaterThan(modalZ);
     expect(uiTipZ).toBeGreaterThan(classTipZ);
   });
+
+  it('uses tokens only in site-dialog.css and keeps outer hover bridge unclipped', () => {
+    const css = stripComments(readStyle('site-dialog.css'));
+    expect(css).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+
+    const pop = css.match(/\.rab-n\s+\.rab-n-site-pop\s*\{([^}]*)\}/)?.[1] ?? '';
+    expect(pop).toMatch(/overflow:\s*visible\b/);
+    expect(pop).toMatch(/width:\s*min\(760px,/);
+
+    const bridge = css.match(/\.rab-n\s+\.rab-n-site-pop::after\s*\{([^}]*)\}/)?.[1] ?? '';
+    expect(bridge).toMatch(/top:\s*-\d+px/);
+    expect(bridge).toMatch(/height:\s*\d+px/);
+
+    const body = css.match(/\.rab-n-site-pop-body\s*\{([^}]*)\}/)?.[1] ?? '';
+    expect(body).toMatch(/overflow-y:\s*auto\b/);
+    expect(body).toMatch(/max-height:\s*calc\(100vh\s*-/);
+    expect(body).not.toMatch(/430px/);
+  });
 });

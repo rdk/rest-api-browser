@@ -38,7 +38,28 @@ test.describe('Agent REST APIs, OpenAPI 3.1, and MCP protocol', () => {
       const doc = (await res.json()) as { openapi?: string; paths?: Record<string, unknown> };
       expect(doc.openapi).toBe('3.1.0');
       expect(Object.keys(doc.paths || {}).length).toBeGreaterThan(5);
+      expect(doc.paths).toHaveProperty('/environment');
     }
+
+    const envRes = await rabApi.get(product.url('/rest/restbrowser/1/environment'));
+    expect(envRes.status()).toBe(200);
+    expect(envRes.headers()['cache-control'] || '').toContain('no-store');
+    const envJson = (await envRes.json()) as {
+      format?: number;
+      product?: { name?: string };
+      vm?: { version?: string };
+      heap?: { committed?: number };
+      cluster?: { nodeCount?: number };
+      paths?: { javaHome?: string };
+      runtime?: { bundlesTotal?: number };
+    };
+    expect(envJson.format).toBe(1);
+    expect(envJson.product?.name).toBeTruthy();
+    expect(envJson.vm?.version).toBeTruthy();
+    expect(envJson.heap?.committed).toBeGreaterThan(0);
+    expect(envJson.cluster?.nodeCount).toBeGreaterThanOrEqual(1);
+    expect(envJson.paths?.javaHome).toBeTruthy();
+    expect(envJson.runtime?.bundlesTotal).toBeGreaterThan(0);
 
     const opsRes = await rabApi.get(product.url('/rest/restbrowser/1/catalog/operations?limit=5'));
     expect(opsRes.status()).toBe(200);

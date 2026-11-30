@@ -69,6 +69,6 @@
   }
   .rab-n .rab-n-welcome-card:hover { transform: none; }
   .rab-n .rab-n-card, .rab-n .rab-n-check, .rab-n .rab-n-class-tip, .rab-n .rab-n-uitip { animation: none; }
-  .rab-n :is(.rab-n-about, .rab-n-tip) { transform: none; }
+  .rab-n :is(.rab-n-about, .rab-n-tip, .rab-n-site-pop) { transform: none; }
   .rab-n .rab-n-spinner { animation-duration: 1.8s; }
 }

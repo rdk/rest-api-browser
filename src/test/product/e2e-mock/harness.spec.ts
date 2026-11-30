@@ -83,6 +83,35 @@ test.describe('Offline mock harness UI & code intelligence', () => {
     await expect(page.getByTestId('search')).toBeVisible();
     await expect(page.getByTestId('node-id')).toHaveText('MOCK-NODE-1');
 
+    // Titlebar URL badge is a non-link button; hovering opens enlarged Instance, Node & Cluster tooltip dialog with link inside and no scrollbar
+    const sitePill = page.getByTestId('site');
+    await expect(sitePill).toHaveText('127.0.0.1');
+    expect(await sitePill.evaluate((el) => ({ tag: el.tagName, href: el.getAttribute('href') }))).toEqual({
+      tag: 'BUTTON',
+      href: null,
+    });
+    await sitePill.hover();
+    const siteDialog = page.getByTestId('site-dialog');
+    await expect(siteDialog).toBeVisible();
+    const dialogUrlLink = page.getByTestId('site-dialog-url');
+    await expect(dialogUrlLink).toHaveAttribute('href', 'http://127.0.0.1');
+    await expect(dialogUrlLink).toHaveAttribute('target', '_blank');
+    await expect(siteDialog).toContainText('Jira 11.3.13');
+    await expect(siteDialog).toContainText('Cluster · 2 nodes');
+    await expect(page.getByTestId('site-dialog-cluster')).toContainText('MOCK-NODE-1');
+    await expect(page.getByTestId('site-dialog-cluster')).toContainText('MOCK-NODE-2');
+    await expect(page.getByTestId('site-dialog-heap')).toContainText('512 MB / 2.0 GB');
+    await expect(page.getByTestId('site-dialog-paths')).toContainText('/var/atlassian/mock-shared');
+    await expect(page.getByTestId('site-dialog-scalpel')).toContainText('v0.5.0');
+    const hasScroll = await page.locator('.rab-n-site-pop-body').evaluate((el) => el.scrollHeight > el.clientHeight);
+    expect(hasScroll).toBe(false);
+
+    await sitePill.click();
+    await page.mouse.move(10, 10);
+    await expect(siteDialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(siteDialog).toBeHidden();
+
     // Open GET serverInfo
     await page.locator('[data-testid="op"][data-path="api/2/serverInfo"]').click();
     await expect(page.getByTestId('operation-path')).toHaveText('api/2/serverInfo');
@@ -243,6 +272,13 @@ test.describe('Offline mock harness UI & code intelligence', () => {
     await page.goto(harnessUrl('fail=system-admin-only&class=com.example.ServerInfoResource'));
     await expect(page.getByTestId('search')).toBeVisible();
     await expect(page.getByTestId('source-dialog')).toHaveCount(0);
+    await page.getByTestId('site').hover();
+    await expect(page.getByTestId('site-dialog')).toBeVisible();
+    await expect(page.getByTestId('site-dialog')).toContainText('Jira 11.3.13');
+    await expect(page.getByTestId('site-dialog-cluster')).toHaveCount(0);
+    await expect(page.getByTestId('site-dialog-paths')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await page.mouse.move(10, 10);
     await page.locator('[data-testid="op"][data-path="api/2/serverInfo"]').click();
     await expect(page.getByTestId('trace-in-scalpel')).toHaveCount(0);
     await expect(page.locator('.rab-n-request [role="tab"]', { hasText: 'Java' })).toHaveCount(0);

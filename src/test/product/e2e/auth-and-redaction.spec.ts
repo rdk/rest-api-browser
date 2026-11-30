@@ -20,6 +20,9 @@ test.describe('Authentication boundaries and header redaction', () => {
       const codeRes = await anon.get(product.url('/rest/restbrowser/1/code/search?q=Server'), { maxRedirects: 0 });
       expect([401, 403]).toContain(codeRes.status());
 
+      const envRes = await anon.get(product.url('/rest/restbrowser/1/environment'), { maxRedirects: 0 });
+      expect([401, 403]).toContain(envRes.status());
+
       const mcpRes = await anon.post(product.url('/rest/restbrowser/1/mcp'), {
         maxRedirects: 0,
         headers: { 'Content-Type': 'application/json' },

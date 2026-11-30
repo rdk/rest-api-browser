@@ -87,12 +87,15 @@ const ODD = 'no such?#%&$&', ODD_ENCODED = 'no%20such%3F%23%25%26%24%26';
             return { brand: attrs('[data-testid=brand]'), aboutLink: attrs('[data-testid=about] a'), version: attrs('[data-testid=version]'), classic: attrs('[data-testid=classic-link]') };
         })()`);
         const site = await b.evaluate(`(() => { const e = document.querySelector('.rab-n-topbar [data-testid=site]');
-            return e && { text: e.textContent, href: e.getAttribute('href'), target: e.target, center: Math.round(e.getBoundingClientRect().left + e.getBoundingClientRect().width / 2),
+            const link = document.querySelector('[data-testid=site-dialog] [data-testid=site-dialog-url]');
+            return e && { tag: e.tagName, href: e.getAttribute('href'), text: e.textContent,
+                linkHref: link && link.getAttribute('href'), linkTarget: link && link.target,
+                center: Math.round(e.getBoundingClientRect().left + e.getBoundingClientRect().width / 2),
                 bar: Math.round(document.querySelector('.rab-n-topbar').getBoundingClientRect().left + document.querySelector('.rab-n-topbar').getBoundingClientRect().width / 2) }; })()`);
-        c.check(`the header shows the product's base URL in the middle, without the protocol (${site && site.text})`,
-            !!site && site.text.length > 0 && !/^[a-z]+:\/\//i.test(site.text) && /^https?:\/\//.test(site.href)
-            && site.href.replace(/^https?:\/\//, '').replace(/\/$/, '') === site.text && Math.abs(site.center - site.bar) <= 2
-            && site.target === '_blank', site);
+        c.check(`the header shows the product's base URL button in the middle (link in dialog), without the protocol (${site && site.text})`,
+            !!site && site.tag === 'BUTTON' && !site.href && site.text.length > 0 && !/^[a-z]+:\/\//i.test(site.text)
+            && !!site.linkHref && /^https?:\/\//.test(site.linkHref) && site.linkHref.replace(/^https?:\/\//, '').replace(/\/$/, '') === site.text
+            && site.linkTarget === '_blank' && Math.abs(site.center - site.bar) <= 2, site);
         c.check('the header shows the brand button (GitHub link in About tooltip), version to releases, and classic UI',
             !!header.brand && header.brand.tag === 'BUTTON' && !header.brand.href
             && !!header.aboutLink && /^https:\/\/github\.com\/[^/]+\/[^/]+$/.test(header.aboutLink.href) && header.aboutLink.target === '_blank'

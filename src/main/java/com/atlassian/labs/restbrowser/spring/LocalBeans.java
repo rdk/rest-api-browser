@@ -7,6 +7,8 @@ import com.atlassian.labs.restbrowser.catalog.ModuleDiscovery;
 import com.atlassian.labs.restbrowser.catalog.OperationDetails;
 import com.atlassian.labs.restbrowser.catalog.OperationSource;
 import com.atlassian.labs.restbrowser.catalog.ProductAdapter;
+import com.atlassian.labs.restbrowser.inspect.ClusterInfoCollector;
+import com.atlassian.labs.restbrowser.inspect.EnvironmentInspector;
 import com.atlassian.plugin.Plugin;
 import com.atlassian.plugin.PluginAccessor;
 import com.atlassian.plugin.PluginInformation;
@@ -30,12 +32,24 @@ public class LocalBeans {
     public static final String LIVE_SCALPEL_KEY = "com.github.rdk.live-scalpel";
 
     public static String pluginVersion(PluginAccessor pluginAccessor) {
-        if (pluginAccessor == null) {
+        return installedPluginVersion(pluginAccessor, PLUGIN_KEY);
+    }
+
+    /** Returns the installed Live Scalpel plugin version when enabled, else empty string. */
+    public static String liveScalpelVersion(PluginAccessor pluginAccessor) {
+        if (!isLiveScalpelEnabled(pluginAccessor)) {
+            return "";
+        }
+        return installedPluginVersion(pluginAccessor, LIVE_SCALPEL_KEY);
+    }
+
+    private static String installedPluginVersion(PluginAccessor pluginAccessor, String key) {
+        if (pluginAccessor == null || key == null) {
             return "";
         }
         try {
-            Plugin own = pluginAccessor.getPlugin(PLUGIN_KEY);
-            PluginInformation info = own == null ? null : own.getPluginInformation();
+            Plugin plugin = pluginAccessor.getPlugin(key);
+            PluginInformation info = plugin == null ? null : plugin.getPluginInformation();
             String version = info == null ? null : info.getVersion();
             return version == null ? "" : version.trim();
         } catch (RuntimeException | LinkageError e) {
@@ -156,5 +170,10 @@ public class LocalBeans {
     public OperationSource operationSource(ModuleDiscovery discovery, JerseyModelSource jersey,
                                            PluginAccessor pluginAccessor, ProductAdapter productAdapter) {
         return new OperationSource(discovery, () -> jersey, pluginAccessor, productAdapter);
+    }
+
+    @Bean
+    public EnvironmentInspector environmentInspector() {
+        return new EnvironmentInspector(ClusterInfoCollector.forOsgi());
     }
 }

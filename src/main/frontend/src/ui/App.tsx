@@ -345,6 +345,7 @@ export function App({ baseUrl, classicUrl, product, version, siteUrl, user }: Pr
   return (
     <div class="rab-n" ref={root} style={{ height: height + 'px' }} data-skin={skin}>
       <TopBar
+        baseUrl={summary?.baseUrl ?? baseUrl}
         product={product}
         productLabel={productLabel}
         version={version}
@@ -356,6 +357,8 @@ export function App({ baseUrl, classicUrl, product, version, siteUrl, user }: Pr
         refreshing={refreshing}
         operationsCount={rows.length}
         modulesCount={summary?.modules.length}
+        summary={summary}
+        user={user}
         sourceDialogOpen={sourceTabs.open}
         sourceTabsCount={sourceTabs.tabs.length}
         skin={skin}

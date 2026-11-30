@@ -71,7 +71,7 @@ export function UiTipLayer({ rootRef }: { rootRef: { current: HTMLElement | null
 
     const findTarget = (node: EventTarget | null): HTMLElement | null => {
       if (!(node instanceof Element)) return null;
-      if (node.closest('[data-class-ref], .rab-n-class-tip, .rab-n-tip-wrap, .rab-n-brand-wrap, [data-i]')) return null;
+      if (node.closest('[data-class-ref], .rab-n-class-tip, .rab-n-tip-wrap, .rab-n-brand-wrap, .rab-n-site-wrap, [data-i]')) return null;
       const el = node.closest('[data-tip]') as HTMLElement | null;
       if (!el || !root.contains(el) || isInsideInert(el)) return null;
       if (el.hasAttribute('data-class-ref') || el.closest('[data-class-ref]')) return null;
@@ -87,7 +87,7 @@ export function UiTipLayer({ rootRef }: { rootRef: { current: HTMLElement | null
       lastEl = el;
       const commit = () => {
         if (pinnedRef.current || !el.isConnected || isInsideInert(el)) return;
-        if (root.querySelector('[data-testid=class-hover-card], .rab-n-tip-wrap.pinned, .rab-n-brand-wrap.pinned, #rab-n-row-card.pinned')) return;
+        if (root.querySelector('[data-testid=class-hover-card], .rab-n-tip-wrap.pinned, .rab-n-brand-wrap.pinned, .rab-n-site-wrap.pinned, #rab-n-row-card.pinned')) return;
         const fresh = readTipAttrs(el);
         if (!fresh) return;
         setActive({ el, spec: fresh, rect: el.getBoundingClientRect() });
@@ -115,7 +115,7 @@ export function UiTipLayer({ rootRef }: { rootRef: { current: HTMLElement | null
 
     const onOver = (e: MouseEvent) => {
       const target = e.target instanceof Element ? e.target : null;
-      if (target?.closest('[data-class-ref], .rab-n-class-tip, .rab-n-tip-wrap, .rab-n-brand-wrap, [data-i]')) {
+      if (target?.closest('[data-class-ref], .rab-n-class-tip, .rab-n-tip-wrap, .rab-n-brand-wrap, .rab-n-site-wrap, [data-i]')) {
         hideNow();
         return;
       }

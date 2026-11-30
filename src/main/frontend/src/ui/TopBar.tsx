@@ -2,9 +2,11 @@ import { useRef } from 'preact/hooks';
 import { memo } from 'preact/compat';
 import { issueBody, REPO } from '../core/prefill';
 import { PRODUCT_MODE, SKINS, type Mode } from '../core/theme';
+import type { Summary } from '../core/types';
 import { tipProps } from '../core/uitips';
-import { PinHint, plural, safeHref, useTip } from './bits';
+import { PinHint, plural, useTip } from './bits';
 import { Menu, type MenuItem } from './Menu';
+import { SiteTooltipDialog } from './SiteTooltipDialog';
 
 const MODE_ICONS: Record<Mode, preact.JSX.Element> = {
   light: (
@@ -87,6 +89,7 @@ function About({ version, product, nodeId, operations, modules, pinned }: {
 }
 
 export interface TopBarProps {
+  baseUrl: string;
   product: string;
   productLabel: string;
   version: string;
@@ -98,6 +101,8 @@ export interface TopBarProps {
   refreshing: boolean;
   operationsCount: number;
   modulesCount?: number;
+  summary: Summary | null;
+  user?: string;
   sourceDialogOpen: boolean;
   sourceTabsCount: number;
   skin: string;
@@ -112,9 +117,6 @@ export interface TopBarProps {
 export const TopBar = memo(function TopBar(p: TopBarProps) {
   const brandWrap = useRef<HTMLSpanElement>(null);
   const about = useTip(brandWrap, true);
-  const site = p.siteUrl.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').replace(/\/+$/, '');
-  const siteHost = site.split('/')[0];
-  const safeSiteUrl = safeHref(p.siteUrl);
 
   const menu: MenuItem[] = [
     {
@@ -227,26 +229,16 @@ export const TopBar = memo(function TopBar(p: TopBarProps) {
         )}
       </div>
       <div class="rab-n-top-center">
-        {site && (
-          <a
-            class="rab-n-site"
-            href={safeSiteUrl}
-            target={safeSiteUrl ? '_blank' : undefined}
-            rel={safeSiteUrl ? 'noopener noreferrer' : undefined}
-            data-testid="site"
-            {...tipProps({
-              title: `${p.product || 'Product'} base URL`,
-              body: `Open ${p.siteUrl} in a new tab. All REST requests run against this instance.`,
-            })}
-          >
-            <svg class="rab-n-svg" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <circle cx="8" cy="8" r="5.8" stroke="currentColor" strokeWidth="1.3" />
-              <path d="M2.4 8h11.2M8 2.2c1.7 1.6 2.5 3.6 2.5 5.8S9.7 12.2 8 13.8M8 2.2C6.3 3.8 5.5 5.8 5.5 8s.8 4.2 2.5 5.8" stroke="currentColor" strokeWidth="1.2" />
-            </svg>
-            <span class="rab-n-site-host">{siteHost}</span>
-            {site.length > siteHost.length && <span class="rab-n-site-path">{site.slice(siteHost.length)}</span>}
-          </a>
-        )}
+        <SiteTooltipDialog
+          siteUrl={p.siteUrl}
+          baseUrl={p.baseUrl}
+          product={p.product}
+          productLabel={p.productLabel}
+          version={p.version}
+          summary={p.summary}
+          operationsCount={p.operationsCount}
+          user={p.user}
+        />
       </div>
       <div class="rab-n-top-right">
         {p.sysadmin && (

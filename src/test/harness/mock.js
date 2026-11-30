@@ -349,9 +349,50 @@
       });
     }
 
-    var isSysadminOnly = sub.indexOf('/code/') === 0 || sub === '/catalog/details' || sub === '/catalog/details/source';
+    var isSysadminOnly = sub.indexOf('/code/') === 0 || sub === '/catalog/details'
+      || sub === '/catalog/details/source' || sub === '/environment';
     if (isSysadminOnly && !sysadmin) {
       return jsonResponse({ error: 'system-admin-only', hint: 'Requires SYSTEM_ADMIN.' }, 403);
+    }
+
+    if (sub === '/environment' && method === 'GET') {
+      var scalpelCompanion = liveScalpel ? { enabled: true, version: '0.5.0' } : { enabled: false };
+      return jsonResponse({
+        format: 1,
+        ts: Date.now(),
+        baseUrl: 'http://127.0.0.1',
+        contextPath: CTX,
+        host: 'mock-host.local',
+        pid: 1234,
+        uptimeMs: 3661000,
+        startTimeMs: Date.now() - 3661000,
+        product: { name: 'Jira', version: '11.3.13', build: '11030014' },
+        plugin: { version: '4.5.1-SNAPSHOT' },
+        vm: { name: 'OpenJDK 64-Bit Server VM', version: '21.0.5', vendor: 'Eclipse Adoptium', specVersion: '21' },
+        os: { name: 'Linux', arch: 'amd64', cpus: 8 },
+        heap: { used: 512 * 1048576, committed: 1024 * 1048576, max: 2048 * 1048576 },
+        cluster: {
+          clustered: true,
+          name: 'mock-dc',
+          nodeId: 'MOCK-NODE-1',
+          nodeName: 'mock-node-1',
+          uptimeMs: 86400000,
+          nodeCount: 2,
+          nodes: [
+            { id: 'MOCK-NODE-1', name: 'mock-node-1', address: '10.0.0.11:40001', state: 'ACTIVE', local: true },
+            { id: 'MOCK-NODE-2', name: 'mock-node-2', address: '10.0.0.12:40001', state: 'ACTIVE', local: false },
+          ],
+        },
+        paths: {
+          home: '/var/atlassian/mock-local',
+          sharedHome: '/var/atlassian/mock-shared',
+          install: '/opt/atlassian/jira',
+          javaHome: '/opt/java/21',
+          tempDir: '/tmp',
+        },
+        runtime: { pluginsEnabled: 120, pluginsTotal: 125, bundlesActive: 210, bundlesTotal: 214 },
+        companions: { liveScalpel: scalpelCompanion },
+      });
     }
 
     if (sub === '/catalog/details' && method === 'GET') {
