@@ -81,6 +81,12 @@ test.describe('Catalog, requests, downloads, and forms', () => {
       }>;
     };
 
+    // The Body tab starts with the first concrete type the operation consumes (JSON when none is concrete) and offers
+    // Generate example only for JSON, so an operation that lists XML first rightly shows no button.
+    const jsonFirst = (consumes?: string[]) => {
+      const first = (consumes || []).find((c) => !c.includes('*'));
+      return !first || /json/i.test(first);
+    };
     const dtoOp = idx.operations.find((op) => {
       const bt = op.bodyJavaType || op.bodyType || '';
       return ['POST', 'PUT'].includes(op.method)
@@ -88,7 +94,7 @@ test.describe('Catalog, requests, downloads, and forms', () => {
         && !['java.', 'javax.', 'jakarta.', 'byte['].some((p) => bt.startsWith(p))
         && !['String', 'Object', 'Map', 'InputStream'].includes(bt)
         && !(op.params || []).some((p) => p.in === 'form')
-        && (!op.consumes || !op.consumes.length || op.consumes.some((c) => /json/i.test(c)));
+        && jsonFirst(op.consumes);
     });
 
     test.skip(!dtoOp, 'No JSON DTO body operation found in this catalog');

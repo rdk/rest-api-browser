@@ -70,8 +70,7 @@ const ODD = 'no such?#%&$&', ODD_ENCODED = 'no%20such%3F%23%25%26%24%26';
     };
     try {
         const t0 = Date.now();
-        await b.navigate(PAGE);
-        c.check('the page opens and the app renders', await b.waitFor('!!document.querySelector(".rab-n [data-testid=search]")', 60000),
+        c.check('the page opens and the app renders', await b.open(PAGE, '!!document.querySelector(".rab-n [data-testid=search]")', 60000),
             await b.evaluate('location.href + " " + document.title'));
         const loaded = await b.waitFor(`document.querySelectorAll('[data-testid=op], [data-testid=module]').length > 0
             && /operations/.test((document.querySelector('[data-testid=status]') || {}).textContent || '')`, 120000);
@@ -967,7 +966,9 @@ const ODD = 'no such?#%&$&', ODD_ENCODED = 'no%20such%3F%23%25%26%24%26';
         }
 
         // skins: Balanced by default; each one from the menu changes the header; the choice is kept (checked after the reload below)
-        const skinOf = () => b.evaluate(`(() => { const r = document.querySelector('.rab-n'); const t = getComputedStyle(document.querySelector('.rab-n-topbar'));
+        const skinOf = () => b.evaluate(`(() => { const r = document.querySelector('.rab-n'), top = document.querySelector('.rab-n-topbar');
+            if (!r || !top) return null; // the page did not render: the check that asked fails, the run goes on
+            const t = getComputedStyle(top);
             const band = document.querySelector('.rab-n-statusline'), pane = document.querySelector('.rab-n-tabpane, .rab-n-request');
             return { skin: r.dataset.skin, image: t.backgroundImage.slice(0, 60), color: t.backgroundColor,
                 band: band && getComputedStyle(band).backgroundColor, pane: pane && getComputedStyle(pane.closest('.rab-n-main') || pane).backgroundColor }; })()`);
@@ -1055,8 +1056,8 @@ const ODD = 'no such?#%&$&', ODD_ENCODED = 'no%20such%3F%23%25%26%24%26';
 
         // a deep link fills the form and sends nothing (the operation with the path parameter, opened above)
         const key = templatedKey || await b.evaluate(`new URLSearchParams(location.search).get('op')`);
-        await b.navigate(PAGE + '?op=' + encodeURIComponent(key) + '&path.' + encodeURIComponent(P.param) + '=DEEP-1');
-        const prefilled = await b.waitFor(`(document.querySelector('input[name=' + ${q(q(P.param))} + ']') || {}).value === 'DEEP-1'`, 60000);
+        const prefilled = await b.open(PAGE + '?op=' + encodeURIComponent(key) + '&path.' + encodeURIComponent(P.param) + '=DEEP-1',
+            `(document.querySelector('input[name=' + ${q(q(P.param))} + ']') || {}).value === 'DEEP-1'`, 60000);
         const keptSkin = await b.waitFor(`document.querySelector('.rab-n').dataset.skin === 'navy'`, 5000);
         c.check('the chosen skin is kept after a reload', keptSkin, await skinOf());
         await pickSkin('balanced');
@@ -1064,8 +1065,8 @@ const ODD = 'no such?#%&$&', ODD_ENCODED = 'no%20such%3F%23%25%26%24%26';
         c.check('a deep link opens the operation with its values, without sending', prefilled && !sent, { prefilled, sent });
 
         // a link with parameters named like an object's built-in properties still opens the page
-        await b.navigate(PAGE + '?op=' + encodeURIComponent(key) + '&q.toString=1&path.constructor=2&h.__proto__=3&valueOf=4');
-        const odd = await b.waitFor(`!!document.querySelector('[data-testid=search]') && !!document.querySelector('[data-testid=operation]')`, 60000);
+        const odd = await b.open(PAGE + '?op=' + encodeURIComponent(key) + '&q.toString=1&path.constructor=2&h.__proto__=3&valueOf=4',
+            `!!document.querySelector('[data-testid=search]') && !!document.querySelector('[data-testid=operation]')`, 60000);
         c.check('a link with parameters named toString, constructor, __proto__ still opens the page and the operation', odd);
 
         // form parameters: an operation with a form parameter renders an enabled input and builds the body from it
@@ -1079,8 +1080,8 @@ const ODD = 'no such?#%&$&', ODD_ENCODED = 'no%20such%3F%23%25%26%24%26';
             return { key: o.key, param: fp.name };
         })()`);
         if (formOp) {
-            await b.navigate(PAGE + '?op=' + encodeURIComponent(formOp.key));
-            const hasInput = await b.waitFor(`!!document.querySelector('input[name=${q(formOp.param)}]:not(:disabled), select[name=${q(formOp.param)}]:not(:disabled)')`, 30000);
+            const hasInput = await b.open(PAGE + '?op=' + encodeURIComponent(formOp.key),
+                `!!document.querySelector('input[name=${q(formOp.param)}]:not(:disabled), select[name=${q(formOp.param)}]:not(:disabled)')`, 30000);
             if (hasInput) {
                 await type(`input[name=${q(formOp.param)}]`, 'test-value');
                 await sleep(150);
@@ -1100,19 +1101,21 @@ const ODD = 'no such?#%&$&', ODD_ENCODED = 'no%20such%3F%23%25%26%24%26';
         const dtoOp = await b.evaluate(`(async () => {
             const cat = await (await fetch(${q(CONTEXT)} + '/rest/restbrowser/1/catalog', { credentials: 'same-origin' })).json();
             const idx = await (await fetch(${q(CONTEXT)} + '/rest/restbrowser/1/catalog/index/' + cat.hash, { credentials: 'same-origin' })).json();
+            // the Body tab starts with the first concrete type it consumes (JSON when none is concrete), and offers
+            // Generate example only for JSON: an operation that lists XML first shows no button, rightly
+            const jsonFirst = consumes => { const t = (consumes || []).find(c => !c.includes('*')); return !t || /json/i.test(t); };
             const o = idx.operations.find(x => {
                 const bt = x.bodyJavaType || x.bodyType || '';
                 return ['POST', 'PUT'].includes(x.method) && bt
                     && !['java.', 'javax.', 'jakarta.', 'byte['].some(p => bt.startsWith(p))
                     && !['String', 'Object', 'Map', 'InputStream'].includes(bt)
                     && !x.params.some(p => p.in === 'form')
-                    && (!x.consumes || !x.consumes.length || x.consumes.some(c => /json/i.test(c)));
+                    && jsonFirst(x.consumes);
             });
-            return o ? { key: o.key, bodyType: o.bodyType || o.bodyJavaType } : null;
+            return o ? { key: o.key, bodyType: o.bodyType || o.bodyJavaType, consumes: o.consumes } : null;
         })()`);
         if (dtoOp) {
-            await b.navigate(PAGE + '?op=' + encodeURIComponent(dtoOp.key));
-            await b.waitFor(`!!document.querySelector('.rab-n-request [role=tab]')`, 30000);
+            await b.open(PAGE + '?op=' + encodeURIComponent(dtoOp.key), `!!document.querySelector('.rab-n-request [role=tab]')`, 30000);
             await b.evaluate(`([...document.querySelectorAll('.rab-n-request [role=tab]')].find(t => t.textContent.trim() === 'Body') || {}).click?.(), true`);
             const hasGen = await b.waitFor(`!!document.querySelector('[data-testid=generate-example]')`, 3000);
             let genBody = '';
@@ -1127,8 +1130,7 @@ const ODD = 'no such?#%&$&', ODD_ENCODED = 'no%20such%3F%23%25%26%24%26';
         }
 
         // admin intro page: decorated entry page linked from Jira / Confluence administration
-        await b.navigate(PAGE + '/admin');
-        const adminIntroOk = await b.waitFor(`!!document.querySelector('#rab-admin-intro') && !!document.querySelector('#rab-open-fullscreen')`, 30000);
+        const adminIntroOk = await b.open(PAGE + '/admin', `!!document.querySelector('#rab-admin-intro') && !!document.querySelector('#rab-open-fullscreen')`, 30000);
         const adminCheck = adminIntroOk ? await b.evaluate(`(() => {
             const cta = document.querySelector('#rab-open-fullscreen');
             const mcp = document.querySelector('#rab-mcp-config');
@@ -1153,8 +1155,10 @@ const ODD = 'no such?#%&$&', ODD_ENCODED = 'no%20such%3F%23%25%26%24%26';
         const own = b.exceptions.filter(e => /next\.js|rest-api-browser|restbrowser/i.test(e));
         c.check('no JavaScript exception from the new UI', own.length === 0, own);
         // not the 404s/409s asked on purpose (a link to no such module, the request that starts a module, or 409 still-not-started), nor, while a
-        // module starts, an index the catalog replaced meanwhile (the store asks again, by design)
+        // module starts, an index the catalog replaced meanwhile (the store asks again, by design), nor a page that arrived cut off and
+        // was loaded again whole (b.open; it is a WARN line)
         const ownFailed = b.failedRequests.filter((u, i) => /restbrowser|rest-api-browser/i.test(u) && !/op=no\.such%3Amodule/.test(u)
+            && !b.retried.includes(u)
             && !/rest-api-browser-start/.test(u)
             && !(i >= startWindow[0] && i < startWindow[1] && (/^404 .*\/catalog\/index\//.test(u) || /^409 .*\/catalog\/started/.test(u))));
         c.check('no failed request for the plugin\'s own resources', ownFailed.length === 0, ownFailed.slice(0, 5));

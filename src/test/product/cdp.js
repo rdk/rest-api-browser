@@ -59,7 +59,9 @@ async function launch({ user, password, width = 1500, height = 1000 }) {
     };
     ws.onclose = () => rejectAllPending(new Error('DevTools WebSocket closed'));
     ws.onerror = () => rejectAllPending(new Error('DevTools WebSocket error'));
-    const b = { exceptions: [], failedRequests: [], requests: {} };
+    // pageLoads: the navigations' own documents (a request whose id is its loader's), to tell when a page arrived cut off;
+    // retried: the failedRequests entries of pages that open() loaded again
+    const b = { exceptions: [], failedRequests: [], requests: {}, pageLoads: {}, pageFailures: [], retried: [] };
     const auth = 'Basic ' + Buffer.from(user + ':' + password).toString('base64');
     ws.onmessage = m => {
         const d = JSON.parse(m.data);
@@ -79,11 +81,14 @@ async function launch({ user, password, width = 1500, height = 1000 }) {
             ws.send(JSON.stringify({ id: ++id, method: 'Fetch.continueRequest', params: { requestId: p.requestId, headers } }));
         } else if (d.method === 'Network.requestWillBeSent') {
             b.requests[d.params.requestId] = d.params.request.url;
+            if (d.params.type === 'Document' && d.params.requestId === d.params.loaderId) b.pageLoads[d.params.requestId] = true;
         } else if (d.method === 'Network.responseReceived') {
             const r = d.params.response;
             if (r.status >= 400) b.failedRequests.push(r.status + ' ' + r.url);
         } else if (d.method === 'Network.loadingFailed' && !d.params.canceled) {
-            b.failedRequests.push(d.params.errorText + ' ' + (b.requests[d.params.requestId] || ''));
+            const entry = d.params.errorText + ' ' + (b.requests[d.params.requestId] || '');
+            b.failedRequests.push(entry);
+            if (b.pageLoads[d.params.requestId]) b.pageFailures.push(entry);
         }
     };
     b.send = (method, params = {}, timeoutMs = 30000) => new Promise((res, rej) => {
@@ -129,6 +134,33 @@ async function launch({ user, password, width = 1500, height = 1000 }) {
         fs.writeFileSync(file, Buffer.from(r.result.data, 'base64'));
     };
     b.navigate = url => b.send('Page.navigate', { url });
+    /**
+     * Navigates to url and waits up to ms for the page expression ready. A page that arrives cut off or not at all
+     * (net::ERR_INCOMPLETE_CHUNKED_ENCODING, ERR_HTTP2_PROTOCOL_ERROR: seen from a reverse proxy, never from the plugin,
+     * which renders its page whole before writing it) is loaded once more, with a WARN line, and its failed request is
+     * kept in b.retried so a check of failed requests can leave it out. Returns whether the page got ready.
+     */
+    b.open = async (url, ready, ms = 60000, retries = 1) => {
+        for (let attempt = 0; ; attempt++) {
+            const before = b.pageFailures.length;
+            const nav = await b.navigate(url);
+            const navError = nav && nav.result && nav.result.errorText;
+            const end = Date.now() + ms;
+            let failedAt = navError ? Date.now() : 0;
+            while (Date.now() < end) {
+                try {
+                    if (await b.evaluate(ready)) return true;
+                } catch (e) { /* retry transient DOM/mount errors while polling */ }
+                if (!failedAt && b.pageFailures.length > before) failedAt = Date.now();
+                if (failedAt && Date.now() - failedAt > 2000) break; // a cut-off page may still render: give it 2 s
+                await sleep(200);
+            }
+            if (!failedAt || attempt >= retries) return false;
+            const failures = b.pageFailures.slice(before);
+            b.retried.push(...failures);
+            console.log('WARN the page arrived cut off (' + (navError || failures.map(f => f.split(' ')[0]).join(', ')) + '), loading it again: ' + url);
+        }
+    };
     b.close = async () => {
         try { ws.close(); } catch (e) { /* closed */ }
         proc.kill();
