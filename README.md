@@ -20,7 +20,7 @@ administrators and app developers who need to know what an instance really offer
 
 <p align="center">
   <img src="docs/images/new-ui.png" width="760" alt="The new UI on Jira 11: the product's REST operations grouped by module on the left, an operation's form and its JSON response on the right" /><br />
-  <sub>The new UI (a preview, since 4.2.0) on Jira 11.3: every REST operation of the product and its apps, grouped by module, with the form and the response beside it.</sub>
+  <sub>The new UI (since 4.2.0) on Jira 11.3: every REST operation of the product and its apps, grouped by module, with the form and the response beside it.</sub>
 </p>
 
 <p align="center">
@@ -100,9 +100,9 @@ access:anonymous is:deprecated`), welcome **Recent requests** list + per-operati
 Bearer PAT `$PAT` or Basic `$USER:$PASSWORD`), secret-redacted **Copy link** deep links, per-module **OpenAPI
 3.1** downloads, **Generate example** DTO JSON payloads on the **Body** tab, and shareable deep links (`?op=...`,
 `?supportedOnly=1`, or sysadmin `?class=...&method=...&line=...` to open the decompiler with bytecode-to-decompiled
-line mapping). When running in a cluster or alongside [Live Scalpel](https://github.com/rdk/live-scalpel), the title bar
-URL badge reveals a rich Instance/Node/Cluster diagnostics popover (with reverse-proxy **Base URL mismatch** detection)
-and operations link directly to prefilled **Trace in Scalpel** (`?path=...&method=...#traces`). System administrators
+line mapping). The title bar's URL badge opens an Instance/Node/Cluster diagnostics popover (with reverse-proxy **Base
+URL mismatch** detection), and alongside [Live Scalpel](https://github.com/rdk/live-scalpel) operations link directly to
+prefilled **Trace in Scalpel** (`?path=...&method=...#traces`). System administrators
 also get clickable Java input/output/parameter types with rich hover cards (OSGi bundle wiring, plugin ownership and
 timestamps, classloader, bytecode info), a **Java** tab per operation (including lazy matching **Filters** discovery in
 execution order), and a draggable/resizable/maximizable persistent tabbed decompiler window (persisting open tabs and
@@ -143,9 +143,9 @@ cookies, Basic auth, or Jira/Confluence Personal Access Tokens (`Authorization: 
   - **Catalog** (`@LicensedOnly`): ultra-compact plain-text cluster/module triage brief (`GET /catalog/brief` /
     `?format=brief`), server-side scored search (`/catalog/operations`, including `?usesClass=` and
     `?format=markdown`), JAX-RS template URL matching (`/catalog/resolve?url=...`), and `/catalog/index/current`.
-  - **Code & OSGi & Environment** (`@SystemAdminOnly`): live cluster/JVM/path diagnostics (`GET /environment`), one-shot `POST /code/context` (metadata + DTO schemas + decompiled handler + OSGi implementations, with `maxChars` truncation budget), Draft 2020-12 JSON Schema & examples (`/code/schema`), bytecode outlines and inline service hints (`/code/class`), installed plugin and servlet filter discovery (`/code/plugins`, `/code/filters`), live OSGi implementations (`/code/implementations`), constant-pool callers and grep (`/code/callers`, `/code/grep`), safe bundle resource reader (`/code/resource`), typed BFS reference graphs (`/code/graph?preset=domain`), and Vineflower 1.12.0 (with `lineMap`) / CFR 0.152 decompilation (`/code/source`). Most read endpoints support `ETag` / `If-None-Match` (`304`) and `format=markdown` (`Accept: text/markdown`).
+  - **Code & OSGi & Environment** (`@SystemAdminOnly`): live cluster/JVM/path diagnostics (`GET /environment`, also `?format=markdown` or a ~6-line `?format=brief`), one-shot `POST /code/context` (metadata + DTO schemas + decompiled handler + OSGi implementations, with `maxChars` truncation budget), Draft 2020-12 JSON Schema & examples (`/code/schema`), bytecode outlines and inline service hints (`/code/class`), installed plugin and servlet filter discovery (`/code/plugins`, `/code/filters`), live OSGi implementations (`/code/implementations`), constant-pool callers and grep (`/code/callers`, `/code/grep`), safe bundle resource reader (`/code/resource`), typed BFS reference graphs (`/code/graph?preset=domain`), and Vineflower 1.12.0 (with `lineMap`) / CFR 0.152 decompilation (`/code/source`). Most read endpoints support `ETag` / `If-None-Match` (`304`) and `format=markdown` (`Accept: text/markdown`).
 - **Zero-Dependency Python Client ([`client/rab.py`](client/rab.py))**:
-  - Python 3.9+ stdlib CLI (`brief`, `env`, `search`, `resolve`, `context`, `source`, `schema`, `impls`, `callers`, `grep`, `graph`, `resource`, `plugin`, `plugins`, `filters`, `mcp`) with `RAB_URL` / `RAB_TOKEN` support, sticky session cookies, automatic XSRF headers, and default `--max-chars 6000` output clipping.
+  - Python 3.9+ stdlib CLI (`brief`, `catalog`, `search`, `resolve`, `openapi`, `context`, `operation`, `class`, `source`, `schema`, `impls`, `callers`, `grep`, `graph`, `resource`, `plugin`, `plugins`, `filters`, `env`, `echo`, `mcp`) with `RAB_URL` / `RAB_TOKEN` support, sticky session cookies, automatic XSRF headers, and default `--max-chars 6000` output clipping.
 - **Built-in Read-Only MCP Server (`POST /rest/restbrowser/1/mcp`)**:
   - Streamable HTTP JSON-RPC 2.0 exposing read-only `tools/*` (4 catalog tools for licensed users, 19 tools for system administrators, all supporting optional `maxChars` output clipping), `resources/*` (`rab://llms.txt`, `rab://llms-full.txt`, `rab://catalog/brief`, `rab://catalog/summary`, `rab://openapi/self`, `rab://environment`, plus URI templates for module OpenAPI specs and sysadmin class/source/plugin inspection), and `prompts/*` workflows over PAT authentication (and ready to pair with Live Scalpel's dual-MCP config shown on the Admin Intro page):
 
@@ -198,8 +198,8 @@ creates a draft release with it.
 
 ## Testing
 
-The CI workflow and local `npm run test:mock` exercise
-the built Preact UI without a running Jira/Confluence server via the offline browser harness
+The release workflow (and a manual full run of the Build workflow) and local `npm run test:mock` exercise the built
+Preact UI without a running Jira/Confluence server via the offline browser harness
 ([`src/test/harness/index.html`](src/test/harness/index.html)) and
 [`src/test/product/e2e-mock/`](src/test/product/e2e-mock/harness.spec.ts). To check the plugin on a real Jira Data
 Center (Jira 11.3.13 by default), see [src/test/product/README.md](src/test/product/README.md); with
@@ -209,6 +209,7 @@ Center (Jira 11.3.13 by default), see [src/test/product/README.md](src/test/prod
 mvn -B clean package -DskipTests                   # target/rest-api-browser-<version>.jar
 python -B -m unittest discover -s client -v        # Python CLI client tests (stdlib only)
 (cd src/test/product && npm run test:mock)         # offline mock UI Playwright E2E suite
+(cd src/test/product && npm run test:cdp)          # offline test of the CDP scripts' page retry (Edge or Chrome)
 src/test/product/product.sh start
 python src/test/product/smoke.py --expect-version 11.3.13
 python src/test/product/mcp_pat_check.py             # MCP tools, resources, prompts over PAT auth
