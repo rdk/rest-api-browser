@@ -46,7 +46,7 @@ function makeEnvPayload() {
     uptimeMs: 3 * 3_600_000 + 18 * 60_000,
     startTimeMs: Date.now() - 3 * 3_600_000,
     product: { name: 'Confluence', version: '10.2.20', build: '23584' },
-    plugin: { version: '4.5.1-SNAPSHOT' },
+    plugin: { version: '1.2.3-SNAPSHOT' },
     vm: { name: 'OpenJDK 64-Bit Server VM', version: '21.0.5', vendor: 'Eclipse Adoptium', specVersion: '21' },
     os: { name: 'Linux', arch: 'amd64', cpus: 8 },
     heap: { used: 1024 * 1048576, committed: 2048 * 1048576, max: 4096 * 1048576 },
@@ -104,7 +104,7 @@ describe('ui/SiteTooltipDialog', () => {
             baseUrl="/confluence"
             product="Confluence"
             productLabel="Confluence 10.2.20"
-            version="4.5.1-SNAPSHOT"
+            version="1.2.3-SNAPSHOT"
             summary={makeSummary()}
             operationsCount={2546}
             user="admin"
@@ -185,7 +185,7 @@ describe('ui/SiteTooltipDialog', () => {
             baseUrl="/jira"
             product="Jira"
             productLabel="Jira 11.3.13"
-            version="4.5.1-SNAPSHOT"
+            version="1.2.3-SNAPSHOT"
             summary={makeSummary({ admin: false, sysadmin: false, liveScalpel: false, nodeId: 'node-a' })}
             operationsCount={512}
             user="alice"
@@ -221,7 +221,7 @@ describe('ui/SiteTooltipDialog', () => {
             baseUrl="/jira"
             product="Jira"
             productLabel="Jira 11.3.13"
-            version="4.6.0-SNAPSHOT"
+            version="1.2.3-SNAPSHOT"
             summary={makeSummary({ sysadmin: false })}
             operationsCount={10}
           />
@@ -240,7 +240,7 @@ describe('ui/SiteTooltipDialog', () => {
             baseUrl="/jira"
             product="Jira"
             productLabel="Jira 11.3.13"
-            version="4.6.0-SNAPSHOT"
+            version="1.2.3-SNAPSHOT"
             summary={makeSummary({ sysadmin: false })}
             operationsCount={10}
           />

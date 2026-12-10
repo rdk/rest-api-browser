@@ -381,7 +381,7 @@
         uptimeMs: 3661000,
         startTimeMs: Date.now() - 3661000,
         product: { name: 'Jira', version: '11.3.13', build: '11030014' },
-        plugin: { version: '4.6.0-SNAPSHOT' },
+        plugin: { version: '1.2.3-SNAPSHOT' },
         vm: { name: 'OpenJDK 64-Bit Server VM', version: '21.0.5', vendor: 'Eclipse Adoptium', specVersion: '21' },
         os: { name: 'Linux', arch: 'amd64', cpus: 8 },
         heap: { used: 512 * 1048576, committed: 1024 * 1048576, max: 2048 * 1048576 },

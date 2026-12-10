@@ -30,7 +30,7 @@ public class OpenApiExporterTest {
     @SuppressWarnings("unchecked")
     public void selfSpecRespectsSysadminFilterAndEmitsOpenApi31() {
         Map<String, Object> licensedOnly = JsonParser.parseObject(
-                OpenApiExporter.selfSpecJson("https://example.test/jira/", "4.3.3-SNAPSHOT", false));
+                OpenApiExporter.selfSpecJson("https://example.test/jira/", "1.2.3-SNAPSHOT", false));
         assertEquals("3.1.0", licensedOnly.get("openapi"));
         Map<String, Object> licensedPaths = (Map<String, Object>) licensedOnly.get("paths");
         assertTrue(licensedPaths.containsKey("/catalog/brief"));
@@ -50,7 +50,7 @@ public class OpenApiExporterTest {
         assertEquals("integer", ((Map<String, Object>) briefParams.get(0).get("schema")).get("type"));
 
         Map<String, Object> sysadmin = JsonParser.parseObject(
-                OpenApiExporter.selfSpecJson("https://example.test/jira/", "4.3.3-SNAPSHOT", true));
+                OpenApiExporter.selfSpecJson("https://example.test/jira/", "1.2.3-SNAPSHOT", true));
         Map<String, Object> adminPaths = (Map<String, Object>) sysadmin.get("paths");
         assertTrue(adminPaths.containsKey("/code/context"));
         assertTrue(adminPaths.containsKey("/code/resource"));
@@ -120,7 +120,7 @@ public class OpenApiExporterTest {
                         "AdminOnly", false, null, "Create item", null,
                         null, null, null));
 
-        CatalogSnapshot snap = CatalogTestSupport.snapshot(List.of(m1), List.of(op1, op2), true, "4.3.3-SNAPSHOT");
+        CatalogSnapshot snap = CatalogTestSupport.snapshot(List.of(m1), List.of(op1, op2), true, "1.2.3-SNAPSHOT");
         assertNull(OpenApiExporter.moduleSpecJson(snap, "missing", "/jira", false, 2, null));
 
         Map<String, Object> spec = JsonParser.parseObject(

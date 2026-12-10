@@ -43,6 +43,6 @@ describe('prefill', () => {
   it('leaves draft untouched when op key differs and formats issueBody', () => {
     const base = emptyDraft(op);
     expect(prefill(op, base, { op: 'other', path: { itemId: '1' }, q: {}, h: {} })).toBe(base);
-    expect(issueBody('4.3.0', 'Jira 10')).toContain('REST API Browser 4.3.0, new UI, on Jira 10');
+    expect(issueBody('1.2.3', 'Jira 10')).toContain('REST API Browser 1.2.3, new UI, on Jira 10');
   });
 });

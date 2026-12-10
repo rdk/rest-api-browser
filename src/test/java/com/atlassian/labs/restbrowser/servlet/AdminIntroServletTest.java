@@ -58,7 +58,7 @@ public class AdminIntroServletTest {
         when(pluginAccessor.getPlugin("com.atlassian.labs.rest-api-browser")).thenReturn(own);
         when(pluginAccessor.isPluginEnabled(com.atlassian.labs.restbrowser.spring.LocalBeans.LIVE_SCALPEL_KEY)).thenReturn(true);
         when(own.getPluginInformation()).thenReturn(info);
-        when(info.getVersion()).thenReturn("4.3.3-SNAPSHOT");
+        when(info.getVersion()).thenReturn("1.2.3-SNAPSHOT");
 
         AdminIntroServlet servlet = new AdminIntroServlet(
                 userManager, renderer, loginUriProvider, appProps, pluginAccessor, catalog);
@@ -94,7 +94,7 @@ public class AdminIntroServletTest {
                 "Administrator access is required to view this administration page.");
 
         // 4. Administrator renders admin-intro.vm with warm catalog stats from peek() only
-        CatalogSnapshot warm = CatalogTestSupport.snapshot(List.of(), List.of(), true, "4.3.3-SNAPSHOT");
+        CatalogSnapshot warm = CatalogTestSupport.snapshot(List.of(), List.of(), true, "1.2.3-SNAPSHOT");
         when(catalog.peek()).thenReturn(warm);
         HttpServletRequest adminReq = mock(HttpServletRequest.class);
         UserKey admin = new UserKey("admin");
@@ -127,7 +127,7 @@ public class AdminIntroServletTest {
         assertEquals(Boolean.TRUE, ctx.get("catalogReady"));
         assertEquals(0, ctx.get("catalogOpCount"));
         assertEquals("0", ctx.get("catalogOpCountText"));
-        assertEquals("4.3.3-SNAPSHOT", ctx.get("pluginVersion"));
+        assertEquals("1.2.3-SNAPSHOT", ctx.get("pluginVersion"));
         assertEquals("admin_system_menu/advanced_menu_section/advanced_section", ctx.get("activeSection"));
         assertEquals("restapi-browser-link", ctx.get("activeTab"));
 

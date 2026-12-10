@@ -79,12 +79,12 @@ public class LlmsTxtServletTest {
         PluginInformation info = mock(PluginInformation.class);
         when(plugins.getPlugin("com.atlassian.labs.rest-api-browser")).thenReturn(own);
         when(own.getPluginInformation()).thenReturn(info);
-        when(info.getVersion()).thenReturn("4.4.0");
+        when(info.getVersion()).thenReturn("1.2.3");
 
         ModuleEntry mod = new ModuleEntry("demo", "demo/1", "product", "supported", "jersey",
                 State.ok, null, null, 1, "plugin.demo", "Plugin demo", "1.0");
         Operation op = new Operation("demo:GET:ping", "demo", CatalogTestSupport.spec("GET", "ping"));
-        CatalogSnapshot warm = CatalogTestSupport.snapshot(List.of(mod), List.of(op), true, "4.4.0");
+        CatalogSnapshot warm = CatalogTestSupport.snapshot(List.of(mod), List.of(op), true, "1.2.3");
         when(catalog.peek()).thenReturn(warm);
 
         when(props.getBaseUrl(UrlMode.CANONICAL)).thenReturn("https://example.test/jira/");
@@ -108,7 +108,7 @@ public class LlmsTxtServletTest {
         verify(devResp).setContentLength(devBytes.size());
 
         String devBody = devBytes.toString(StandardCharsets.UTF_8);
-        assertTrue(devBody.contains("Jira 11.3.13 (plugin v4.4.0)"));
+        assertTrue(devBody.contains("Jira 11.3.13 (plugin v1.2.3)"));
         assertTrue(devBody.contains("1 operations across 1 modules (complete)"));
         assertTrue(devBody.contains("https://example.test/jira/rest/restbrowser/1/catalog/operations"));
         assertTrue(devBody.contains("(your current account is not a system administrator)"));

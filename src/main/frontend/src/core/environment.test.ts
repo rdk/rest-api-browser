@@ -39,7 +39,7 @@ function sampleEnv(overrides: Partial<EnvironmentInfo> = {}): EnvironmentInfo {
     uptimeMs: 9_060_000,
     startTimeMs: 1_699_990_940_000,
     product: { name: 'Confluence', version: '10.2.20', build: '23584' },
-    plugin: { version: '4.5.1-SNAPSHOT' },
+    plugin: { version: '1.2.3-SNAPSHOT' },
     vm: { name: 'OpenJDK 64-Bit Server VM', version: '21.0.5', vendor: 'Eclipse Adoptium', specVersion: '21' },
     os: { name: 'Linux', arch: 'amd64', cpus: 8 },
     heap: { used: 1024 * 1024 * 1024, committed: 2 * 1024 * 1024 * 1024, max: 4 * 1024 * 1024 * 1024 },
@@ -186,7 +186,7 @@ describe('core/environment', () => {
     const sysText = formatEnvironmentSummaryText({
       siteUrl: 'https://wiki.example.com/confluence',
       productLabel: 'Confluence 10.2.20',
-      version: '4.5.1-SNAPSHOT',
+      version: '1.2.3-SNAPSHOT',
       summary: sampleSummary(),
       operationsCount: 2546,
       env: sampleEnv(),
@@ -203,7 +203,7 @@ describe('core/environment', () => {
     const userText = formatEnvironmentSummaryText({
       siteUrl: 'https://wiki.example.com/confluence',
       productLabel: 'Confluence 10.2.20',
-      version: '4.5.1-SNAPSHOT',
+      version: '1.2.3-SNAPSHOT',
       summary: sampleSummary({ admin: false, sysadmin: false, nodeId: undefined }),
       operationsCount: 2546,
       env: null,

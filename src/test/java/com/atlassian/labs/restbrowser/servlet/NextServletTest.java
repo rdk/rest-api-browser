@@ -91,7 +91,7 @@ public class NextServletTest {
     public void llmsTxtFollowsSpecAndAdaptsToAuth() throws IOException {
         CatalogService catalog = mock(CatalogService.class);
         ServletContext ctx = mock(ServletContext.class);
-        CatalogSnapshot snap = CatalogTestSupport.snapshot(List.of(), List.of(), true, "4.2.3-SNAPSHOT");
+        CatalogSnapshot snap = CatalogTestSupport.snapshot(List.of(), List.of(), true, "1.2.3-SNAPSHOT");
         when(catalog.current(ctx)).thenReturn(snap);
         when(request.getServletContext()).thenReturn(ctx);
         when(appProps.getBaseUrl(UrlMode.CANONICAL)).thenReturn("https://example.test/jira");

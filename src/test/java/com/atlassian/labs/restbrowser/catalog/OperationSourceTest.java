@@ -368,7 +368,7 @@ public class OperationSourceTest {
         Model.ModuleEntry entry = CatalogTestSupport.module("p:mod", "demo/1", Model.State.ok, "1.0");
         Model.Operation opModel = new Model.Operation("p:mod:GET:greet", "p:mod",
                 CatalogTestSupport.spec("GET", "greet"));
-        CatalogSnapshot snap = CatalogTestSupport.snapshot(List.of(entry), List.of(opModel), true, "4.3.3-SNAPSHOT");
+        CatalogSnapshot snap = CatalogTestSupport.snapshot(List.of(entry), List.of(opModel), true, "1.2.3-SNAPSHOT");
 
         OperationDetails details = new OperationDetails(discovery, () -> jersey,
                 new ProductAdapter(mock(com.atlassian.sal.api.ApplicationProperties.class), () -> null));

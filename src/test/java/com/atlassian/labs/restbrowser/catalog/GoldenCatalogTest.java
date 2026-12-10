@@ -71,7 +71,7 @@ public class GoldenCatalogTest {
                                 List.of(new Param("issueIdOrKey", "path", "string", true, null, null, false),
                                         new Param("file", "form", "File", true, null, null, true)),
                                 null, false, "MultiPart")));
-        return CatalogTestSupport.snapshot(List.of(jira, app), ops, true, "4.1.3-SNAPSHOT");
+        return CatalogTestSupport.snapshot(List.of(jira, app), ops, true, "1.2.3-SNAPSHOT");
     }
 
     @Test

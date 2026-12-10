@@ -67,7 +67,7 @@ public class EnvironmentInspectorTest {
         PluginAccessor plugins = mock(PluginAccessor.class);
         Plugin own = mock(Plugin.class);
         PluginInformation ownInfo = mock(PluginInformation.class);
-        when(ownInfo.getVersion()).thenReturn("4.5.1-SNAPSHOT");
+        when(ownInfo.getVersion()).thenReturn("1.2.3-SNAPSHOT");
         when(own.getPluginInformation()).thenReturn(ownInfo);
         when(plugins.getPlugin(LocalBeans.PLUGIN_KEY)).thenReturn(own);
 
@@ -110,7 +110,7 @@ public class EnvironmentInspectorTest {
             assertEquals("23584", prod.get("build"));
 
             Map<String, Object> plugin = (Map<String, Object>) parsed.get("plugin");
-            assertEquals("4.5.1-SNAPSHOT", plugin.get("version"));
+            assertEquals("1.2.3-SNAPSHOT", plugin.get("version"));
 
             Map<String, Object> vm = (Map<String, Object>) parsed.get("vm");
             assertNotNull(vm.get("name"));

@@ -36,7 +36,7 @@ public class OpenApiResourceTest {
         PluginInformation info = mock(PluginInformation.class);
         when(plugins.getPlugin("com.atlassian.labs.rest-api-browser")).thenReturn(own);
         when(own.getPluginInformation()).thenReturn(info);
-        when(info.getVersion()).thenReturn("4.4.0");
+        when(info.getVersion()).thenReturn("1.2.3");
         when(props.getBaseUrl(UrlMode.CANONICAL)).thenReturn("https://example.test/jira");
         when(props.getBaseUrl(UrlMode.RELATIVE)).thenReturn("/jira");
         resource = new OpenApiResource(props, plugins, users);
@@ -76,7 +76,7 @@ public class OpenApiResourceTest {
         Map<String, Object> devSpec = JsonParser.parseObject((String) devResp.getEntity());
         assertEquals("3.1.0", devSpec.get("openapi"));
         Map<String, Object> info = (Map<String, Object>) devSpec.get("info");
-        assertEquals("4.4.0", info.get("version"));
+        assertEquals("1.2.3", info.get("version"));
         List<Map<String, Object>> servers = (List<Map<String, Object>>) devSpec.get("servers");
         assertEquals("https://example.test/jira/rest/restbrowser/1", servers.get(0).get("url"));
 

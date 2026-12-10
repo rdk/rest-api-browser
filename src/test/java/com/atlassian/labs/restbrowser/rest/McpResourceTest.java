@@ -49,7 +49,7 @@ public class McpResourceTest {
         CatalogSnapshot snap = CatalogTestSupport.snapshot(
                 List.of(m),
                 List.of(new Operation("demo:GET:ping", "demo", CatalogTestSupport.spec("GET", "ping"))),
-                true, "4.3.3-SNAPSHOT");
+                true, "1.2.3-SNAPSHOT");
         when(catalog.current(any())).thenReturn(snap);
         when(props.getDisplayName()).thenReturn("Jira");
         when(props.getVersion()).thenReturn("11.3.13");

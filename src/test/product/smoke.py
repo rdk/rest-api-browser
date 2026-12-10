@@ -3,7 +3,7 @@
 checks it over HTTP.
 
     python src/test/product/smoke.py --expect-version 11.3.13     # newest target/rest-api-browser-*.jar
-    python src/test/product/smoke.py --jar target/rest-api-browser-4.0.0-SNAPSHOT.jar
+    python src/test/product/smoke.py --jar target/rest-api-browser-<version>.jar
     python src/test/product/smoke.py --no-install                 # check what is installed
     python src/test/product/smoke.py --uninstall                  # remove the plugin at the end
     python src/test/product/smoke.py --product confluence --expect-version 10.2.20
