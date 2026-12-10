@@ -421,4 +421,24 @@ describe('UserStore round two', () => {
     expect(proxyAuth.values.body).toBe('{"proxyAuthorization":"(hidden)"}');
     expect(proxyAuth.redacted).toBe(true);
   });
+
+  it('returns recent history synchronously across operations and stores new preference keys', async () => {
+    const st = new FakeStorage();
+    const s = new UserStore('u', st);
+    await s.addHistory(entry('op1', { url: '/rest/one' }));
+    await s.addHistory(entry('op2', { url: '/rest/two' }));
+    await s.addHistory(entry('op3', { url: '/rest/three' }));
+    expect(s.recentHistory(2).map((e) => e.opKey)).toEqual(['op3', 'op2']);
+
+    await s.setPrefs({
+      decompiler: 'cfr',
+      prettySource: true,
+      sourceTabs: { tabs: [{ id: 'com.example.Demo', candidates: ['com.example.Demo'] }], activeId: 'com.example.Demo' },
+    });
+    expect(s.prefsNow()).toMatchObject({
+      decompiler: 'cfr',
+      prettySource: true,
+      sourceTabs: { activeId: 'com.example.Demo' },
+    });
+  });
 });

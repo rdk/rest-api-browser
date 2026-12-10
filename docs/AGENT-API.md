@@ -13,7 +13,7 @@ All examples below use `https://example.invalid/jira` as the base URL.
 | Full agent reference | `/plugins/servlet/rest-api-browser/llms-full.txt` | Optional (`@AnonymousSiteAccess`) | Extended guide with `curl` examples, MCP JSON config, `ETag` notes, and error recovery hints. |
 | Self OpenAPI 3.1.0 | `/rest/restbrowser/1/openapi` (`/openapi.json`) | `@LicensedOnly` | OpenAPI 3.1.0 spec for REST API Browser's own endpoints (role-filtered to hide `/code/*` and `/catalog/refresh` from non-sysadmins; supports `ETag`). |
 | Module OpenAPI 3.1.0 | `/rest/restbrowser/1/catalog/openapi?module={id}` | `@LicensedOnly` | On-demand OpenAPI 3.1.0 spec for any catalog REST module (adds DTO schemas when called by a sysadmin; supports `ETag`). |
-| Built-in MCP server | `/rest/restbrowser/1/mcp` | `@LicensedOnly` | Streamable HTTP JSON-RPC 2.0 endpoint exposing `tools/*` (4 catalog / 16 sysadmin), `resources/*`, and `prompts/*`. |
+| Built-in MCP server | `/rest/restbrowser/1/mcp` | `@LicensedOnly` | Streamable HTTP JSON-RPC 2.0 endpoint exposing `tools/*` (4 catalog / 19 sysadmin), `resources/*`, and `prompts/*`. |
 
 > [!NOTE]
 > Atlassian REST v2 runs Jersey's URI extension content negotiation (`UriConnegFilter`), stripping trailing `.json`. [`OpenApiResource.java`](../src/main/java/com/atlassian/labs/restbrowser/rest/OpenApiResource.java) declares `@Path("/openapi")`, so both `/rest/restbrowser/1/openapi` and `/rest/restbrowser/1/openapi.json` resolve to it cleanly.
@@ -21,7 +21,7 @@ All examples below use `https://example.invalid/jira` as the base URL.
 ## Authentication, Roles & XSRF
 
 - **Licensed users (`@LicensedOnly`)**: Catalog discovery (`/catalog`, `/catalog/operations`, `/catalog/resolve`, `/catalog/openapi`, `/catalog/index/*`, `/catalog/started`, `/openapi`, `/echo`) and the 4 catalog MCP tools. Unauthenticated calls return `401 login-required`; unlicensed accounts (such as service-desk portal users) return `403 licensed-user-required`.
-- **System administrators (`@SystemAdminOnly`)**: Full catalog rebuild (`POST /catalog/refresh`), the UI reflection endpoints (`/catalog/details`, `/catalog/details/source`), all `/code/*` endpoints, and the 12 code-intelligence MCP tools. Non-sysadmins receive `403 system-admin-only`.
+- **System administrators (`@SystemAdminOnly`)**: Full catalog rebuild (`POST /catalog/refresh`), instance diagnostics (`GET /environment`), the UI reflection endpoints (`/catalog/details`, `/catalog/details/source`), all `/code/*` endpoints, and the 15 code-intelligence/environment MCP tools (19 total). Non-sysadmins receive `403 system-admin-only`.
 - **Credentials**: Works with browser session cookies, HTTP Basic auth, or Jira/Confluence Personal Access Tokens (`Authorization: Bearer <token>`).
 - **XSRF protection**: Browser/CLI `POST` calls to `/catalog/started`, `/catalog/refresh`, `/code/batch`, and `/code/context` require `X-Atlassian-Token: no-check`. `POST /mcp` is `@XsrfProtectionExcluded` so standard MCP clients work with `Authorization: Bearer <token>` alone; cross-origin cookie `POST` requests without `Authorization` or `X-Atlassian-Token: no-check` are rejected with `403 xsrf-check-failed`.
 - **Disable decompilation**: Start the product with `-Drest.api.browser.decompile=false` if bytecode decompilation must be turned off globally.
@@ -39,6 +39,7 @@ All examples below use `https://example.invalid/jira` as the base URL.
 | `GET /catalog/index/{hash}` | Licensed | Immutable operation index (`Cache-Control: private, max-age=31536000, immutable` when complete); returns `404 unknown-hash` with recovery hint if another node/rebuild moved ahead. |
 | `POST /catalog/started?module={id}` | Licensed | Requires `X-Atlassian-Token: no-check`. Re-reads a single lazy Confluence/Jira module after a probe request initializes it (`200`, `202`, `204`, `404`, or `409 still-not-started`). |
 | `POST /catalog/refresh[?module={id}]` | Sysadmin | Requires `X-Atlassian-Token: no-check`. Triggers full or single-module catalog rebuild (`204`). |
+| `GET /environment` | Sysadmin | Live node/cluster topology, product version/build, JVM/OS/heap telemetry, runtime plugin/bundle counts, filesystem paths, and Live Scalpel companion status (`?format=json\|markdown\|brief`; `brief` is ~6 lines of plain text, no-store). |
 | `GET /echo` | Licensed | Echoes request headers as seen by the server with credential headers redacted (`Authorization`, `Cookie`, token headers). |
 
 ## Code Intelligence & Decompilation Endpoints (`/rest/restbrowser/1/code/*`)
@@ -51,8 +52,10 @@ All `/code/*` endpoints require a **system administrator** (`@SystemAdminOnly`).
 | `/code/operation` | `GET` | `op`, `scope` (`method`|`class`), `decompiler`, `view` (`compact`|`full`), `startLine`, `maxLines`, `lineNumbers`, `format` (`json`|`markdown`). Combines reflection details, OSGi bundle/plugin provenance, handler source, and bytecode `refs`. |
 | `/code/class` | `GET` | `class` / `op`, `fromBundle`, `view` (`compact`|`full`), `outline` (`true`/`false` for bytecode `LineNumberTable` method ranges), `includeImplementations` (`true`/`false` + inline service hints on interfaces/abstract types), `format` (`json`|`markdown`). Reads fields, annotations, and enum constants without decompiling. Supports `ETag`. |
 | `/code/schema` | `GET` | `class` / `op`, `fromBundle`, `depth` (default `3`), `includeExample` (`true`/`false`), `format` (`json`|`markdown`). Synthesizes Draft 2020-12 JSON Schema + representative example payloads from DTO bytecode/reflection (request body + typed return DTOs). Supports `ETag`. |
-| `/code/source` | `GET` | `class` / `op`, `method`, `scope` (`class`|`method`), `decompiler` (`vineflower`|`cfr`), `fromBundle`, `startLine`, `maxLines`, `includeMeta`, `lineNumbers`, `format` (`json`|`text`|`markdown`). Includes `warnings` and `decompilerFallback` hints on partial output. Supports `ETag`. |
-| `/code/plugin` | `GET` | `key` (plugin key), `view` (`compact`|`full`). Returns plugin metadata, dependencies, modules, and backing OSGi bundle details. Supports `ETag`. |
+| `/code/source` | `GET` | `class` / `op`, `method`, `scope` (`class`\|`method`), `decompiler` (`vineflower`\|`cfr`), `fromBundle`, `startLine`, `maxLines`, `includeMeta`, `lineNumbers`, `format` (`json`\|`text`\|`markdown`). For `scope=class` on Vineflower, includes `lineMap` (`[origLine, decompLine, ...]`) mapping bytecode lines to decompiled output; includes `warnings` and `decompilerFallback` hints on partial output. Supports `ETag`. |
+| `/code/plugin` | `GET` | `key` (plugin key), `view` (`compact`\|`full`). Returns plugin metadata, dependencies, modules, and backing OSGi bundle details. Supports `ETag`. |
+| `/code/plugins` | `GET` | `q`, `origin` (`product`\|`bundled`\|`user`), `enabled` (`true`\|`false`), `limit` (`100`, max `500`), `format` (`json`\|`markdown`). Lists installed plugins with origin, state, module counts, and backing OSGi bundle IDs. |
+| `/code/filters` | `GET` | `url`, `plugin`, `q`, `includeRest` (`false`), `limit` (`100`, max `200`), `format` (`json`\|`markdown`). Lists enabled Atlassian servlet filters in execution order (`location` + `weight`), optionally matched against a request URL path without instantiating lazy filter modules. |
 | `/code/resource` | `GET` | `bundleId` / `plugin`, `path`, `prefix`, `startLine`, `maxLines`, `lineNumbers`, `limit` (`100`), `format` (`json`|`text`|`markdown`). Lists or reads non-binary UTF-8 bundle entries (`atlassian-plugin.xml`, Spring XML, `.vm`, `.properties`) with traversal and binary guards. Supports `ETag`. |
 | `/code/graph` | `GET` | `class` / `op`, `fromBundle`, `depth` (`1`), `maxNodes` (`30`), `preset=domain`, `edgeKinds` (`extends,implements,field,signature,body`), `includeJdk`, `excludeLibraries`, `packagePrefix`, `includeSources`, `decompiler`. BFS traversal across OSGi bundle wires with typed edge kinds. |
 | `/code/implementations` | `GET` | `class` / `op`, `fromBundle`, `bundleId`, `plugin`, `includeAbstract`, `limit` (`30`). Finds live OSGi registered services and concrete bytecode subtypes. |
@@ -82,14 +85,15 @@ All `/code/*` endpoints require a **system administrator** (`@SystemAdminOnly`).
 
 ### Tools Exposed
 
-All 16 tools accept an optional `maxChars` integer (`200..200000`) to cap returned text/Markdown payloads cleanly at a line boundary.
+All 19 tools accept an optional `maxChars` integer (`200..200000`) to cap returned text/Markdown payloads cleanly at a line boundary.
 
 - **Licensed users (4 tools)**:
   - `search_operations` — search indexed operations (`q`, `method`, `path`, `module`, `plugin`, `access`, `deprecated`, `usesClass`, `limit`, `offset`, `format`, `maxChars`)
   - `resolve_url` — match a concrete URL against JAX-RS URI templates (`url`, `method`, `limit`, `format`, `maxChars`)
   - `get_catalog_summary` — retrieve current catalog hash, build progress, and modules (`format=json|brief`, `top`, `maxChars`)
   - `export_module_openapi` — generate OpenAPI 3.1.0 JSON for one module (`module`, `includeSchemas`, `schemaDepth`, `maxChars`)
-- **System administrators (+12 tools, 16 total)**:
+- **System administrators (+15 tools, 19 total)**:
+  - `get_environment` — live instance/node/cluster, JVM heap, runtime paths, and companion snapshot (`format=json|markdown|brief`, where `brief` is a ~6-line plain-text summary; `maxChars`)
   - `investigate_operation_context` — one-shot context bundle (`POST /code/context`)
   - `inspect_operation` — combined reflection details, OSGi provenance, and handler source (`GET /code/operation`)
   - `get_dto_schema` — Draft 2020-12 JSON Schema + example payload (`GET /code/schema`)
@@ -101,6 +105,8 @@ All 16 tools accept an optional `maxChars` integer (`200..200000`) to cap return
   - `traverse_graph` — typed BFS reference traversal (`GET /code/graph`)
   - `search_classes` — class name search across active bundles (`GET /code/search`)
   - `inspect_plugin` — plugin dependencies, modules, and OSGi bundle metadata (`GET /code/plugin`)
+  - `list_plugins` — search/filter installed plugins by query, origin, or enabled state (`GET /code/plugins`)
+  - `find_servlet_filters` — find matching servlet filters in execution order (`GET /code/filters`)
   - `read_bundle_resource` — list or read UTF-8 descriptors/templates inside a bundle (`GET /code/resource`)
 
 ### Resources & Templates Exposed
@@ -111,6 +117,7 @@ All 16 tools accept an optional `maxChars` integer (`200..200000`) to cap return
   - `rab://catalog/brief` (`text/plain`) — concise cluster/module triage brief
   - `rab://catalog/summary` (`application/json`) — current catalog hash, product info, and module list
   - `rab://openapi/self` (`application/json`) — OpenAPI 3.1.0 spec for REST API Browser's own endpoints
+  - `rab://environment` (`application/json`, `@SystemAdminOnly`) — live node/cluster topology, JVM heap, runtime paths, and Live Scalpel status
 - **URI templates (`resources/templates/list`)**:
   - `rab://catalog/openapi/{module}` (`application/json`, all licensed users) — OpenAPI 3.1.0 spec for one URL-encoded module ID
   - `rab://code/class/{fqcn}` (`application/json`, `@SystemAdminOnly`) — reflection metadata & bytecode outline
@@ -201,13 +208,13 @@ Error text or identifier: <PASTE ERROR STRING / LOG FRAGMENT HERE>
 
 ## UI Deep Links & Dual-MCP Workflow with Live Scalpel
 
-- **Direct browser deep links**: `?op=<key>` opens an operation, `?supportedOnly=1` enables the supported API filter, and sysadmin links `?class=<fqcn>&method=<name>&line=<n>&fromBundle=<bundleId>` open `SourceDialog` directly on that class/line (handy when jumping from Live Scalpel flame graphs or stack frames).
-- **Companion integration (`liveScalpel` / `nodeId`)**: When Live Scalpel is enabled on the node, sysadmin catalog responses set `liveScalpel: true`, the UI header displays the cluster `nodeId` badge plus **Trace in Scalpel**, and `/plugins/servlet/rest-api-browser/admin` emits a ready-to-copy dual-MCP client configuration pairing `rest-api-browser` (static REST/bytecode intelligence) with `live-scalpel` (live thread/CPU/allocation traces).
-- **Zero-dependency Python CLI**: [`client/rab.py`](../client/rab.py) wraps all catalog, code, and MCP operations (`python client/rab.py --url ... --token ... brief`, `search`, `resolve`, `context`, `source`, `impls`, `callers`, `grep`, `mcp`).
+- **Direct browser deep links**: `?op=<key>` opens an operation (optionally prefilled with non-secret `path.*`, `q.*`, `form.*`, `h.*`), `?supportedOnly=1` enables the supported API filter, and sysadmin links `?class=<fqcn>&method=<name>&line=<n>&lineMode=<decompiled>&fromBundle=<bundleId>` open `SourceDialog` directly on that class/line (handy when jumping from Live Scalpel flame graphs or stack frames).
+- **Companion integration (`liveScalpel` / `nodeId`)**: When Live Scalpel is enabled on the node, sysadmin catalog responses set `liveScalpel: true`, the UI header displays the cluster `nodeId` badge plus prefilled **Trace in Scalpel** (`?path=...&method=...#traces`), and `/plugins/servlet/rest-api-browser/admin` emits a ready-to-copy dual-MCP client configuration pairing `rest-api-browser` (static REST/bytecode intelligence) with `live-scalpel` (live thread/CPU/allocation traces).
+- **Zero-dependency Python CLI**: [`client/rab.py`](../client/rab.py) wraps all catalog, environment, code, and MCP operations (`python client/rab.py --url ... --token ... brief`, `env`, `search`, `resolve`, `context`, `source`, `impls`, `callers`, `grep`, `plugins`, `filters`, `mcp`).
 
 ## Implementation Map
 
-- REST resources & auth: [`CatalogResource.java`](../src/main/java/com/atlassian/labs/restbrowser/rest/CatalogResource.java), [`CodeResource.java`](../src/main/java/com/atlassian/labs/restbrowser/rest/CodeResource.java), [`OpenApiResource.java`](../src/main/java/com/atlassian/labs/restbrowser/rest/OpenApiResource.java), [`McpResource.java`](../src/main/java/com/atlassian/labs/restbrowser/rest/McpResource.java), [`EchoResource.java`](../src/main/java/com/atlassian/labs/restbrowser/rest/EchoResource.java), [`RestAuth.java`](../src/main/java/com/atlassian/labs/restbrowser/rest/RestAuth.java)
+- REST resources & auth: [`CatalogResource.java`](../src/main/java/com/atlassian/labs/restbrowser/rest/CatalogResource.java), [`CodeResource.java`](../src/main/java/com/atlassian/labs/restbrowser/rest/CodeResource.java), [`EnvironmentResource.java`](../src/main/java/com/atlassian/labs/restbrowser/rest/EnvironmentResource.java), [`OpenApiResource.java`](../src/main/java/com/atlassian/labs/restbrowser/rest/OpenApiResource.java), [`McpResource.java`](../src/main/java/com/atlassian/labs/restbrowser/rest/McpResource.java), [`EchoResource.java`](../src/main/java/com/atlassian/labs/restbrowser/rest/EchoResource.java), [`RestAuth.java`](../src/main/java/com/atlassian/labs/restbrowser/rest/RestAuth.java)
 - Servlets: [`LlmsTxtServlet.java`](../src/main/java/com/atlassian/labs/restbrowser/servlet/LlmsTxtServlet.java), [`AdminIntroServlet.java`](../src/main/java/com/atlassian/labs/restbrowser/servlet/AdminIntroServlet.java) (plus buffered rendering in [`RequiresLoginServlet.java`](../src/main/java/com/atlassian/labs/restbrowser/servlet/RequiresLoginServlet.java))
-- Catalog queries, Markdown & OpenAPI export: [`CatalogQuery.java`](../src/main/java/com/atlassian/labs/restbrowser/catalog/CatalogQuery.java), [`OpenApiExporter.java`](../src/main/java/com/atlassian/labs/restbrowser/catalog/OpenApiExporter.java), [`AgentMarkdown.java`](../src/main/java/com/atlassian/labs/restbrowser/catalog/AgentMarkdown.java), [`OperationSource.java`](../src/main/java/com/atlassian/labs/restbrowser/catalog/OperationSource.java)
+- Catalog queries, Markdown & OpenAPI export: [`CatalogQuery.java`](../src/main/java/com/atlassian/labs/restbrowser/catalog/CatalogQuery.java), [`OpenApiExporter.java`](../src/main/java/com/atlassian/labs/restbrowser/catalog/OpenApiExporter.java), [`AgentMarkdown.java`](../src/main/java/com/atlassian/labs/restbrowser/catalog/AgentMarkdown.java), [`OperationSource.java`](../src/main/java/com/atlassian/labs/restbrowser/catalog/OperationSource.java), [`PluginAndFilterInspector.java`](../src/main/java/com/atlassian/labs/restbrowser/catalog/PluginAndFilterInspector.java)
 - Bytecode & OSGi inspection: [`ClassFileInspector.java`](../src/main/java/com/atlassian/labs/restbrowser/inspect/ClassFileInspector.java), [`ClassGraphTraverser.java`](../src/main/java/com/atlassian/labs/restbrowser/inspect/ClassGraphTraverser.java), [`DtoSchemaInspector.java`](../src/main/java/com/atlassian/labs/restbrowser/inspect/DtoSchemaInspector.java), [`OsgiImplementationFinder.java`](../src/main/java/com/atlassian/labs/restbrowser/inspect/osgi/OsgiImplementationFinder.java), [`OsgiBundleResourceReader.java`](../src/main/java/com/atlassian/labs/restbrowser/inspect/osgi/OsgiBundleResourceReader.java), [`OsgiBytecodeScanner.java`](../src/main/java/com/atlassian/labs/restbrowser/inspect/osgi/OsgiBytecodeScanner.java)

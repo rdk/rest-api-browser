@@ -2,6 +2,7 @@ package com.atlassian.labs.restbrowser.rest;
 
 import com.atlassian.annotations.security.LicensedOnly;
 import com.atlassian.annotations.security.XsrfProtectionExcluded;
+import com.atlassian.labs.restbrowser.catalog.AgentMarkdown;
 import com.atlassian.labs.restbrowser.catalog.CatalogQuery;
 import com.atlassian.labs.restbrowser.catalog.CatalogQuery.OperationFilter;
 import com.atlassian.labs.restbrowser.catalog.CatalogService;
@@ -10,6 +11,8 @@ import com.atlassian.labs.restbrowser.catalog.OpenApiExporter;
 import com.atlassian.labs.restbrowser.catalog.OperationDetails;
 import com.atlassian.labs.restbrowser.catalog.OperationDetails.Result;
 import com.atlassian.labs.restbrowser.catalog.OperationSource;
+import com.atlassian.labs.restbrowser.inspect.ClusterInfoCollector;
+import com.atlassian.labs.restbrowser.inspect.EnvironmentInspector;
 import com.atlassian.labs.restbrowser.json.Json;
 import com.atlassian.labs.restbrowser.json.JsonParser;
 import com.atlassian.labs.restbrowser.servlet.LlmsTxtServlet;
@@ -69,6 +72,16 @@ public class McpResource {
     private final PluginAccessor pluginAccessor;
     private final OperationDetails details;
     private final OperationSource source;
+    private final EnvironmentInspector environmentInspector;
+
+    public McpResource(CatalogService catalog,
+                       UserManager userManager,
+                       ApplicationProperties applicationProperties,
+                       PluginAccessor pluginAccessor,
+                       OperationDetails details,
+                       OperationSource source) {
+        this(catalog, userManager, applicationProperties, pluginAccessor, details, source, null);
+    }
 
     @Inject
     public McpResource(CatalogService catalog,
@@ -76,13 +89,17 @@ public class McpResource {
                        ApplicationProperties applicationProperties,
                        PluginAccessor pluginAccessor,
                        OperationDetails details,
-                       OperationSource source) {
+                       OperationSource source,
+                       EnvironmentInspector environmentInspector) {
         this.catalog = catalog;
         this.userManager = userManager;
         this.applicationProperties = applicationProperties;
         this.pluginAccessor = pluginAccessor;
         this.details = details;
         this.source = source;
+        this.environmentInspector = environmentInspector != null
+                ? environmentInspector
+                : new EnvironmentInspector(ClusterInfoCollector.forOsgi());
     }
 
     @GET
@@ -151,7 +168,7 @@ public class McpResource {
             case "ping" -> rpcResultResponse(id, "{}");
             case "tools/list" -> rpcResultResponse(id, McpProtocolCatalog.buildToolsList(sysadmin));
             case "tools/call" -> handleToolCall(id, req.get("params"), sysadmin, request);
-            case "resources/list" -> rpcResultResponse(id, McpProtocolCatalog.buildResourcesList());
+            case "resources/list" -> rpcResultResponse(id, McpProtocolCatalog.buildResourcesList(sysadmin));
             case "resources/templates/list" -> rpcResultResponse(id,
                     McpProtocolCatalog.buildResourceTemplatesList(sysadmin));
             case "resources/read" -> handleResourceRead(id, req.get("params"), sysadmin, request);
@@ -230,6 +247,14 @@ public class McpResource {
         }
         if (!sysadmin) {
             return rpcErrorResponse(id, -32003, "Forbidden: system administrator privileges required for " + toolName);
+        }
+        if ("get_environment".equals(toolName)) {
+            String json = environmentInspector.collectJson(applicationProperties, pluginAccessor);
+            String fmt = strArg(args, "format");
+            String text = "brief".equalsIgnoreCase(fmt)
+                    ? AgentMarkdown.renderEnvironmentBrief(json)
+                    : "markdown".equalsIgnoreCase(fmt) ? AgentMarkdown.renderEnvironmentJson(json) : json;
+            return rpcToolText(id, text, false, maxChars);
         }
         if (source == null) {
             return rpcToolResult(id, new Result(404, "{\"error\":\"not-described\"}"), maxChars);
@@ -311,6 +336,20 @@ public class McpResource {
                     strArg(args, "q"), intArg(args, "limit", 30), longObjArg(args, "bundleId"));
             case "inspect_plugin" -> source.inspectPlugin(
                     strArg(args, "key"), "compact".equalsIgnoreCase(strArg(args, "view")));
+            case "list_plugins" -> {
+                Result r = source.listPlugins(strArg(args, "q"), strArg(args, "origin"),
+                        boolObjArg(args, "enabled"), intArg(args, "limit", 100));
+                yield "markdown".equalsIgnoreCase(strArg(args, "format"))
+                        ? new Result(r.status(), AgentMarkdown.renderPluginsJson(r.json()))
+                        : r;
+            }
+            case "find_servlet_filters" -> {
+                Result r = source.findServletFilters(strArg(args, "url"), strArg(args, "plugin"),
+                        strArg(args, "q"), boolArg(args, "includeRest", false), intArg(args, "limit", 100));
+                yield "markdown".equalsIgnoreCase(strArg(args, "format"))
+                        ? new Result(r.status(), AgentMarkdown.renderFiltersJson(r.json()))
+                        : r;
+            }
             case "read_bundle_resource" -> source.inspectResource(
                     longObjArg(args, "bundleId"), strArg(args, "plugin"), strArg(args, "path"),
                     strArg(args, "prefix"), intObjArg(args, "startLine"), intObjArg(args, "maxLines"),
@@ -395,6 +434,13 @@ public class McpResource {
                     buildCatalogBrief(sysadmin, 12, request));
             case "rab://openapi/self" -> rpcResourceText(id, uri, "application/json",
                     OpenApiExporter.selfSpecJson(canonicalOrRelativeBase(), LocalBeans.pluginVersion(pluginAccessor), sysadmin));
+            case "rab://environment" -> {
+                if (!sysadmin) {
+                    yield rpcErrorResponse(id, -32003, "Forbidden: system administrator privileges required for " + uri);
+                }
+                yield rpcResourceText(id, uri, "application/json",
+                        environmentInspector.collectJson(applicationProperties, pluginAccessor));
+            }
             default -> handleTemplateResourceRead(id, uri, sysadmin, request);
         };
     }

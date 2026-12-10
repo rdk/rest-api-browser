@@ -112,6 +112,47 @@ public class CodeResource {
     }
 
     @GET
+    @Path("/plugins")
+    @Produces({MediaType.APPLICATION_JSON, MARKDOWN, MediaType.TEXT_PLAIN})
+    public Response listPlugins(@QueryParam("q") String query,
+                                @QueryParam("origin") String origin,
+                                @QueryParam("enabled") Boolean enabledFilter,
+                                @QueryParam("limit") @DefaultValue("100") int limit,
+                                @QueryParam("format") String format,
+                                @Context HttpServletRequest request) {
+        Response denied = checkSysadmin(request);
+        if (denied != null) {
+            return denied;
+        }
+        OperationDetails.Result r = source.listPlugins(query, origin, enabledFilter, limit);
+        if (RestAuth.wantsMarkdown(format, request)) {
+            return noStoreMarkdown(r, AgentMarkdown.renderPluginsJson(r.json()));
+        }
+        return jsonResponse(r);
+    }
+
+    @GET
+    @Path("/filters")
+    @Produces({MediaType.APPLICATION_JSON, MARKDOWN, MediaType.TEXT_PLAIN})
+    public Response findServletFilters(@QueryParam("url") String url,
+                                       @QueryParam("plugin") String plugin,
+                                       @QueryParam("q") String query,
+                                       @QueryParam("includeRest") @DefaultValue("false") boolean includeRest,
+                                       @QueryParam("limit") @DefaultValue("100") int limit,
+                                       @QueryParam("format") String format,
+                                       @Context HttpServletRequest request) {
+        Response denied = checkSysadmin(request);
+        if (denied != null) {
+            return denied;
+        }
+        OperationDetails.Result r = source.findServletFilters(url, plugin, query, includeRest, limit);
+        if (RestAuth.wantsMarkdown(format, request)) {
+            return noStoreMarkdown(r, AgentMarkdown.renderFiltersJson(r.json()));
+        }
+        return jsonResponse(r);
+    }
+
+    @GET
     @Path("/source")
     @Produces({MediaType.APPLICATION_JSON, MediaType.TEXT_PLAIN, MARKDOWN})
     public Response decompileSource(@QueryParam("class") String className,

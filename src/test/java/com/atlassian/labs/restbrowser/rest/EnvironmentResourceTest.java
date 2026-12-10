@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -84,5 +85,19 @@ public class EnvironmentResourceTest {
         Map<String, Object> body = JsonParser.parseObject((String) ok.getEntity());
         assertEquals("https://example.test/jira", body.get("baseUrl"));
         assertEquals(1L, ((Map<?, ?>) body.get("cluster")).get("nodeCount"));
+
+        Response md = resource.get("markdown", request);
+        assertEquals(200, md.getStatus());
+        assertEquals("private, no-store", md.getHeaderString("Cache-Control"));
+        assertTrue(md.getMediaType().toString().contains("text/markdown"));
+        assertTrue(((String) md.getEntity()).contains("# Environment: Jira 11.3.13"));
+
+        Response brief = resource.get("brief", request);
+        assertEquals(200, brief.getStatus());
+        assertTrue(brief.getMediaType().toString().startsWith("text/plain"));
+        String briefText = (String) brief.getEntity();
+        assertTrue(briefText, briefText.startsWith("ENV Jira 11.3.13"));
+        assertTrue(briefText, briefText.contains("cluster: standalone, 1 node(s)"));
+        assertFalse(briefText, briefText.contains("## "));
     }
 }

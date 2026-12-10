@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  computeCatalogStats, extractHeaderNode, fetchEnvironment, formatEnvironmentSummaryText,
+  computeCatalogStats, detectBaseUrlMismatch, extractHeaderNode, fetchEnvironment, formatEnvironmentSummaryText,
   formatHeapSummary, formatUptime, resolveNodeIdentity, splitSiteUrl, stripProtocol,
   type EnvironmentInfo,
 } from './environment';
@@ -212,5 +212,15 @@ describe('core/environment', () => {
     expect(userText).toContain(`Catalog: ${(2546).toLocaleString()} ops in 4 modules`);
     expect(userText).toContain('Session: alice (Licensed user)');
     expect(userText).not.toContain('Local home:');
+  });
+
+  it('detects canonical vs browser origin mismatch while normalizing default ports and relative URLs', () => {
+    expect(detectBaseUrlMismatch('https://jira.example.com/jira', 'https://jira.example.com')).toBeNull();
+    expect(detectBaseUrlMismatch('https://JIRA.EXAMPLE.COM:443/jira', 'https://jira.example.com')).toBeNull();
+    expect(detectBaseUrlMismatch('/jira', 'https://jira.example.com')).toBeNull();
+    expect(detectBaseUrlMismatch('https://internal.proxy:8080/jira', 'https://jira.example.com')).toEqual({
+      canonicalOrigin: 'https://internal.proxy:8080',
+      browserOrigin: 'https://jira.example.com',
+    });
   });
 });

@@ -124,6 +124,18 @@ describe('toCurl', () => {
   it('omits -X for GET', () => {
     expect(toCurl(buildRequest(s, op('jira:api2', 'GET', 'a'), empty))).not.toContain('-X');
   });
+
+  it('supports Bearer PAT placeholder mode unless request already sets Authorization', () => {
+    const req = buildRequest(s, op('jira:api2', 'GET', 'a'), empty);
+    const patCurl = toCurl(req, 'pat');
+    expect(patCurl).toContain(`-H 'Authorization: Bearer $PAT'`);
+    expect(patCurl).not.toContain('$USER:$PASSWORD');
+
+    const withExplicit = buildRequest(s, op('jira:api2', 'GET', 'a'), empty);
+    setHeader(withExplicit.headers, 'Authorization', 'Bearer explicit');
+    expect(toCurl(withExplicit, 'pat')).not.toContain('$PAT');
+    expect(toCurl(withExplicit, 'pat')).toContain(`-H 'Authorization: Bearer explicit'`);
+  });
 });
 
 

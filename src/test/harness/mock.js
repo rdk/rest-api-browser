@@ -27,7 +27,7 @@
     {
       id: 'com.example.app:internal',
       path: 'internal/1',
-      origin: 'app',
+      origin: 'user',
       stability: 'internal',
       source: 'jersey',
       state: 'ok',
@@ -285,9 +285,19 @@
     } else if (name.indexOf('ServerInfoService') >= 0) {
       source = SERVICE_SOURCE;
       refs = ['com.example.ServerInfoResource'];
+    } else if (name.indexOf('AuthServletFilter') >= 0) {
+      source = [
+        'package com.example;',
+        '',
+        'public class AuthServletFilter {',
+        '    public void doFilter() {',
+        '    }',
+        '}',
+      ].join('\n');
+      refs = [];
     }
     var lines = source.split('\n').length;
-    return {
+    var result = {
       format: 1,
       class: name,
       scope: 'class',
@@ -304,6 +314,10 @@
       source: source,
       refs: refs,
     };
+    if (decId === 'vineflower' && name.indexOf('Resource') >= 0) {
+      result.lineMap = [10, 8, 25, 14, 42, 17, 70, 18];
+    }
+    return result;
   }
 
   function routeRabApi(sub, url, method, init) {
@@ -367,7 +381,7 @@
         uptimeMs: 3661000,
         startTimeMs: Date.now() - 3661000,
         product: { name: 'Jira', version: '11.3.13', build: '11030014' },
-        plugin: { version: '4.5.1-SNAPSHOT' },
+        plugin: { version: '4.6.0-SNAPSHOT' },
         vm: { name: 'OpenJDK 64-Bit Server VM', version: '21.0.5', vendor: 'Eclipse Adoptium', specVersion: '21' },
         os: { name: 'Linux', arch: 'amd64', cpus: 8 },
         heap: { used: 512 * 1048576, committed: 1024 * 1048576, max: 2048 * 1048576 },
@@ -540,6 +554,79 @@
       });
     }
 
+    if (sub === '/code/search' && method === 'GET') {
+      var sq = (sp.get('q') || '').trim().toLowerCase();
+      var catalog = [
+        { class: 'com.example.ServerInfoResource', simpleName: 'ServerInfoResource', bundleId: 42, bundle: 'com.atlassian.jira.rest', plugin: 'com.atlassian.jira.rest' },
+        { class: 'com.example.ServerInfoService', simpleName: 'ServerInfoService', bundleId: 42, bundle: 'com.atlassian.jira.rest', plugin: 'com.atlassian.jira.rest' },
+        { class: 'com.example.DefaultServerInfoService', simpleName: 'DefaultServerInfoService', bundleId: 42, bundle: 'com.atlassian.jira.rest', plugin: 'com.atlassian.jira.rest' },
+        { class: 'com.example.AuthServletFilter', simpleName: 'AuthServletFilter', bundleId: 42, bundle: 'com.example.app', plugin: 'com.example.app' },
+      ];
+      var found = catalog.filter(function (c) {
+        return !sq || c.class.toLowerCase().indexOf(sq) >= 0 || c.simpleName.toLowerCase().indexOf(sq) >= 0;
+      });
+      return jsonResponse({
+        format: 1,
+        query: sp.get('q') || '',
+        limit: 30,
+        count: found.length,
+        truncated: false,
+        results: found,
+      });
+    }
+
+    if (sub === '/code/plugins' && method === 'GET') {
+      var plugList = [
+        { key: 'com.atlassian.jira.rest', name: 'Jira REST Plugin', version: '11.3.13', origin: 'product', state: 'ENABLED', enabled: true, moduleCount: 1, enabledModuleCount: 1, bundleId: 42 },
+        { key: 'com.example.app', name: 'Example App', version: '1.0.0', origin: 'user', state: 'ENABLED', enabled: true, moduleCount: 2, enabledModuleCount: 2, bundleId: 42 },
+      ];
+      var pq = (sp.get('q') || '').trim().toLowerCase();
+      var porigin = (sp.get('origin') || '').trim().toLowerCase();
+      var filteredPlugs = plugList.filter(function (p) {
+        if (porigin && p.origin !== porigin) return false;
+        if (pq && p.key.toLowerCase().indexOf(pq) < 0 && p.name.toLowerCase().indexOf(pq) < 0) return false;
+        return true;
+      });
+      return jsonResponse({
+        format: 1,
+        totalPlugins: plugList.length,
+        enabledCount: plugList.length,
+        userInstalledCount: 1,
+        totalMatches: filteredPlugs.length,
+        limit: 100,
+        truncated: false,
+        plugins: filteredPlugs,
+      });
+    }
+
+    if (sub === '/code/filters' && method === 'GET') {
+      return jsonResponse({
+        format: 1,
+        url: sp.get('url') || undefined,
+        includeRest: false,
+        totalFilters: 1,
+        count: 1,
+        totalMatches: 1,
+        limit: 100,
+        truncated: false,
+        filters: [
+          {
+            completeKey: 'com.example.app:auth-filter',
+            key: 'auth-filter',
+            name: 'Mock Auth Filter',
+            className: 'com.example.AuthServletFilter',
+            location: 'before-login',
+            weight: 100,
+            paths: ['/rest/*'],
+            dispatchers: ['REQUEST'],
+            isRestModule: false,
+            plugin: { key: 'com.example.app', name: 'Example App', version: '1.0.0', origin: 'user' },
+            bundleId: 42,
+          },
+        ],
+      });
+    }
+
     return jsonResponse({ error: 'not-found', path: sub }, 404);
   }
 
@@ -547,6 +634,7 @@
     if (pathname === CTX + '/rest/api/2/serverInfo') {
       return jsonResponse({
         baseUrl: CTX,
+        self: CTX + '/rest/api/2/issue/MOCK-42?fields=summary',
         version: '11.3.13',
         serverTitle: 'Mock Jira Data Center',
         nodeId: 'MOCK-NODE-1',

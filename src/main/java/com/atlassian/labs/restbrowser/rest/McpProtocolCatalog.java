@@ -42,6 +42,10 @@ final class McpProtocolCatalog {
     }
 
     static String buildResourcesList() {
+        return buildResourcesList(false);
+    }
+
+    static String buildResourcesList(boolean sysadmin) {
         Json j = new Json().beginObject().name("resources").beginArray();
         resourceEntry(j, "rab://llms.txt", "llms-txt",
                 "Compact llmstxt.org Markdown discovery guide for all REST API Browser endpoints.", "text/markdown");
@@ -53,6 +57,10 @@ final class McpProtocolCatalog {
                 "Compact ~200-token plain-text overview of node, catalog hash, top modules, and failures.", "text/plain");
         resourceEntry(j, "rab://openapi/self", "openapi-self",
                 "OpenAPI 3.1.0 specification of REST API Browser's own agent and catalog endpoints.", "application/json");
+        if (sysadmin) {
+            resourceEntry(j, "rab://environment", "environment",
+                    "Instance, Data Center cluster topology, JVM heap, runtime paths, and OSGi/plugin counts.", "application/json");
+        }
         return j.endArray().endObject().toString();
     }
 
@@ -269,6 +277,16 @@ final class McpProtocolCatalog {
             tool(j, "inspect_plugin", "Inspect an Atlassian plugin, its dependencies, modules, and OSGi bundle.",
                     Map.of("key", "string", "view", "string"),
                     List.of("key"));
+            tool(j, "list_plugins", "List installed/bundled Atlassian plugins filtered by query, origin (user|product|bundled), or enabled state.",
+                    Map.of("q", "string", "origin", "string", "enabled", "boolean", "limit", "integer", "format", "string"),
+                    List.of());
+            tool(j, "find_servlet_filters", "List enabled servlet filters (with optional URL match and execution order) intercepting HTTP/REST requests.",
+                    Map.of("url", "string", "plugin", "string", "q", "string", "includeRest", "boolean",
+                            "limit", "integer", "format", "string"),
+                    List.of());
+            tool(j, "get_environment", "Inspect running instance, Data Center cluster nodes, JVM/heap stats, safe paths, and plugin/bundle counts.",
+                    Map.of("format", "string"),
+                    List.of());
             tool(j, "read_bundle_resource", "List or read non-binary text resources (atlassian-plugin.xml, Spring XML, .vm, .properties) inside an OSGi bundle.",
                     Map.of("bundleId", "integer", "plugin", "string", "path", "string", "prefix", "string",
                             "startLine", "integer", "maxLines", "integer", "lineNumbers", "boolean", "limit", "integer"),
@@ -307,7 +325,8 @@ final class McpProtocolCatalog {
         return List.of(
                 "investigate_operation_context", "inspect_operation", "get_dto_schema", "inspect_class",
                 "find_implementations", "find_callers", "grep_bytecode", "decompile_source",
-                "traverse_graph", "search_classes", "inspect_plugin", "read_bundle_resource"
+                "traverse_graph", "search_classes", "inspect_plugin", "list_plugins",
+                "find_servlet_filters", "get_environment", "read_bundle_resource"
         ).contains(name);
     }
 

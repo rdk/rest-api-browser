@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { formatState, parseState } from './router';
+import { emptyDraft } from './operationform';
+import { op, module } from './fixtures';
+import {
+  buildOperationShareUrl, buildScalpelTraceUrl, buildSourceShareUrl, formatState, parseState,
+} from './router';
 
 describe('router', () => {
   it('parses op, path, q (repeated, ordered) and h', () => {
@@ -55,5 +59,56 @@ describe('router', () => {
     });
     expect(parseState(formatState(s))).toEqual(s);
     expect(parseState('?line=-1&fromBundle=nope&supportedOnly=maybe')).toEqual({ path: {}, q: {}, h: {} });
+  });
+
+  it('builds secret-redacted operation share URLs, source URLs with lineMode, and Scalpel trace URLs', () => {
+    const operation = op('jira:api2', 'GET', 'issue/{id}', {
+      params: [
+        { name: 'id', in: 'path', type: 'string', required: true },
+        { name: 'fields', in: 'query', type: 'string', required: false },
+        { name: 'apiToken', in: 'query', type: 'string', required: false },
+      ],
+    });
+    const draft = emptyDraft(operation);
+    draft.values.path = { id: 'ABC-12', password: 'secret' };
+    draft.values.query = { fields: ['summary', ''], apiToken: ['top-secret'] };
+    draft.values.form = { comment: ['ok'], passwordConfirm: ['hunter2'] };
+    draft.values.header = { 'X-Custom': 'val', Authorization: 'Bearer xyz' };
+    draft.custom = [{ name: 'Cookie', value: 'JSESSIONID=1' }, { name: 'X-Trace', value: 'yes' }];
+
+    const shareUrl = buildOperationShareUrl('https://jira.example', '/jira/plugins/servlet/rest-api-browser', operation, draft);
+    expect(shareUrl).toContain('op=');
+    expect(shareUrl).toContain('path.id=ABC-12');
+    expect(shareUrl).toContain('q.fields=summary');
+    expect(shareUrl).toContain('form.comment=ok');
+    expect(shareUrl).toContain('h.X-Custom=val');
+    expect(shareUrl).toContain('h.X-Trace=yes');
+    expect(shareUrl).not.toContain('top-secret');
+    expect(shareUrl).not.toContain('hunter2');
+    expect(shareUrl).not.toContain('xyz');
+    expect(shareUrl).not.toContain('JSESSIONID');
+
+    const srcUrl = buildSourceShareUrl('https://jira.example', '/jira/plugins/servlet/rest-api-browser', {
+      className: 'com.example.Demo',
+      method: 'getIssue',
+      line: 58,
+      lineMode: 'decompiled',
+      fromBundle: 42,
+    });
+    expect(parseState(srcUrl.slice(srcUrl.indexOf('?')))).toMatchObject({
+      className: 'com.example.Demo',
+      method: 'getIssue',
+      line: 58,
+      lineMode: 'decompiled',
+      fromBundle: 42,
+    });
+
+    const mod = module('jira:api2', 'api/2');
+    expect(buildScalpelTraceUrl('/jira', operation, mod, '/jira/rest/api/2/issue/ABC-12?fields=summary')).toBe(
+      '/jira/plugins/servlet/live-scalpel?path=%2Frest%2Fapi%2F2%2Fissue%2FABC-12&method=GET#traces',
+    );
+    expect(buildScalpelTraceUrl('/jira', operation, mod, '/jira/rest/api/2/issue/{id}')).toBe(
+      '/jira/plugins/servlet/live-scalpel?path=%2Frest%2Fapi%2F2%2Fissue%2F&method=GET#traces',
+    );
   });
 });

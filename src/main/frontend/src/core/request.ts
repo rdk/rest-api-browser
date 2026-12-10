@@ -219,17 +219,22 @@ export function buildRequest(summary: Summary, op: Operation, values: RequestVal
 
 const quote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
+export type CurlAuthMode = 'basic' | 'pat';
+
 /**
  * The request as a curl command. HEAD is -I (with -X HEAD curl waits for a body that never comes); the credentials
  * are placeholders, unless the request has an Authorization header of its own.
  */
-export function toCurl(req: BuiltRequest): string {
+export function toCurl(req: BuiltRequest, authMode: CurlAuthMode = 'basic'): string {
   const parts = ['curl'];
   if (req.method === 'HEAD') parts.push('-I');
   else if (req.method !== 'GET') {
     parts.push('-X', /^[A-Za-z][A-Za-z0-9-]*$/.test(req.method) ? req.method : quote(req.method));
   }
-  if (!hasHeader(req.headers, 'Authorization')) parts.push('-u', '"$USER:$PASSWORD"');
+  if (!hasHeader(req.headers, 'Authorization')) {
+    if (authMode === 'pat') parts.push('-H', quote('Authorization: Bearer $PAT'));
+    else parts.push('-u', '"$USER:$PASSWORD"');
+  }
   for (const [name, value] of Object.entries(req.headers)) parts.push('-H', quote(`${name}: ${value}`));
   if (typeof FormData !== 'undefined' && req.body instanceof FormData) {
     for (const [name, value] of req.body.entries()) {

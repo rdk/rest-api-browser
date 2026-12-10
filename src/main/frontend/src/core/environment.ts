@@ -227,6 +227,34 @@ export function extractHeaderNode(headers: Headers): HeaderNodeHint {
   return { nodeId, nodeName };
 }
 
+function normalizeOrigin(rawUrl: string | undefined): string | null {
+  const trimmed = (rawUrl ?? '').trim();
+  if (!trimmed || trimmed.startsWith('/')) return null;
+  try {
+    const u = new URL(trimmed);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    const defaultPort = (u.protocol === 'https:' && u.port === '443') || (u.protocol === 'http:' && u.port === '80');
+    const port = u.port && !defaultPort ? `:${u.port}` : '';
+    return `${u.protocol}//${u.hostname.toLowerCase()}${port}`;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Compares the product's canonical base URL origin with the browser's current `location.origin`, returning both
+ * normalized origins when they diverge (common reverse-proxy misconfiguration) or `null` when aligned or relative.
+ */
+export function detectBaseUrlMismatch(
+  canonicalBaseUrl: string | undefined,
+  browserOrigin: string | undefined,
+): { canonicalOrigin: string; browserOrigin: string } | null {
+  const canonicalOrigin = normalizeOrigin(canonicalBaseUrl);
+  const currentOrigin = normalizeOrigin(browserOrigin);
+  if (!canonicalOrigin || !currentOrigin) return null;
+  return canonicalOrigin === currentOrigin ? null : { canonicalOrigin, browserOrigin: currentOrigin };
+}
+
 export async function fetchEnvironment(
   baseUrl: string,
   fetchFn: typeof fetch = (input, init) => fetch(input, init),

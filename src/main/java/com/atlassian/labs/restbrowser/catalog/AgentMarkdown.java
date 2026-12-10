@@ -3,6 +3,7 @@ package com.atlassian.labs.restbrowser.catalog;
 import com.atlassian.labs.restbrowser.decompile.LineSlicer;
 import com.atlassian.labs.restbrowser.json.JsonParser;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -328,6 +329,289 @@ public final class AgentMarkdown {
         return md.toString();
     }
 
+    @SuppressWarnings("unchecked")
+    public static String renderEnvironmentJson(String envJson) {
+        Map<String, Object> root = safeObject(envJson);
+        if (root == null || root.containsKey("error")) {
+            return renderErrorJson(envJson);
+        }
+        StringBuilder md = new StringBuilder(1024);
+        Map<String, Object> prod = root.get("product") instanceof Map<?, ?> p ? (Map<String, Object>) p : Map.of();
+        String prodName = nonEmpty(str(prod, "name"), "Instance");
+        String prodVer = str(prod, "version");
+        String build = str(prod, "build");
+        md.append("# Environment: ").append(prodName);
+        if (!prodVer.isEmpty()) {
+            md.append(' ').append(prodVer);
+        }
+        if (!build.isEmpty()) {
+            md.append(" (build `").append(build).append("`)");
+        }
+        md.append("\n\n");
+        if (!str(root, "baseUrl").isEmpty()) {
+            md.append("- **Base URL**: `").append(str(root, "baseUrl")).append("`\n");
+        }
+        if (!str(root, "host").isEmpty()) {
+            md.append("- **Host / PID**: `").append(str(root, "host")).append("` (pid `")
+                    .append(root.get("pid")).append("`)\n");
+        }
+        if (root.get("plugin") instanceof Map<?, ?> pl && !str((Map<String, Object>) pl, "version").isEmpty()) {
+            md.append("- **REST API Browser**: `").append(str((Map<String, Object>) pl, "version")).append("`\n");
+        }
+        if (root.get("vm") instanceof Map<?, ?> vmRaw) {
+            Map<String, Object> vm = (Map<String, Object>) vmRaw;
+            md.append("- **JVM**: ").append(str(vm, "vendor")).append(' ').append(str(vm, "name"))
+                    .append(" (`").append(str(vm, "specVersion")).append("` / `").append(str(vm, "version")).append("`)\n");
+        }
+        if (root.get("os") instanceof Map<?, ?> osRaw) {
+            Map<String, Object> os = (Map<String, Object>) osRaw;
+            md.append("- **OS**: ").append(str(os, "name")).append(' ').append(str(os, "arch"))
+                    .append(" (").append(os.get("cpus")).append(" CPUs)\n");
+        }
+        if (root.get("heap") instanceof Map<?, ?> heapRaw) {
+            Map<String, Object> heap = (Map<String, Object>) heapRaw;
+            long usedMb = numLong(heap.get("used")) / (1024 * 1024);
+            long comMb = numLong(heap.get("committed")) / (1024 * 1024);
+            long maxMb = numLong(heap.get("max")) / (1024 * 1024);
+            md.append("- **Heap**: ").append(usedMb).append(" MiB used / ")
+                    .append(comMb).append(" MiB committed / ").append(maxMb).append(" MiB max\n");
+        }
+        if (root.get("runtime") instanceof Map<?, ?> rtRaw) {
+            Map<String, Object> rt = (Map<String, Object>) rtRaw;
+            md.append("- **Runtime**: ").append(rt.get("pluginsEnabled")).append('/').append(rt.get("pluginsTotal"))
+                    .append(" plugins enabled, ").append(rt.get("bundlesActive")).append('/').append(rt.get("bundlesTotal"))
+                    .append(" OSGi bundles active\n");
+        }
+        if (root.get("companions") instanceof Map<?, ?> compRaw
+                && compRaw.get("liveScalpel") instanceof Map<?, ?> lsRaw) {
+            Map<String, Object> ls = (Map<String, Object>) lsRaw;
+            md.append("- **Live Scalpel**: ").append(ls.get("enabled") == Boolean.TRUE
+                    ? "enabled (`" + str(ls, "version") + "`)" : "not active").append('\n');
+        }
+        if (root.get("cluster") instanceof Map<?, ?> clRaw) {
+            Map<String, Object> cl = (Map<String, Object>) clRaw;
+            boolean clustered = cl.get("clustered") == Boolean.TRUE;
+            md.append("\n## Cluster (").append(clustered ? "Clustered" : "Standalone")
+                    .append(", ").append(cl.get("nodeCount")).append(" node(s))\n\n");
+            if (cl.get("nodes") instanceof List<?> nodes && !nodes.isEmpty()) {
+                md.append("| Node ID | Name | Address | State | Local |\n| --- | --- | --- | --- | --- |\n");
+                for (Object item : nodes) {
+                    if (item instanceof Map<?, ?> nRaw) {
+                        Map<String, Object> n = (Map<String, Object>) nRaw;
+                        md.append("| `").append(escPipe(str(n, "id"))).append("` | ")
+                                .append(escPipe(str(n, "name"))).append(" | `")
+                                .append(escPipe(str(n, "address"))).append("` | ")
+                                .append(escPipe(str(n, "state"))).append(" | ")
+                                .append(n.get("local") == Boolean.TRUE ? "yes" : "no").append(" |\n");
+                    }
+                }
+            }
+        }
+        if (root.get("paths") instanceof Map<?, ?> pathsRaw) {
+            Map<String, Object> paths = (Map<String, Object>) pathsRaw;
+            md.append("\n## Directories\n\n");
+            for (String key : List.of("home", "sharedHome", "install", "javaHome", "tempDir")) {
+                String v = str(paths, key);
+                if (!v.isEmpty()) {
+                    md.append("- **").append(key).append("**: `").append(v).append("`\n");
+                }
+            }
+        }
+        return md.toString();
+    }
+
+    /**
+     * A compact plain-text environment brief (about 6 lines, ~120 tokens) in the style of the catalog brief:
+     * product and node, JVM and heap, cluster nodes, runtime counts and companions, the home, shared home and install
+     * directories, and the base URL. The Markdown form adds the Java home and temp directories.
+     */
+    @SuppressWarnings("unchecked")
+    public static String renderEnvironmentBrief(String envJson) {
+        Map<String, Object> root = safeObject(envJson);
+        if (root == null || root.containsKey("error")) {
+            return renderErrorJson(envJson);
+        }
+        Map<String, Object> prod = root.get("product") instanceof Map<?, ?> p ? (Map<String, Object>) p : Map.of();
+        Map<String, Object> cl = root.get("cluster") instanceof Map<?, ?> c ? (Map<String, Object>) c : Map.of();
+        StringBuilder sb = new StringBuilder(384);
+        String prodLabel = (nonEmpty(str(prod, "name"), "Atlassian") + " " + str(prod, "version")).trim();
+        sb.append("ENV ").append(prodLabel);
+        if (!str(prod, "build").isEmpty()) {
+            sb.append(" (build ").append(str(prod, "build")).append(')');
+        }
+        if (!str(cl, "nodeId").isEmpty()) {
+            sb.append(" | node:").append(str(cl, "nodeId"));
+        }
+        long uptimeMs = numLong(root.get("uptimeMs"));
+        if (uptimeMs > 0) {
+            sb.append(" | up ").append(compactDuration(uptimeMs));
+        }
+        if (root.get("plugin") instanceof Map<?, ?> pl && !str((Map<String, Object>) pl, "version").isEmpty()) {
+            sb.append(" | rab ").append(str((Map<String, Object>) pl, "version"));
+        }
+        sb.append('\n');
+
+        List<String> line2 = new ArrayList<>();
+        if (root.get("vm") instanceof Map<?, ?> vmRaw) {
+            Map<String, Object> vm = (Map<String, Object>) vmRaw;
+            line2.add(("jvm: " + str(vm, "vendor") + " " + nonEmpty(str(vm, "version"), str(vm, "specVersion"))).trim());
+        }
+        if (root.get("os") instanceof Map<?, ?> osRaw) {
+            Map<String, Object> os = (Map<String, Object>) osRaw;
+            line2.add("os: " + (str(os, "name") + " " + str(os, "arch")).trim() + " (" + str(os, "cpus") + " cpus)");
+        }
+        if (root.get("heap") instanceof Map<?, ?> heapRaw) {
+            Map<String, Object> heap = (Map<String, Object>) heapRaw;
+            long used = numLong(heap.get("used"));
+            long max = numLong(heap.get("max"));
+            String heapText = "heap: " + used / (1024 * 1024) + "/" + (max > 0 ? max / (1024 * 1024) : "?") + " MiB";
+            if (max > 0) {
+                heapText += " (" + Math.round(used * 100.0 / max) + "%)";
+            }
+            line2.add(heapText);
+        }
+        if (!line2.isEmpty()) {
+            sb.append(String.join(" | ", line2)).append('\n');
+        }
+
+        if (!cl.isEmpty()) {
+            boolean clustered = cl.get("clustered") == Boolean.TRUE;
+            sb.append("cluster: ").append(clustered ? "clustered" : "standalone")
+                    .append(", ").append(nonEmpty(str(cl, "nodeCount"), "1")).append(" node(s)");
+            if (cl.get("nodes") instanceof List<?> nodes && !nodes.isEmpty()) {
+                List<String> parts = new ArrayList<>();
+                for (Object item : nodes) {
+                    if (item instanceof Map<?, ?> nRaw) {
+                        Map<String, Object> n = (Map<String, Object>) nRaw;
+                        String state = str(n, "state");
+                        parts.add(nonEmpty(str(n, "id"), str(n, "name"))
+                                + (n.get("local") == Boolean.TRUE ? "*" : "")
+                                + (state.isEmpty() ? "" : " " + state));
+                    }
+                }
+                if (!parts.isEmpty()) {
+                    sb.append(": ").append(String.join(", ", parts));
+                }
+            }
+            sb.append('\n');
+        }
+
+        List<String> line4 = new ArrayList<>();
+        if (root.get("runtime") instanceof Map<?, ?> rtRaw) {
+            Map<String, Object> rt = (Map<String, Object>) rtRaw;
+            line4.add("plugins " + str(rt, "pluginsEnabled") + "/" + str(rt, "pluginsTotal") + " enabled");
+            line4.add("bundles " + str(rt, "bundlesActive") + "/" + str(rt, "bundlesTotal") + " active");
+        }
+        if (root.get("companions") instanceof Map<?, ?> compRaw
+                && compRaw.get("liveScalpel") instanceof Map<?, ?> lsRaw) {
+            Map<String, Object> ls = (Map<String, Object>) lsRaw;
+            line4.add("live-scalpel: " + (ls.get("enabled") == Boolean.TRUE
+                    ? nonEmpty(str(ls, "version"), "enabled") : "off"));
+        }
+        if (!line4.isEmpty()) {
+            sb.append(String.join(" | ", line4)).append('\n');
+        }
+        if (root.get("paths") instanceof Map<?, ?> pathsRaw) {
+            Map<String, Object> paths = (Map<String, Object>) pathsRaw;
+            List<String> dirs = new ArrayList<>();
+            for (String[] kv : new String[][]{{"home", "home"}, {"sharedHome", "shared"}, {"install", "install"}}) {
+                String v = str(paths, kv[0]);
+                if (!v.isEmpty()) {
+                    dirs.add(kv[1] + " " + v);
+                }
+            }
+            if (!dirs.isEmpty()) {
+                sb.append("paths: ").append(String.join(" | ", dirs)).append('\n');
+            }
+        }
+        if (!str(root, "baseUrl").isEmpty()) {
+            sb.append("baseUrl: ").append(str(root, "baseUrl")).append('\n');
+        }
+        return sb.toString();
+    }
+
+    static String compactDuration(long ms) {
+        long minutes = Math.max(0L, ms) / 60_000L;
+        long days = minutes / (60 * 24);
+        long hours = (minutes / 60) % 24;
+        long mins = minutes % 60;
+        if (days > 0) {
+            return days + "d " + hours + "h";
+        }
+        if (hours > 0) {
+            return hours + "h " + mins + "m";
+        }
+        return mins + "m";
+    }
+
+    @SuppressWarnings("unchecked")
+    public static String renderPluginsJson(String pluginsJson) {
+        Map<String, Object> root = safeObject(pluginsJson);
+        if (root == null || root.containsKey("error")) {
+            return renderErrorJson(pluginsJson);
+        }
+        StringBuilder md = new StringBuilder(1024);
+        md.append("# Atlassian Plugins (").append(root.get("totalMatches")).append(" matching of ")
+                .append(root.get("totalPlugins")).append(" total; ")
+                .append(root.get("enabledCount")).append(" enabled, ")
+                .append(root.get("userInstalledCount")).append(" user-installed)\n\n");
+        if (!(root.get("plugins") instanceof List<?> list) || list.isEmpty()) {
+            md.append("_No plugins matched._\n");
+            return md.toString();
+        }
+        md.append("| Key | Name | Version | Origin | State | Modules | Bundle |\n| --- | --- | --- | --- | --- | --- | --- |\n");
+        for (Object item : list) {
+            if (item instanceof Map<?, ?> raw) {
+                Map<String, Object> p = (Map<String, Object>) raw;
+                md.append("| `").append(escPipe(str(p, "key"))).append("` | ")
+                        .append(escPipe(str(p, "name"))).append(" | `")
+                        .append(escPipe(str(p, "version"))).append("` | ")
+                        .append(escPipe(str(p, "origin"))).append(" | ")
+                        .append(escPipe(str(p, "state"))).append(" | ")
+                        .append(p.get("enabledModuleCount")).append('/').append(p.get("moduleCount")).append(" | #")
+                        .append(p.get("bundleId")).append(" |\n");
+            }
+        }
+        if (root.get("truncated") == Boolean.TRUE) {
+            md.append("\n_Truncated at limit ").append(root.get("limit")).append("._\n");
+        }
+        return md.toString();
+    }
+
+    @SuppressWarnings("unchecked")
+    public static String renderFiltersJson(String filtersJson) {
+        Map<String, Object> root = safeObject(filtersJson);
+        if (root == null || root.containsKey("error")) {
+            return renderErrorJson(filtersJson);
+        }
+        StringBuilder md = new StringBuilder(1024);
+        String url = str(root, "url");
+        md.append("# Servlet Filters (").append(root.get("count")).append(" of ")
+                .append(root.get("totalFilters")).append(" total");
+        if (!url.isEmpty()) {
+            md.append(" for `").append(url).append('`');
+        }
+        md.append(")\n\n");
+        if (!(root.get("filters") instanceof List<?> list) || list.isEmpty()) {
+            md.append("_No servlet filters matched._\n");
+            return md.toString();
+        }
+        md.append("| Location | Weight | Plugin | Filter Class | Paths |\n| --- | --- | --- | --- | --- |\n");
+        for (Object item : list) {
+            if (item instanceof Map<?, ?> raw) {
+                Map<String, Object> f = (Map<String, Object>) raw;
+                String pKey = f.get("plugin") instanceof Map<?, ?> pm ? str((Map<String, Object>) pm, "key") : "";
+                List<String> paths = strList(f.get("paths"));
+                md.append("| `").append(escPipe(str(f, "location"))).append("` | ")
+                        .append(f.get("weight")).append(" | `")
+                        .append(escPipe(pKey)).append("` | `")
+                        .append(escPipe(str(f, "className"))).append("` | ")
+                        .append(escPipe(joinCode(paths))).append(" |\n");
+            }
+        }
+        return md.toString();
+    }
+
     public static String renderErrorJson(String json) {
         Map<String, Object> m = safeObject(json);
         if (m == null) {
@@ -452,6 +736,10 @@ public final class AgentMarkdown {
 
     private static int numInt(Object raw, int fallback) {
         return raw instanceof Number n ? n.intValue() : fallback;
+    }
+
+    private static long numLong(Object raw) {
+        return raw instanceof Number n ? n.longValue() : 0L;
     }
 
     private static String joinCode(List<String> items) {

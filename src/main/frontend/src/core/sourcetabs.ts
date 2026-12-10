@@ -11,6 +11,7 @@ export interface SourceTab {
   focusMethod?: string;
   focusParamCount?: number;
   focusLine?: number;
+  focusLineOrigin?: 'bytecode' | 'decompiled';
   focusSeq?: number;
 }
 
@@ -19,6 +20,19 @@ export interface SourceNavEntry {
   focusMethod?: string;
   focusParamCount?: number;
   focusLine?: number;
+  focusLineOrigin?: 'bytecode' | 'decompiled';
+}
+
+export interface PersistedSourceTab {
+  id: string;
+  candidates: string[];
+  fromBundle?: number;
+  opKey?: string;
+}
+
+export interface PersistedSourceTabs {
+  tabs: PersistedSourceTab[];
+  activeId: string;
 }
 
 export interface ClosedTabEntry {
@@ -63,6 +77,7 @@ export interface OpenTabRequest {
   focusMethod?: string;
   focusParamCount?: number;
   focusLine?: number;
+  focusLineOrigin?: 'bytecode' | 'decompiled';
 }
 
 function pushNavEntry(state: SourceTabsState, entry: SourceNavEntry): { navHistory: SourceNavEntry[]; navIndex: number } {
@@ -76,6 +91,7 @@ function pushNavEntry(state: SourceTabsState, entry: SourceNavEntry): { navHisto
     && last.focusMethod === entry.focusMethod
     && last.focusParamCount === entry.focusParamCount
     && last.focusLine === entry.focusLine
+    && last.focusLineOrigin === entry.focusLineOrigin
   ) {
     return { navHistory: base, navIndex: base.length - 1 };
   }
@@ -98,6 +114,7 @@ export function openSourceTab(state: SourceTabsState, req: OpenTabRequest): Sour
           focusMethod: req.focusMethod,
           focusParamCount: req.focusParamCount,
           focusLine: req.focusLine,
+          focusLineOrigin: req.focusLineOrigin,
           focusSeq: ++seq,
         }
         : t))
@@ -107,6 +124,7 @@ export function openSourceTab(state: SourceTabsState, req: OpenTabRequest): Sour
       focusMethod: hasFocus ? req.focusMethod : existing.focusMethod,
       focusParamCount: hasFocus ? req.focusParamCount : existing.focusParamCount,
       focusLine: hasFocus ? req.focusLine : existing.focusLine,
+      focusLineOrigin: hasFocus ? req.focusLineOrigin : existing.focusLineOrigin,
     });
     return { ...state, open: true, tabs: updated, activeId: existing.id, ...nav };
   }
@@ -120,6 +138,7 @@ export function openSourceTab(state: SourceTabsState, req: OpenTabRequest): Sour
     focusMethod: req.focusMethod,
     focusParamCount: req.focusParamCount,
     focusLine: req.focusLine,
+    focusLineOrigin: req.focusLineOrigin,
     focusSeq: hasFocus ? ++seq : undefined,
   };
   const nav = pushNavEntry(state, {
@@ -127,6 +146,7 @@ export function openSourceTab(state: SourceTabsState, req: OpenTabRequest): Sour
     focusMethod: req.focusMethod,
     focusParamCount: req.focusParamCount,
     focusLine: req.focusLine,
+    focusLineOrigin: req.focusLineOrigin,
   });
   return {
     ...state,
@@ -145,6 +165,7 @@ export function selectSourceTab(state: SourceTabsState, id: string): SourceTabsS
     focusMethod: tab.focusMethod,
     focusParamCount: tab.focusParamCount,
     focusLine: tab.focusLine,
+    focusLineOrigin: tab.focusLineOrigin,
   });
   return { ...state, activeId: id, ...nav };
 }
@@ -244,6 +265,7 @@ export function resolveSourceTab(state: SourceTabsState, tabId: string, resolved
             focusMethod: current.focusMethod,
             focusParamCount: current.focusParamCount,
             focusLine: current.focusLine,
+            focusLineOrigin: current.focusLineOrigin,
             focusSeq: current.focusSeq,
           } : {}),
         }
@@ -305,6 +327,7 @@ function applyNavIndex(state: SourceTabsState, nextIdx: number): SourceTabsState
       focusMethod: entry.focusMethod,
       focusParamCount: entry.focusParamCount,
       focusLine: entry.focusLine,
+      focusLineOrigin: entry.focusLineOrigin,
       focusSeq: ++seq,
     }
     : t));
@@ -335,4 +358,63 @@ export function minimizeSourceDialog(state: SourceTabsState): SourceTabsState {
 /** Shows the dialog without modifying tabs. */
 export function showSourceDialog(state: SourceTabsState): SourceTabsState {
   return state.open ? state : { ...state, open: true };
+}
+
+/** Extracts minimal metadata for up to `maxTabs` open decompiler tabs so UserStore can persist them across reloads. */
+export function serializeSourceTabs(state: SourceTabsState, maxTabs = 12): PersistedSourceTabs {
+  const cap = Math.max(1, maxTabs);
+  const sliced = state.tabs.length > cap ? state.tabs.slice(-cap) : state.tabs;
+  const tabs: PersistedSourceTab[] = sliced.map((t) => ({
+    id: t.id,
+    candidates: t.candidates.length ? [...t.candidates] : [t.id],
+    ...(t.fromBundle !== undefined && t.fromBundle >= 0 ? { fromBundle: t.fromBundle } : {}),
+    ...(t.opKey ? { opKey: t.opKey } : {}),
+  }));
+  const activeId = tabs.some((t) => t.id === state.activeId) ? state.activeId : (tabs[0]?.id ?? '');
+  return { tabs, activeId };
+}
+
+/** Restores persisted SourceDialog tabs in minimized (`open: false`) state with defensive validation. */
+export function hydrateSourceTabs(raw: unknown): SourceTabsState {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return EMPTY_SOURCE_TABS;
+  const rec = raw as { tabs?: unknown; activeId?: unknown };
+  if (!Array.isArray(rec.tabs) || rec.tabs.length === 0) return EMPTY_SOURCE_TABS;
+
+  const tabs: SourceTab[] = [];
+  const seen = new Set<string>();
+  for (const item of rec.tabs) {
+    if (tabs.length >= 12) break;
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const t = item as { id?: unknown; candidates?: unknown; fromBundle?: unknown; opKey?: unknown };
+    const id = typeof t.id === 'string' ? t.id.trim() : '';
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const rawCands = Array.isArray(t.candidates)
+      ? t.candidates.filter((c): c is string => typeof c === 'string' && c.trim() !== '').map((c) => c.trim())
+      : [];
+    const candidates = rawCands.length ? rawCands : [id];
+    const fromBundle = typeof t.fromBundle === 'number' && Number.isSafeInteger(t.fromBundle) && t.fromBundle >= 0
+      ? t.fromBundle
+      : undefined;
+    const opKey = typeof t.opKey === 'string' && t.opKey.trim() !== '' ? t.opKey.trim() : undefined;
+    tabs.push({
+      uid: `tab-${uidSeq++}`,
+      id,
+      label: classLabel(id),
+      candidates,
+      fromBundle,
+      opKey,
+    });
+  }
+  if (!tabs.length) return EMPTY_SOURCE_TABS;
+  const reqActive = typeof rec.activeId === 'string' ? rec.activeId.trim() : '';
+  const activeId = tabs.some((t) => t.id === reqActive) ? reqActive : tabs[0].id;
+  return {
+    open: false,
+    tabs,
+    activeId,
+    undoStack: [],
+    navHistory: [{ tabId: activeId }],
+    navIndex: 0,
+  };
 }

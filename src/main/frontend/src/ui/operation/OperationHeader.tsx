@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { accessFact } from '../../core/facts';
 import { fetchModuleOpenApi, moduleOpenApiFilename } from '../../core/openapi';
-import { toCurl, type BuiltRequest, type UrlPart } from '../../core/request';
+import { toCurl, type BuiltRequest, type CurlAuthMode, type UrlPart } from '../../core/request';
+import { buildOperationShareUrl, buildScalpelTraceUrl } from '../../core/router';
 import type { Module, Operation } from '../../core/types';
 import { tipProps, type UiTipSpec } from '../../core/uitips';
 import type { Draft } from '../../core/operationform';
@@ -48,6 +49,27 @@ function UrlText({ parts }: { parts: UrlPart[] }) {
     </>
   );
 }
+
+/**
+ * Both credential styles, each one click away: a Personal Access Token (Bearer) or Basic auth. A request that has an
+ * Authorization header of its own keeps it, whichever is chosen.
+ */
+const CURL_CHOICES: { mode: CurlAuthMode; label: string; testId: string; title: string; body: string }[] = [
+  {
+    mode: 'pat',
+    label: 'curl PAT',
+    testId: 'copy-curl',
+    title: 'Copy as cURL with a Personal Access Token',
+    body: "Copy this request as a runnable curl command with -H 'Authorization: Bearer $PAT'.",
+  },
+  {
+    mode: 'basic',
+    label: 'curl Basic',
+    testId: 'copy-curl-basic',
+    title: 'Copy as cURL with Basic auth',
+    body: 'Copy this request as a runnable curl command with -u "$USER:$PASSWORD".',
+  },
+];
 
 export function OperationHeader({
   baseUrl, sysadmin, liveScalpel, op, module, draft, built, running, compact, max, onSend, onCancel, onViewMaxResponse, onOpenClass,
@@ -130,14 +152,28 @@ export function OperationHeader({
           </span>
         )}
         <span class="rab-n-spacer" />
+        <span class="rab-n-curl-group" role="group" aria-label="Copy as cURL">
+          {CURL_CHOICES.map((c) => (
+            <CopyButton
+              key={c.mode}
+              label={c.label}
+              testId={c.testId}
+              disabled={!built.request}
+              tip={built.error
+                ? { title: c.title, body: built.error, tone: 'warn' }
+                : { title: c.title, body: c.body }}
+              text={() => (built.request ? toCurl({ ...built.request, url: absolute(built.request.url) }, c.mode) : '')}
+            />
+          ))}
+        </span>
         <CopyButton
-          label="Copy curl"
-          testId="copy-curl"
-          disabled={!built.request}
-          tip={built.error
-            ? { title: 'Copy as cURL', body: built.error, tone: 'warn' }
-            : { title: 'Copy as cURL', body: 'Copy this request (method, URL, headers, and body) as a runnable curl command.' }}
-          text={() => (built.request ? toCurl({ ...built.request, url: absolute(built.request.url) }) : '')}
+          label="Copy link"
+          testId="copy-link"
+          tip={{
+            title: 'Copy shareable link',
+            body: 'Copy a deep link to this operation with current non-secret parameters and headers (credentials redacted).',
+          }}
+          text={() => buildOperationShareUrl(location.origin, location.pathname, op, draft)}
         />
         {module && module.state === 'ok' && (
           <button
@@ -158,13 +194,13 @@ export function OperationHeader({
         {sysadmin && liveScalpel && (
           <a
             class="rab-n-button"
-            href={`${baseUrl}/plugins/servlet/live-scalpel#traces`}
+            href={buildScalpelTraceUrl(baseUrl, op, module, built.request?.url)}
             target="_blank"
             rel="noopener noreferrer"
             data-testid="trace-in-scalpel"
             {...tipProps({
               title: 'Trace in Live Scalpel',
-              body: 'Open Live Scalpel URL request stack tracing on this instance in a new tab.',
+              body: 'Open Live Scalpel URL request stack tracing prefilled for this endpoint in a new tab.',
             })}
           >
             Trace in Scalpel

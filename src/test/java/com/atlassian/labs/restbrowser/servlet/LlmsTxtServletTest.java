@@ -129,6 +129,9 @@ public class LlmsTxtServletTest {
 
         String adminBody = adminBytes.toString(StandardCharsets.UTF_8);
         assertTrue(adminBody.contains("GET /jira/rest/restbrowser/1/catalog/operations"));
+        assertTrue(adminBody.contains("/environment"));
+        assertTrue(adminBody.contains("/code/plugins"));
+        assertTrue(adminBody.contains("/code/filters"));
         assertTrue(adminBody.contains("(your current account has system administrator access)"));
     }
 

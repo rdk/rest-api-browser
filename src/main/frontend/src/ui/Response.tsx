@@ -2,6 +2,8 @@ import { useCallback, useMemo, useState } from 'preact/hooks';
 import { statusTone } from '../core/explain';
 import { buildLines } from '../lib/json-lines';
 import { PRETTY_MAX, type ResponseViewKind } from '../core/responsetext';
+import type { Matcher, RouteMatch } from '../core/routes';
+import type { Operation } from '../core/types';
 import { tipProps } from '../core/uitips';
 import { formatBytes, MaximizeButton, RichTip, Tabs, tabId } from './bits';
 import { RequestHeadersView, ResponseHeadersView } from './response/HeadersView';
@@ -19,8 +21,15 @@ const idOf = (r: RunResult) => {
   return id;
 };
 
-export function ResponseView({ result, running, onCancel, maximized, onMaximize, baseUrl }: {
-  result: RunResult | null; running: boolean; onCancel: () => void; maximized: boolean; onMaximize: () => void; baseUrl: string;
+export function ResponseView({ result, running, onCancel, maximized, onMaximize, baseUrl, matcher, onFollowRestLink }: {
+  result: RunResult | null;
+  running: boolean;
+  onCancel: () => void;
+  maximized: boolean;
+  onMaximize: () => void;
+  baseUrl: string;
+  matcher?: Matcher;
+  onFollowRestLink?: (op: Operation, match: RouteMatch) => void;
 }) {
   const [view, setView] = useState<ResponseViewKind>('pretty');
   const [wrapPretty, setWrapPretty] = useState(false);
@@ -158,7 +167,17 @@ export function ResponseView({ result, running, onCancel, maximized, onMaximize,
         ) : result.kind === 'empty' ? (
           <div class="rab-n-response-state rab-n-subtle">No content.</div>
         ) : view === 'pretty' && model ? (
-          <JsonView key={'json' + id} model={model} needle={needle} step={step} onFound={onFound} wrap={effectiveWrap} />
+          <JsonView
+            key={'json' + id}
+            model={model}
+            needle={needle}
+            step={step}
+            onFound={onFound}
+            wrap={effectiveWrap}
+            baseUrl={baseUrl}
+            matcher={matcher}
+            onFollowRestLink={onFollowRestLink}
+          />
         ) : (
           <TextView key={'text' + id} text={result.text ?? ''} needle={needle} step={step} onFound={onFound} />
         )}

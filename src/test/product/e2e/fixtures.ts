@@ -133,7 +133,15 @@ export const test = base.extend<RabFixtures, RabWorkerFixtures>({
             maxRedirects: 0,
           });
         }
-        const check = await ctx.get(cfg.product.url('/plugins/servlet/rest-api-browser'), { maxRedirects: 0 });
+        let check = await ctx.get(cfg.product.url('/plugins/servlet/rest-api-browser'), { maxRedirects: 0 });
+        if (check.status() !== 200) {
+          // Establish a single sequential JSESSIONID when session endpoints are blocked (e.g. Crowd/SSO/403).
+          await ctx.get(cfg.product.url('/plugins/servlet/rest-api-browser'), {
+            headers: { Authorization: cfg.authHeader },
+            maxRedirects: 0,
+          });
+          check = await ctx.get(cfg.product.url('/plugins/servlet/rest-api-browser'), { maxRedirects: 0 });
+        }
         if (check.status() === 200) {
           const state = await ctx.storageState();
           if (state.cookies.some((c) => /JSESSIONID/i.test(c.name))) {

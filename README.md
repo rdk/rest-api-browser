@@ -69,7 +69,7 @@ Clicking **REST API Browser** in the Jira or Confluence administration menu open
 `<base URL>/plugins/servlet/rest-api-browser/admin`, which provides a prominent launch button for the full-screen UI,
 live agent/MCP URLs, MCP client configuration, and ready-to-copy debugging prompts.
 
-You can also open the full-screen [new UI (preview)](#new-ui-preview) directly at
+You can also open the full-screen [UI](#new-ui) directly at
 `<base URL>/plugins/servlet/rest-api-browser` (the legacy `/plugins/servlet/restbrowser/next` URL redirects there), or
 the classic UI at `<base URL>/plugins/servlet/restbrowser` (`<base URL>/restbrowser`). In the classic UI, the sidebar
 lists the REST resources of the product and its apps (**Show only public APIs**, on by default, limits it to public
@@ -84,28 +84,33 @@ Users who are not logged in are sent to the login page. Starting the product wit
 lets them use the classic page too, so anyone who can reach the product can open it. The new UI ignores that switch:
 it lists every endpoint and app of the instance, so it needs a user with a product license.
 
-## New UI (preview)
+## New UI
 
-Open `<base URL>/plugins/servlet/rest-api-browser` as a licensed user. It is a second page next to the classic one,
-which stays as it is.
+Open `<base URL>/plugins/servlet/rest-api-browser` as a licensed user. It serves as the primary modern interface next
+to the classic one, which stays as it is.
 
 It works differently: the server builds a catalog of the product's REST API from Jersey's runtime model (served at
 `/rest/restbrowser/1/catalog`), so the browser fetches and parses no WADL. That is why it works on Confluence 10, where
 the classic page's public list is empty. It reads OpenAPI / Swagger annotations (`@Operation`, `@Parameter`) into
 summaries, descriptions and parameter hints, supports URL-encoded form parameters (`@FormParam`) and multipart file
-uploads (`@MultipartFormParam`), JSON response formatting with long-line **View full** modal and **Wrap** toggle, search,
-a history of sent requests, **Copy as curl**, per-module **OpenAPI 3.1** downloads (operation header and pinned
-module card), **Generate example** DTO JSON payloads on the **Body** tab, and deep links that prefill a request
-without sending it (`?op=...`, `?supportedOnly=1`, or sysadmin `?class=...&method=...&line=...` to open the decompiler
-directly). When running in a cluster or alongside [Live Scalpel](https://github.com/rdk/live-scalpel), the header shows
-the current `nodeId` badge and a **Trace in Scalpel** deep link on operations. System administrators also get clickable Java
-input/output/parameter types with rich hover cards
-(OSGi bundle wiring, plugin ownership and timestamps, classloader, bytecode info), a **Java** tab per operation with
-virtualized on-demand method and full class decompilation (focusing the method declaration header), and a
-draggable/resizable/maximizable persistent tabbed decompiler window with CFR 0.152 / Vineflower 1.12.0 switching,
-in-dialog **Impls**, **Callers**, **Grep**, and **Files** bundle intelligence panels with inline text/XML preview, and
-undoable tab closing (disable decompilation with `-Drest.api.browser.decompile=false`). See
-[Agent API, OpenAPI 3.1 & MCP](#agent-api-openapi-31--mcp) and [docs/NEW-UI-PLAN.md](docs/NEW-UI-PLAN.md).
+uploads (`@MultipartFormParam`), JSON response formatting with clickable same-origin `/rest/...` HATEOAS links (prefills
+target operations without auto-sending), long-line **View full** modal and **Wrap** toggle, quick sidebar filters
+(**Supported only**, **User apps**, **Anon**, HTTP method selector, plus inline tokens like `method:POST origin:user
+access:anonymous is:deprecated`), welcome **Recent requests** list + per-operation history, **Copy as curl** (two buttons:
+Bearer PAT `$PAT` or Basic `$USER:$PASSWORD`), secret-redacted **Copy link** deep links, per-module **OpenAPI
+3.1** downloads, **Generate example** DTO JSON payloads on the **Body** tab, and shareable deep links (`?op=...`,
+`?supportedOnly=1`, or sysadmin `?class=...&method=...&line=...` to open the decompiler with bytecode-to-decompiled
+line mapping). When running in a cluster or alongside [Live Scalpel](https://github.com/rdk/live-scalpel), the title bar
+URL badge reveals a rich Instance/Node/Cluster diagnostics popover (with reverse-proxy **Base URL mismatch** detection)
+and operations link directly to prefilled **Trace in Scalpel** (`?path=...&method=...#traces`). System administrators
+also get clickable Java input/output/parameter types with rich hover cards (OSGi bundle wiring, plugin ownership and
+timestamps, classloader, bytecode info), a **Java** tab per operation (including lazy matching **Filters** discovery in
+execution order), and a draggable/resizable/maximizable persistent tabbed decompiler window (persisting open tabs and
+decompiler settings across reloads) with `/code/search` class quick-open autocomplete, CFR 0.152 / Vineflower 1.12.0
+switching, bytecode original-line mapping (`orig :N`) and line deep-links, in-dialog **Impls**, **Callers**, **Grep**,
+and **Files** bundle intelligence panels with inline text/XML preview, and undoable tab closing (disable decompilation
+with `-Drest.api.browser.decompile=false`). See [Agent API, OpenAPI 3.1 & MCP](#agent-api-openapi-31--mcp) and
+[docs/NEW-UI-PLAN.md](docs/NEW-UI-PLAN.md).
 
 **Modules that have not started.** Confluence starts a REST module only on the first request to it, on each node of a
 cluster, so right after a node starts most of its modules cannot be read yet, Confluence's own `/rest/api` included.
@@ -138,23 +143,11 @@ cookies, Basic auth, or Jira/Confluence Personal Access Tokens (`Authorization: 
   - **Catalog** (`@LicensedOnly`): ultra-compact plain-text cluster/module triage brief (`GET /catalog/brief` /
     `?format=brief`), server-side scored search (`/catalog/operations`, including `?usesClass=` and
     `?format=markdown`), JAX-RS template URL matching (`/catalog/resolve?url=...`), and `/catalog/index/current`.
-  - **Code & OSGi** (`@SystemAdminOnly`): one-shot `POST /code/context` (metadata + DTO schemas + decompiled handler +
-    OSGi implementations, with `maxChars` truncation budget), Draft 2020-12 JSON Schema & examples (`/code/schema`),
-    bytecode outlines and inline service hints (`/code/class`), live OSGi implementations (`/code/implementations`),
-    constant-pool callers and grep (`/code/callers`, `/code/grep`), safe bundle resource reader (`/code/resource`),
-    typed BFS reference graphs (`/code/graph?preset=domain`), and Vineflower 1.12.0 / CFR 0.152 decompilation
-    (`/code/source`). Most read endpoints support `ETag` / `If-None-Match` (`304`) and `format=markdown` (`Accept:
-    text/markdown`).
+  - **Code & OSGi & Environment** (`@SystemAdminOnly`): live cluster/JVM/path diagnostics (`GET /environment`), one-shot `POST /code/context` (metadata + DTO schemas + decompiled handler + OSGi implementations, with `maxChars` truncation budget), Draft 2020-12 JSON Schema & examples (`/code/schema`), bytecode outlines and inline service hints (`/code/class`), installed plugin and servlet filter discovery (`/code/plugins`, `/code/filters`), live OSGi implementations (`/code/implementations`), constant-pool callers and grep (`/code/callers`, `/code/grep`), safe bundle resource reader (`/code/resource`), typed BFS reference graphs (`/code/graph?preset=domain`), and Vineflower 1.12.0 (with `lineMap`) / CFR 0.152 decompilation (`/code/source`). Most read endpoints support `ETag` / `If-None-Match` (`304`) and `format=markdown` (`Accept: text/markdown`).
 - **Zero-Dependency Python Client ([`client/rab.py`](client/rab.py))**:
-  - Python 3.9+ stdlib CLI (`brief`, `search`, `resolve`, `context`, `source`, `schema`, `impls`, `callers`, `grep`,
-    `graph`, `resource`, `plugin`, `mcp`) with `RAB_URL` / `RAB_TOKEN` support, sticky session cookies, automatic XSRF
-    headers, and default `--max-chars 6000` output clipping.
+  - Python 3.9+ stdlib CLI (`brief`, `env`, `search`, `resolve`, `context`, `source`, `schema`, `impls`, `callers`, `grep`, `graph`, `resource`, `plugin`, `plugins`, `filters`, `mcp`) with `RAB_URL` / `RAB_TOKEN` support, sticky session cookies, automatic XSRF headers, and default `--max-chars 6000` output clipping.
 - **Built-in Read-Only MCP Server (`POST /rest/restbrowser/1/mcp`)**:
-  - Streamable HTTP JSON-RPC 2.0 exposing read-only `tools/*` (4 catalog tools for licensed users, 16 tools for system
-    administrators, all supporting optional `maxChars` output clipping), `resources/*` (`rab://llms.txt`,
-    `rab://llms-full.txt`, `rab://catalog/brief`, `rab://catalog/summary`, `rab://openapi/self`, plus URI templates for
-    module OpenAPI specs and sysadmin class/source/plugin inspection), and `prompts/*` workflows over PAT
-    authentication (and ready to pair with Live Scalpel's dual-MCP config shown on the Admin Intro page):
+  - Streamable HTTP JSON-RPC 2.0 exposing read-only `tools/*` (4 catalog tools for licensed users, 19 tools for system administrators, all supporting optional `maxChars` output clipping), `resources/*` (`rab://llms.txt`, `rab://llms-full.txt`, `rab://catalog/brief`, `rab://catalog/summary`, `rab://openapi/self`, `rab://environment`, plus URI templates for module OpenAPI specs and sysadmin class/source/plugin inspection), and `prompts/*` workflows over PAT authentication (and ready to pair with Live Scalpel's dual-MCP config shown on the Admin Intro page):
 
 ```json
 {
@@ -187,7 +180,7 @@ from that 4.0.0:
 - It builds again, against Platform 8.0.0 instead of the 8.0.0-m01 milestone, which no longer resolves.
 - It is tested on Jira 11.3.13 and Confluence 10.2.20, including a two-node Jira Data Center; see [Testing](#testing).
 - It adds fixes for those products (Confluence 10, the classic page's path parameters and descriptions) and a
-  [new UI](#new-ui-preview).
+  [new UI](#new-ui).
 - It keeps Atlassian's plugin key and Apache License 2.0. It is not supported by Atlassian.
 
 ## Build

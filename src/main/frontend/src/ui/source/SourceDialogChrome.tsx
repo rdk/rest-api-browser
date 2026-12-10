@@ -1,9 +1,12 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import { memo } from 'preact/compat';
 import type { RefObject } from 'preact';
+import { fetchClassSearch, type ClassSearchHit } from '../../core/codeintel';
+import { mapDecompiledToOriginal } from '../../core/sourcelines';
 import type { ClosedSnapshot, SourceTab } from '../../core/sourcetabs';
 import type { ResizeDir } from '../../core/sourcewindow';
 import { tipProps } from '../../core/uitips';
+import { ESCAPE_PRIORITY, useEscape } from '../../lib/overlay';
 import { formatBytes, MaximizeButton, plural } from '../bits';
 import type { LineTracker, TabMeta } from './SourceTabPane';
 
@@ -31,6 +34,7 @@ export const StatusBar = memo(function StatusBar({
   }, [lineTracker, meta]);
 
   const pct = meta && meta.totalLines > 0 ? Math.min(100, Math.round((line / meta.totalLines) * 100)) : 0;
+  const origLine = meta && !meta.pretty && meta.lineMap?.length ? mapDecompiledToOriginal(meta.lineMap, line) : null;
 
   return (
     <div class="rab-n-modal-status" data-testid="source-dialog-status">
@@ -38,6 +42,7 @@ export const StatusBar = memo(function StatusBar({
         <>
           <span class="rab-n-modal-stat" data-testid="source-dialog-pos">
             Line {line.toLocaleString()} / {meta.totalLines.toLocaleString()} ({pct}%)
+            {origLine !== null ? ` · orig :${origLine.toLocaleString()}` : ''}
           </span>
           <span class="rab-n-modal-stat-sep" aria-hidden="true">·</span>
           <span class="rab-n-modal-stat">{plural(meta.methods, 'method')}</span>
@@ -249,27 +254,183 @@ export function SourceDialogHeader({
   );
 }
 
-export function SourceDialogQuickOpen({
+function parseClassInput(raw: string): { prefix: string; line?: number } {
+  const trimmed = raw.trim();
+  const match = /^(.+?):(\d+)$/.exec(trimmed);
+  return {
+    prefix: (match ? match[1] : trimmed).trim(),
+    line: match ? Number(match[2]) : undefined,
+  };
+}
+
+function ClassSearchInput({
+  baseUrl,
   inputRef,
   value,
+  placeholder,
   onChange,
-  onSubmit,
+  onPickSuggestion,
 }: {
-  inputRef: RefObject<HTMLInputElement | null>;
+  baseUrl?: string;
+  inputRef?: RefObject<HTMLInputElement | null>;
   value: string;
+  placeholder: string;
   onChange: (value: string) => void;
-  onSubmit: (e: Event) => void;
+  onPickSuggestion?: (fqcn: string, bundleId: number | undefined, line?: number) => void;
 }) {
+  const listId = useId();
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const [suggestions, setSuggestions] = useState<ClassSearchHit[]>([]);
+  const [sugOpen, setSugOpen] = useState(false);
+  const [activeIdx, setActiveIdx] = useState(-1);
+  const [touched, setTouched] = useState(false);
+  const seqRef = useRef(0);
+  const parsed = parseClassInput(value);
+
+  useEffect(() => {
+    const req = ++seqRef.current;
+    if (!touched || baseUrl === undefined || parsed.prefix.length < 2 || parsed.prefix.includes('..')) {
+      setSuggestions([]);
+      setSugOpen(false);
+      setActiveIdx(-1);
+      return;
+    }
+    const timer = setTimeout(() => {
+      fetchClassSearch(baseUrl, { query: parsed.prefix, limit: 12 }).then(
+        (res) => {
+          if (seqRef.current !== req) return;
+          const hits = res.results ?? [];
+          setSuggestions(hits);
+          setSugOpen(hits.length > 0);
+          setActiveIdx(hits.length > 0 ? 0 : -1);
+        },
+        () => {
+          if (seqRef.current !== req) return;
+          setSuggestions([]);
+          setSugOpen(false);
+          setActiveIdx(-1);
+        },
+      );
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [baseUrl, parsed.prefix, touched]);
+
+  const showList = sugOpen && suggestions.length > 0;
+
+  useEscape(showList, () => {
+    setSugOpen(false);
+    setActiveIdx(-1);
+    return true;
+  }, ESCAPE_PRIORITY.MODAL + 2);
+
+  const pick = (hit: ClassSearchHit) => {
+    setSugOpen(false);
+    setActiveIdx(-1);
+    setTouched(false);
+    if (onPickSuggestion) {
+      onPickSuggestion(hit.class, hit.bundleId >= 0 ? hit.bundleId : undefined, parsed.line);
+    } else {
+      onChange(parsed.line ? `${hit.class}:${parsed.line}` : hit.class);
+    }
+  };
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (!showList) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setActiveIdx((i) => (i + 1) % suggestions.length);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setActiveIdx((i) => (i <= 0 ? suggestions.length - 1 : i - 1));
+    } else if (e.key === 'Enter' && activeIdx >= 0 && activeIdx < suggestions.length) {
+      e.preventDefault();
+      e.stopPropagation();
+      pick(suggestions[activeIdx]);
+    }
+  };
+
   return (
-    <form class="rab-n-modal-quickopen" onSubmit={onSubmit} data-testid="source-dialog-quickopen">
+    <div
+      ref={wrapRef}
+      class="rab-n-quickopen-wrap"
+      onFocusOut={(e) => {
+        const next = e.relatedTarget as Node | null;
+        if (!next || !wrapRef.current?.contains(next)) {
+          setSugOpen(false);
+        }
+      }}
+    >
       <input
         ref={inputRef}
         type="text"
         class="rab-n-input"
-        placeholder="Fully qualified class name or Class:line (e.g. java.lang.String or com.atlassian.jira.issue.Issue:42)"
+        placeholder={placeholder}
         value={value}
-        onInput={(e) => onChange((e.target as HTMLInputElement).value)}
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded={showList}
+        aria-controls={showList ? listId : undefined}
         aria-label="Java class name to decompile"
+        onFocus={() => {
+          if (suggestions.length > 0) setSugOpen(true);
+        }}
+        onInput={(e) => {
+          setTouched(true);
+          onChange((e.target as HTMLInputElement).value);
+        }}
+        onKeyDown={onKeyDown}
+      />
+      {showList && (
+        <ul id={listId} class="rab-n-quickopen-list" role="listbox" data-testid="quickopen-suggestions">
+          {suggestions.map((hit, i) => (
+            <li key={`${hit.bundleId}:${hit.class}`} role="presentation">
+              <button
+                type="button"
+                role="option"
+                aria-selected={i === activeIdx}
+                class={'rab-n-quickopen-item' + (i === activeIdx ? ' active' : '')}
+                data-testid="quickopen-suggestion"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => pick(hit)}
+              >
+                <span class="rab-n-quickopen-name">{hit.simpleName || hit.class}</span>
+                <span class="rab-n-quickopen-fqcn">{hit.class}</span>
+                {(hit.plugin || hit.bundle) && (
+                  <span class="rab-n-quickopen-meta">{hit.plugin || hit.bundle}</span>
+                )}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+export function SourceDialogQuickOpen({
+  baseUrl,
+  inputRef,
+  value,
+  onChange,
+  onPickSuggestion,
+  onSubmit,
+}: {
+  baseUrl?: string;
+  inputRef: RefObject<HTMLInputElement | null>;
+  value: string;
+  onChange: (value: string) => void;
+  onPickSuggestion?: (fqcn: string, bundleId: number | undefined, line?: number) => void;
+  onSubmit: (e: Event) => void;
+}) {
+  return (
+    <form class="rab-n-modal-quickopen" onSubmit={onSubmit} data-testid="source-dialog-quickopen">
+      <ClassSearchInput
+        baseUrl={baseUrl}
+        inputRef={inputRef}
+        value={value}
+        placeholder="Fully qualified class name, search prefix, or Class:line"
+        onChange={onChange}
+        onPickSuggestion={onPickSuggestion}
       />
       <button type="submit" class="rab-n-button" disabled={!value.trim()}>Decompile</button>
     </form>
@@ -277,29 +438,32 @@ export function SourceDialogQuickOpen({
 }
 
 export function SourceDialogEmpty({
+  baseUrl,
   value,
   lastUndo,
   onChange,
+  onPickSuggestion,
   onSubmit,
   onUndo,
 }: {
+  baseUrl?: string;
   value: string;
   lastUndo: ClosedSnapshot | undefined;
   onChange: (value: string) => void;
+  onPickSuggestion?: (fqcn: string, bundleId: number | undefined, line?: number) => void;
   onSubmit: (e: Event) => void;
   onUndo: () => void;
 }) {
   return (
     <div class="rab-n-modal-empty" data-testid="source-dialog-empty">
-      <p class="rab-n-subtle">No open class tabs. Click any Java type in the browser, or enter a class name below.</p>
+      <p class="rab-n-subtle">No open class tabs. Click any Java type in the browser, or search for a class below.</p>
       <form class="rab-n-modal-empty-form" onSubmit={onSubmit}>
-        <input
-          type="text"
-          class="rab-n-input"
-          placeholder="e.g. com.atlassian.jira.rest.v2.serverinfo.ServerInfoResource"
+        <ClassSearchInput
+          baseUrl={baseUrl}
           value={value}
-          onInput={(e) => onChange((e.target as HTMLInputElement).value)}
-          aria-label="Java class name to decompile"
+          placeholder="Search class name or enter FQCN / Class:line"
+          onChange={onChange}
+          onPickSuggestion={onPickSuggestion}
         />
         <button type="submit" class="rab-n-button" disabled={!value.trim()}>Decompile</button>
         {lastUndo && (

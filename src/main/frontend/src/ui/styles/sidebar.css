@@ -66,6 +66,41 @@
   border-color: color-mix(in srgb, var(--rab-subtle) 45%, var(--rab-border));
 }
 
+.rab-n-filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 6px;
+}
+.rab-n-filter-select {
+  height: 20px;
+  margin-left: auto;
+  padding: 0 6px;
+  border: 1px solid var(--rab-border);
+  border-radius: var(--rab-radius-pill);
+  background: var(--rab-surface);
+  color: var(--rab-subtle);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.rab-n-filter-select:where(:hover) {
+  background: var(--rab-raised);
+  color: var(--rab-text);
+  border-color: color-mix(in srgb, var(--rab-subtle) 45%, var(--rab-border));
+}
+.rab-n-filter-select.on {
+  background: var(--rab-selected);
+  border-color: color-mix(in srgb, var(--rab-brand) 48%, var(--rab-border));
+  color: var(--rab-link);
+}
+.rab-n-filter-select:focus-visible {
+  outline: 2px solid var(--rab-focus);
+  outline-offset: 1px;
+}
+
 .rab-n-status {
   display: flex;
   justify-content: space-between;

@@ -145,6 +145,31 @@ def main():
               s_rl == 200 and {'rab://llms.txt', 'rab://llms-full.txt', 'rab://catalog/summary', 'rab://openapi/self'}.issubset(uris),
               (s_rl, sorted(uris)))
 
+        if isinstance(tools, list) and len(tools) >= 19:
+            check('PAT resources/list includes rab://environment for sysadmin',
+                  'rab://environment' in uris, sorted(uris))
+            s_er, er = rpc(50, 'resources/read', {'uri': 'rab://environment'})
+            e_contents = ((er or {}).get('result') or {}).get('contents') if isinstance(er, dict) else None
+            e_txt = e_contents[0].get('text', '') if isinstance(e_contents, list) and e_contents else ''
+            e_ok = False
+            if s_er == 200 and e_txt.strip():
+                try:
+                    e_ok = json.loads(e_txt).get('format') == 1
+                except ValueError:
+                    e_ok = False
+            check('PAT resources/read(rab://environment) returns format=1 JSON', e_ok, (s_er, e_txt[:120]))
+
+            for call_id, t_name, t_args in (
+                (51, 'get_environment', {'format': 'brief'}),
+                (52, 'list_plugins', {'limit': 3}),
+                (53, 'find_servlet_filters', {'limit': 5}),
+            ):
+                s_x, x_res_raw = rpc(call_id, 'tools/call', {'name': t_name, 'arguments': t_args})
+                x_res = (x_res_raw or {}).get('result') or {} if isinstance(x_res_raw, dict) else {}
+                check('PAT tools/call(%s) succeeds' % t_name,
+                      s_x == 200 and x_res.get('isError') is False and bool(x_res.get('content')),
+                      (s_x, x_res.get('isError')))
+
         s_rtl, rtl = rpc(6, 'resources/templates/list')
         tpls = ((rtl or {}).get('result') or {}).get('resourceTemplates') if isinstance(rtl, dict) else None
         check('PAT resources/templates/list returns module OpenAPI template',

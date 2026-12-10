@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import {
-  computeCatalogStats, fetchEnvironment, formatEnvironmentSummaryText, formatHeapSummary,
+  computeCatalogStats, detectBaseUrlMismatch, fetchEnvironment, formatEnvironmentSummaryText, formatHeapSummary,
   formatUptime, resolveNodeIdentity, splitSiteUrl,
   type EnvironmentInfo, type HeaderNodeHint,
 } from '../core/environment';
 import type { Summary } from '../core/types';
+import { tipProps } from '../core/uitips';
 import { ESCAPE_PRIORITY, isInsideInert, useEscape } from '../lib/overlay';
 import { copyText, plural, safeHref, useFlash, usePin } from './bits';
 
@@ -203,6 +204,10 @@ export function SiteTooltipDialog({
   const urlParts = splitSiteUrl(resolvedUrl);
   const safeSiteUrl = safeHref(resolvedUrl);
   if (!urlParts.display) return null;
+  const urlMismatch = detectBaseUrlMismatch(
+    env?.baseUrl || siteUrl,
+    typeof location !== 'undefined' ? location.origin : undefined,
+  );
 
   const cleanBase = baseUrl.replace(/\/+$/, '');
   const liveUptimeMs = env && env.uptimeMs >= 0
@@ -349,6 +354,19 @@ export function SiteTooltipDialog({
                 </span>
               ) : (
                 node.label && <span class="rab-n-tag">{node.label}</span>
+              )}
+              {urlMismatch && (
+                <span
+                  class="rab-n-tag rab-n-tag-deprecated"
+                  data-testid="site-dialog-url-mismatch"
+                  {...tipProps({
+                    title: 'Base URL origin mismatch',
+                    body: `Configured base URL is ${urlMismatch.canonicalOrigin}, while this browser tab is on ${urlMismatch.browserOrigin}. Check reverse-proxy or Base URL settings.`,
+                    tone: 'warn',
+                  })}
+                >
+                  Base URL mismatch
+                </span>
               )}
             </div>
             <button

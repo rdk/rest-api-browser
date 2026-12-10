@@ -105,17 +105,18 @@ public class McpResourceTest {
         Response notif = resource.rpc(bytes("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}"), request);
         assertEquals(202, notif.getStatus());
 
-        // Sysadmin sees all 16 tools
+        // Sysadmin sees all 19 tools
         Response adminToolsResp = resource.rpc(bytes("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}"), request);
         List<Map<String, Object>> adminTools = (List<Map<String, Object>>)
                 ((Map<String, Object>) JsonParser.parseObject((String) adminToolsResp.getEntity()).get("result")).get("tools");
-        assertEquals(16, adminTools.size());
+        assertEquals(19, adminTools.size());
 
         // Resources & templates for sysadmin
         Response resListResp = resource.rpc(bytes("{\"jsonrpc\":\"2.0\",\"id\":21,\"method\":\"resources/list\"}"), request);
         List<Map<String, Object>> resList = (List<Map<String, Object>>)
                 ((Map<String, Object>) JsonParser.parseObject((String) resListResp.getEntity()).get("result")).get("resources");
-        assertEquals(5, resList.size());
+        assertEquals(6, resList.size());
+        assertTrue(resList.stream().anyMatch(r -> "rab://environment".equals(r.get("uri"))));
 
         Response tplListResp = resource.rpc(bytes("{\"jsonrpc\":\"2.0\",\"id\":22,\"method\":\"resources/templates/list\"}"), request);
         List<Map<String, Object>> tplList = (List<Map<String, Object>>)
@@ -124,7 +125,7 @@ public class McpResourceTest {
 
         String cls = OperationSourceTest.SampleResource.class.getName();
         for (String uri : List.of("rab://llms.txt", "rab://llms-full.txt", "rab://catalog/summary",
-                "rab://catalog/brief", "rab://openapi/self", "rab://catalog/openapi/demo",
+                "rab://catalog/brief", "rab://openapi/self", "rab://environment", "rab://catalog/openapi/demo",
                 "rab://code/class/" + cls, "rab://code/source/" + cls)) {
             Response rr = resource.rpc(bytes("{\"jsonrpc\":\"2.0\",\"id\":23,\"method\":\"resources/read\",\"params\":{\"uri\":\"" + uri + "\"}}"), request);
             Map<String, Object> rRes = (Map<String, Object>) JsonParser.parseObject((String) rr.getEntity()).get("result");
@@ -195,6 +196,32 @@ public class McpResourceTest {
         assertEquals(Boolean.FALSE, clsRes.get("isError"));
         assertTrue(String.valueOf(((List<Map<String, Object>>) clsRes.get("content")).get(0).get("text")).contains("\"outline\""));
 
+        Response envCall = resource.rpc(bytes(
+                "{\"jsonrpc\":\"2.0\",\"id\":41,\"method\":\"tools/call\",\"params\":{\"name\":\"get_environment\",\"arguments\":{\"format\":\"markdown\"}}}"), request);
+        Map<String, Object> envRes = (Map<String, Object>) JsonParser.parseObject((String) envCall.getEntity()).get("result");
+        assertEquals(Boolean.FALSE, envRes.get("isError"));
+        assertTrue(String.valueOf(((List<Map<String, Object>>) envRes.get("content")).get(0).get("text")).contains("# Environment: Jira 11.3.13"));
+
+        Response envBriefCall = resource.rpc(bytes(
+                "{\"jsonrpc\":\"2.0\",\"id\":44,\"method\":\"tools/call\",\"params\":{\"name\":\"get_environment\",\"arguments\":{\"format\":\"brief\"}}}"), request);
+        Map<String, Object> envBriefRes = (Map<String, Object>) JsonParser.parseObject((String) envBriefCall.getEntity()).get("result");
+        assertEquals(Boolean.FALSE, envBriefRes.get("isError"));
+        String envBriefText = String.valueOf(((List<Map<String, Object>>) envBriefRes.get("content")).get(0).get("text"));
+        assertTrue(envBriefText, envBriefText.startsWith("ENV Jira 11.3.13"));
+        assertFalse(envBriefText, envBriefText.contains("# Environment"));
+
+        Response pluginsCall = resource.rpc(bytes(
+                "{\"jsonrpc\":\"2.0\",\"id\":42,\"method\":\"tools/call\",\"params\":{\"name\":\"list_plugins\",\"arguments\":{\"limit\":10}}}"), request);
+        Map<String, Object> pluginsRes = (Map<String, Object>) JsonParser.parseObject((String) pluginsCall.getEntity()).get("result");
+        assertEquals(Boolean.FALSE, pluginsRes.get("isError"));
+        assertTrue(String.valueOf(((List<Map<String, Object>>) pluginsRes.get("content")).get(0).get("text")).contains("\"plugins\""));
+
+        Response filtersCall = resource.rpc(bytes(
+                "{\"jsonrpc\":\"2.0\",\"id\":43,\"method\":\"tools/call\",\"params\":{\"name\":\"find_servlet_filters\",\"arguments\":{\"url\":\"/rest/api/2/issue\"}}}"), request);
+        Map<String, Object> filtersRes = (Map<String, Object>) JsonParser.parseObject((String) filtersCall.getEntity()).get("result");
+        assertEquals(Boolean.FALSE, filtersRes.get("isError"));
+        assertTrue(String.valueOf(((List<Map<String, Object>>) filtersRes.get("content")).get(0).get("text")).contains("\"filters\""));
+
         // Non-sysadmin sees only 4 catalog tools, 1 resource template, 1 prompt, and gets JSON-RPC -32003 on code/sysadmin resources & prompts
         UserKey dev = new UserKey("dev");
         when(userManager.getRemoteUserKey(request)).thenReturn(dev);
@@ -205,6 +232,23 @@ public class McpResourceTest {
         List<Map<String, Object>> devTools = (List<Map<String, Object>>)
                 ((Map<String, Object>) JsonParser.parseObject((String) devToolsResp.getEntity()).get("result")).get("tools");
         assertEquals(4, devTools.size());
+
+        Response devResListResp = resource.rpc(bytes("{\"jsonrpc\":\"2.0\",\"id\":50,\"method\":\"resources/list\"}"), request);
+        List<Map<String, Object>> devResList = (List<Map<String, Object>>)
+                ((Map<String, Object>) JsonParser.parseObject((String) devResListResp.getEntity()).get("result")).get("resources");
+        assertEquals(5, devResList.size());
+        assertFalse(devResList.stream().anyMatch(r -> "rab://environment".equals(r.get("uri"))));
+
+        Response forbiddenEnvRes = resource.rpc(bytes(
+                "{\"jsonrpc\":\"2.0\",\"id\":501,\"method\":\"resources/read\",\"params\":{\"uri\":\"rab://environment\"}}"), request);
+        assertEquals(-32003L, ((Map<String, Object>) JsonParser.parseObject((String) forbiddenEnvRes.getEntity()).get("error")).get("code"));
+
+        for (String tool : List.of("inspect_class", "get_environment", "list_plugins", "find_servlet_filters")) {
+            Response forbiddenTool = resource.rpc(bytes(
+                    "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"tools/call\",\"params\":{\"name\":\"" + tool + "\",\"arguments\":{\"class\":\"" + cls + "\"}}}"), request);
+            Map<String, Object> errMap = (Map<String, Object>) JsonParser.parseObject((String) forbiddenTool.getEntity()).get("error");
+            assertEquals(tool, -32003L, errMap.get("code"));
+        }
 
         Response devTplResp = resource.rpc(bytes("{\"jsonrpc\":\"2.0\",\"id\":51,\"method\":\"resources/templates/list\"}"), request);
         List<Map<String, Object>> devTpls = (List<Map<String, Object>>)
@@ -227,11 +271,6 @@ public class McpResourceTest {
         Response forbiddenDualPrompt = resource.rpc(bytes(
                 "{\"jsonrpc\":\"2.0\",\"id\":55,\"method\":\"prompts/get\",\"params\":{\"name\":\"dual-profile-and-decompile\"}}"), request);
         assertEquals(-32003L, ((Map<String, Object>) JsonParser.parseObject((String) forbiddenDualPrompt.getEntity()).get("error")).get("code"));
-
-        Response forbiddenTool = resource.rpc(bytes(
-                "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"tools/call\",\"params\":{\"name\":\"inspect_class\",\"arguments\":{\"class\":\"" + cls + "\"}}}"), request);
-        Map<String, Object> errMap = (Map<String, Object>) JsonParser.parseObject((String) forbiddenTool.getEntity()).get("error");
-        assertEquals(-32003L, errMap.get("code"));
 
         // Unknown method & parse error
         Response badMethod = resource.rpc(bytes("{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"no/such\"}"), request);

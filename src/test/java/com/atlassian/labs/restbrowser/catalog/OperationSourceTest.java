@@ -72,6 +72,11 @@ public class OperationSourceTest {
             String classCode = (String) classBody.get("source");
             assertTrue(engine + ": " + classCode, classCode.contains("SampleResource"));
             assertTrue(engine + ": " + classCode, classCode.contains("count"));
+            if (engine == Engine.VINEFLOWER) {
+                List<Object> lineMap = (List<Object>) classBody.get("lineMap");
+                assertTrue("Vineflower class response should include lineMap: " + classBody,
+                        lineMap != null && lineMap.size() >= 2 && lineMap.size() % 2 == 0);
+            }
         }
 
         // cached hit returns identical JSON

@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { createPortal, memo } from 'preact/compat';
 import { find, visibleLines, type JsonLine, type LineModel } from '../../lib/json-lines';
+import { extractRestLink } from '../../core/jsonlinks';
 import { extractPrettyLineMeta, indexIn } from '../../core/responsetext';
+import type { Matcher, RouteMatch } from '../../core/routes';
+import type { Operation } from '../../core/types';
+import { tipProps } from '../../core/uitips';
 import { acquireInert, ESCAPE_PRIORITY, useEscape } from '../../lib/overlay';
 import { CopyButton, plural } from '../bits';
 import { VirtualList } from '../VirtualList';
@@ -82,6 +86,7 @@ function FullValueDialog({ app, lineIndex, lineText, onClose }: {
 
 const JsonLineRow = memo(function JsonLineRow({
   index, line, lineCount, folded, closing, isMatch, isCurrent, onToggle, onInspectLine,
+  baseUrl, matcher, onFollowRestLink,
 }: {
   index: number;
   line: JsonLine;
@@ -92,10 +97,19 @@ const JsonLineRow = memo(function JsonLineRow({
   isCurrent: boolean;
   onToggle: (i: number) => void;
   onInspectLine: (i: number) => void;
+  baseUrl?: string;
+  matcher?: Matcher;
+  onFollowRestLink?: (op: Operation, match: RouteMatch) => void;
 }) {
   const foldable = line.foldEnd !== undefined;
   const text = line.text.trimStart();
   const cut = text.length > PRETTY_LINE;
+  const linkHit = useMemo(
+    () => (matcher && onFollowRestLink && !cut
+      ? extractRestLink(text, matcher, baseUrl, typeof location !== 'undefined' ? location.origin : undefined)
+      : null),
+    [text, cut, matcher, onFollowRestLink, baseUrl],
+  );
   return (
     <div class={'rab-n-line' + (isMatch ? ' match' : '') + (isCurrent ? ' current' : '')}>
       <span class="rab-n-fold">
@@ -106,7 +120,24 @@ const JsonLineRow = memo(function JsonLineRow({
         )}
       </span>
       <span class="rab-n-code-text" style={{ paddingLeft: line.depth * 2 + 'ch' }}>
-        {cut ? text.slice(0, PRETTY_LINE) : text}
+        {cut ? text.slice(0, PRETTY_LINE) : linkHit ? (
+          <>
+            {text.slice(0, linkHit.start)}
+            <button
+              type="button"
+              class="rab-n-json-link"
+              data-testid="json-rest-link"
+              onClick={() => onFollowRestLink!(linkHit.match.op, linkHit.match)}
+              {...tipProps({
+                title: 'Open REST operation',
+                body: `Open ${linkHit.match.op.method} ${linkHit.match.op.path} with parameters prefilled (does not send).`,
+              })}
+            >
+              {text.slice(linkHit.start, linkHit.end)}
+            </button>
+            {text.slice(linkHit.end)}
+          </>
+        ) : text}
         {cut && (
           <span class="rab-n-folded">
             … {(text.length - PRETTY_LINE).toLocaleString()} more characters{' '}
@@ -127,8 +158,15 @@ const JsonLineRow = memo(function JsonLineRow({
 });
 
 /** Folding lossless JSON viewer over a flat line model. */
-export function JsonView({ model, needle, step, onFound, wrap = false }: {
-  model: LineModel; needle: string; step: Step; onFound: (count: number, index: number, forNeedle: string) => void; wrap?: boolean;
+export function JsonView({ model, needle, step, onFound, wrap = false, baseUrl, matcher, onFollowRestLink }: {
+  model: LineModel;
+  needle: string;
+  step: Step;
+  onFound: (count: number, index: number, forNeedle: string) => void;
+  wrap?: boolean;
+  baseUrl?: string;
+  matcher?: Matcher;
+  onFollowRestLink?: (op: Operation, match: RouteMatch) => void;
 }) {
   const [collapsed, setCollapsed] = useState<Set<number>>(new Set());
   const [inspectedLine, setInspectedLine] = useState<number | null>(null);
@@ -199,6 +237,9 @@ export function JsonView({ model, needle, step, onFound, wrap = false }: {
                   isCurrent={i === activeLine}
                   onToggle={toggle}
                   onInspectLine={setInspectedLine}
+                  baseUrl={baseUrl}
+                  matcher={matcher}
+                  onFollowRestLink={onFollowRestLink}
                 />
               </div>
             );
@@ -230,6 +271,9 @@ export function JsonView({ model, needle, step, onFound, wrap = false }: {
                 isCurrent={i === activeLine}
                 onToggle={toggle}
                 onInspectLine={setInspectedLine}
+                baseUrl={baseUrl}
+                matcher={matcher}
+                onFollowRestLink={onFollowRestLink}
               />
             );
           }}

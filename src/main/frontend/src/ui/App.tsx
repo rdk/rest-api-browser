@@ -10,9 +10,9 @@ import { formatState, parseState, type RouteState } from '../core/router';
 import { createMatcher, type RouteMatch } from '../core/routes';
 import { buildRows } from '../core/search';
 import {
-  canNavigateSourceBack, canNavigateSourceForward, closeAllSourceTabs, closeSourceTab, EMPTY_SOURCE_TABS,
-  minimizeSourceDialog, navigateSourceBack, navigateSourceForward, openSourceTab, recordSourceLocation,
-  resolveSourceTab, selectSourceTab, showSourceDialog, undoCloseSourceTabs,
+  canNavigateSourceBack, canNavigateSourceForward, closeAllSourceTabs, closeSourceTab,
+  hydrateSourceTabs, minimizeSourceDialog, navigateSourceBack, navigateSourceForward, openSourceTab, recordSourceLocation,
+  resolveSourceTab, selectSourceTab, serializeSourceTabs, showSourceDialog, undoCloseSourceTabs,
   type OpenTabRequest, type SourceNavEntry, type SourceTabsState,
 } from '../core/sourcetabs';
 import { applyMode, isMode, skinOf, type Mode } from '../core/theme';
@@ -26,8 +26,8 @@ import { Sidebar } from './Sidebar';
 import { SourceDialog } from './source/SourceDialog';
 import { TopBar } from './TopBar';
 import { UiTipLayer } from './UiTipLayer';
-import { UserStore } from './userstore';
-import { Welcome } from './Welcome';
+import { UserStore, type HistoryEntry } from './userstore';
+import { Welcome, type RecentRequestItem } from './Welcome';
 
 interface Props {
   baseUrl: string;
@@ -156,12 +156,32 @@ export function App({ baseUrl, classicUrl, product, version, siteUrl, user }: Pr
     save({ sidebarWidth: w });
   }, [save]);
 
-  const [sourceTabs, setSourceTabs] = useState<SourceTabsState>(EMPTY_SOURCE_TABS);
-  const [decompiler, setDecompiler] = useState<DecompilerId>('vineflower');
-  const [prettySource, setPrettySource] = useState(false);
+  const [sourceTabs, setSourceTabs] = useState<SourceTabsState>(() => hydrateSourceTabs(stored.sourceTabs));
+  const [decompiler, setDecompilerState] = useState<DecompilerId>(
+    stored.decompiler === 'cfr' ? 'cfr' : 'vineflower',
+  );
+  const [prettySource, setPrettySource] = useState(!!stored.prettySource);
   const [javaPage, setJavaPage] = useState<JavaPage>('method');
   const [requestTab, setRequestTab] = useState<RequestTab>('params');
-  const onTogglePrettySource = useCallback(() => setPrettySource((p) => !p), []);
+  const onDecompiler = useCallback((d: DecompilerId) => {
+    setDecompilerState(d);
+    save({ decompiler: d });
+  }, [save]);
+  const onTogglePrettySource = useCallback(() => {
+    setPrettySource((p) => {
+      const next = !p;
+      save({ prettySource: next });
+      return next;
+    });
+  }, [save]);
+  const lastSavedTabs = useRef<string>(JSON.stringify(serializeSourceTabs(hydrateSourceTabs(stored.sourceTabs))));
+  useEffect(() => {
+    const serialized = serializeSourceTabs(sourceTabs);
+    const json = JSON.stringify(serialized);
+    if (json === lastSavedTabs.current) return;
+    lastSavedTabs.current = json;
+    save({ sourceTabs: serialized });
+  }, [sourceTabs, save]);
   const onOpenClass = useCallback((req: OpenTabRequest) => setSourceTabs((s) => openSourceTab(s, req)), []);
   const onSelectSourceTab = useCallback((id: string) => setSourceTabs((s) => selectSourceTab(s, id)), []);
   const onCloseSourceTab = useCallback((id: string) => setSourceTabs((s) => closeSourceTab(s, id)), []);
@@ -190,6 +210,7 @@ export function App({ baseUrl, classicUrl, product, version, siteUrl, user }: Pr
       candidates: [st.className],
       focusMethod: st.method,
       focusLine: st.line,
+      focusLineOrigin: st.line !== undefined ? (st.lineMode === 'decompiled' ? 'decompiled' : 'bytecode') : undefined,
       fromBundle: st.fromBundle,
     });
   }, [summary?.sysadmin, onOpenClass]);
@@ -205,6 +226,7 @@ export function App({ baseUrl, classicUrl, product, version, siteUrl, user }: Pr
           candidates: [state.className],
           focusMethod: state.method,
           focusLine: state.line,
+          focusLineOrigin: state.line !== undefined ? (state.lineMode === 'decompiled' ? 'decompiled' : 'bytecode') : undefined,
           fromBundle: state.fromBundle,
         });
       }
@@ -247,6 +269,25 @@ export function App({ baseUrl, classicUrl, product, version, siteUrl, user }: Pr
     setSourceTabs((s) => minimizeSourceDialog(s));
   }, [select]);
 
+  const onSelectRecent = useCallback((entry: HistoryEntry) => {
+    const targetOp = opsByKey.get(entry.opKey);
+    if (!targetOp) return;
+    runner.abort();
+    const seed: Draft = {
+      ...emptyDraft(targetOp),
+      values: entry.values,
+      custom: entry.custom ?? [],
+      noXsrfHeader: !!entry.noXsrfHeader,
+    };
+    drafts.current.set(targetOp.key, seed);
+    routeState.current = { op: targetOp.key, path: {}, q: {}, h: {} };
+    setSelectedKey(targetOp.key);
+    setRequestTab('params');
+    setRevision((r) => r + 1);
+    const url = location.pathname + formatState(routeState.current);
+    if (location.pathname + location.search !== url) history.pushState(null, '', url);
+  }, [opsByKey, runner]);
+
   const withResult = useRef<string[]>([]);
   const onDraft = useCallback((key: string, d: Draft) => {
     drafts.current.set(key, d);
@@ -275,6 +316,17 @@ export function App({ baseUrl, classicUrl, product, version, siteUrl, user }: Pr
   let op = selectedKey ? opsByKey.get(selectedKey) : undefined;
   if (!op && selectedKey && lastOp.current?.key === selectedKey && summary && !summary.complete) op = lastOp.current;
   lastOp.current = op;
+
+  const recentRequests = useMemo<RecentRequestItem[]>(() => {
+    if (op || !opsByKey.size) return [];
+    const items: RecentRequestItem[] = [];
+    for (const entry of userStore.recentHistory(8)) {
+      const foundOp = opsByKey.get(entry.opKey);
+      if (!foundOp) continue;
+      items.push({ entry, op: foundOp, module: modulesById.get(foundOp.module) });
+    }
+    return items;
+  }, [op, userStore, opsByKey, modulesById]);
 
   const root = useRef<HTMLDivElement>(null);
   const bodyRowRef = useRef<HTMLDivElement>(null);
@@ -414,9 +466,11 @@ export function App({ baseUrl, classicUrl, product, version, siteUrl, user }: Pr
               userStore={userStore}
               split={split}
               onSplit={onSplit}
+              matcher={matcher}
+              onFollowRestLink={select}
               onOpenClass={summary.sysadmin ? onOpenClass : undefined}
               decompiler={decompiler}
-              onDecompiler={setDecompiler}
+              onDecompiler={onDecompiler}
               prettySource={prettySource}
               onTogglePrettySource={onTogglePrettySource}
               javaPage={javaPage}
@@ -433,6 +487,8 @@ export function App({ baseUrl, classicUrl, product, version, siteUrl, user }: Pr
               linkStarting={!!linkWaiting && starting.has(linkWaiting.id)}
               linkFailure={linkWaiting && startFailures.get(linkWaiting.id)?.message}
               onStart={onStart}
+              recent={recentRequests}
+              onSelectRecent={onSelectRecent}
             />
           )}
         </div>
@@ -442,7 +498,7 @@ export function App({ baseUrl, classicUrl, product, version, siteUrl, user }: Pr
           baseUrl={summary.baseUrl}
           state={sourceTabs}
           decompiler={decompiler}
-          onDecompiler={setDecompiler}
+          onDecompiler={onDecompiler}
           pretty={prettySource}
           onPretty={onTogglePrettySource}
           outlineWidth={outlineWidth}

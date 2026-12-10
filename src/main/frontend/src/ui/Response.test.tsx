@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { render } from 'preact';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { index, module, op, summary } from '../core/fixtures';
 import type { RunResult } from '../core/responsetext';
+import { createMatcher } from '../core/routes';
 import { formatJson } from '../lib/json-lines';
 import { clearEscapeStack } from '../lib/overlay';
 import { ResponseView } from './Response';
@@ -177,5 +179,48 @@ describe('ui/ResponseView', () => {
     await waitUntil(() => document.querySelector('[data-testid=browser-header]')?.textContent?.includes('proxy.example') ?? false);
     expect(document.querySelector('[data-testid=request-header]')?.textContent).toContain('Accept: application/json');
     expect(document.querySelector('[data-testid=browser-header]')?.textContent).toContain('X-Forwarded-Host: proxy.example');
+  });
+
+  it('renders clickable same-origin /rest/... links in Pretty JSON and ignores cross-origin links', async () => {
+    const sm = summary([module('jira:api2', 'api/2')]);
+    const issueOp = op('jira:api2', 'GET', 'issue/{id}');
+    const matcher = createMatcher(sm, index([issueOp]));
+    const onFollowRestLink = vi.fn();
+    const res = jsonResult({
+      text: JSON.stringify({
+        self: '/jira/rest/api/2/issue/ABC-99?fields=summary',
+        external: 'https://foreign.example.com/jira/rest/api/2/issue/ABC-100',
+      }),
+    });
+
+    render(
+      <div class="rab-n">
+        <ResponseView
+          result={res}
+          running={false}
+          onCancel={vi.fn()}
+          maximized={false}
+          onMaximize={vi.fn()}
+          baseUrl="/jira"
+          matcher={matcher}
+          onFollowRestLink={onFollowRestLink}
+        />
+      </div>,
+      document.body,
+    );
+
+    const links = [...document.querySelectorAll<HTMLButtonElement>('[data-testid=json-rest-link]')];
+    expect(links).toHaveLength(1);
+    expect(links[0].textContent).toBe('/jira/rest/api/2/issue/ABC-99?fields=summary');
+
+    links[0].click();
+    expect(onFollowRestLink).toHaveBeenCalledTimes(1);
+    expect(onFollowRestLink).toHaveBeenCalledWith(
+      issueOp,
+      expect.objectContaining({
+        values: { id: 'ABC-99' },
+        query: { fields: ['summary'] },
+      }),
+    );
   });
 });

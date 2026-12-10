@@ -1,3 +1,4 @@
+import { accessFact } from './facts';
 import type { Matcher, RouteMatch } from './routes';
 import { joinPaths, trimOpPath } from '../lib/jaxrs-router';
 import type { Index, Module, Operation, Origin, Stability, Summary } from './types';
@@ -15,6 +16,17 @@ export interface SearchRow {
 export interface Filters {
   supportedOnly?: boolean;
   methods?: string[];  // 'OTHER' means anything but GET, POST, PUT, PATCH, DELETE
+  origin?: Origin;
+  access?: string;
+  deprecatedOnly?: boolean;
+}
+
+export interface ParsedSearchQuery {
+  textTokens: string[];
+  methods?: string[];
+  origin?: Origin;
+  access?: string;
+  deprecatedOnly?: boolean;
 }
 
 const STABILITY_RANK: Record<Stability, number> = { supported: 0, internal: 1, app: 2 };
@@ -106,6 +118,9 @@ export function matchUrlQuery(
       && r.op.path === hit.op.path
       && (!filters.supportedOnly || r.stability === 'supported')
       && (!allowedMethods || methodAllowed(r.op.method, allowedMethods))
+      && (!filters.origin || r.origin === filters.origin)
+      && (!filters.access || matchesAccessFilter(r.op.access, filters.access))
+      && (!filters.deprecatedOnly || !!r.op.deprecated)
       && (!methodHint || r.op.method.toUpperCase() === methodHint),
   ).sort((a, b) => byMethod(a.op.method, b.op.method));
 
@@ -134,6 +149,59 @@ function segmentHits(path: string, tokens: string[]): number {
   return hits;
 }
 
+function matchesAccessFilter(opAccess: string | undefined, filterAccess: string): boolean {
+  const f = filterAccess.trim().toLowerCase();
+  if (!f) return true;
+  const raw = (opAccess ?? '').toLowerCase();
+  const tone = accessFact(opAccess)?.tone;
+  if (f === 'anonymous' || f === 'anon') return tone === 'open' || tone === 'unlicensed';
+  if (f === 'open') return tone === 'open';
+  if (f === 'unlicensed') return tone === 'unlicensed';
+  if (f === 'licensed') return tone === 'licensed' || !opAccess;
+  if (f === 'admin') return tone === 'admin' || tone === 'sysadmin';
+  if (f === 'sysadmin') return tone === 'sysadmin';
+  return raw.includes(f);
+}
+
+/** Parses inline structured filter prefixes (`method:POST`, `origin:user`, `app:user`, `access:anonymous`, `is:deprecated`). */
+export function parseSearchQuery(rawQuery: string): ParsedSearchQuery {
+  const trimmed = rawQuery.trim();
+  if (!trimmed) return { textTokens: [] };
+  if (HTTP_VERB_PREFIX.test(trimmed) || /^https?:\/\//i.test(trimmed) || trimmed.startsWith('/') || trimmed.includes('/rest/')) {
+    return { textTokens: trimmed.toLowerCase().split(/\s+/).filter(Boolean) };
+  }
+  const textTokens: string[] = [];
+  let methods: string[] | undefined;
+  let origin: Origin | undefined;
+  let access: string | undefined;
+  let deprecatedOnly: boolean | undefined;
+
+  for (const raw of trimmed.split(/\s+/)) {
+    const lower = raw.toLowerCase();
+    if (!lower) continue;
+    if (lower.startsWith('method:')) {
+      const vals = lower.slice(7).split(',').map((v) => v.trim().toUpperCase()).filter(Boolean);
+      if (vals.length) methods = [...(methods ?? []), ...vals];
+      else textTokens.push(lower);
+    } else if (lower.startsWith('origin:') || lower.startsWith('app:')) {
+      const val = lower.slice(lower.indexOf(':') + 1);
+      if (val === 'user' || val === 'app' || val === 'true' || val === 'yes') origin = 'user';
+      else if (val === 'product') origin = 'product';
+      else if (val === 'bundled') origin = 'bundled';
+      else textTokens.push(lower);
+    } else if (lower.startsWith('access:')) {
+      const val = lower.slice(7).trim();
+      if (val) access = val;
+      else textTokens.push(lower);
+    } else if (lower === 'is:deprecated' || lower === 'deprecated:true') {
+      deprecatedOnly = true;
+    } else {
+      textTokens.push(lower);
+    }
+  }
+  return { textTokens, methods, origin, access, deprecatedOnly };
+}
+
 export function search(
   rows: SearchRow[],
   query: string,
@@ -141,12 +209,22 @@ export function search(
   matcher?: Matcher,
   precomputedUrlMatches?: Map<string, RouteMatch>,
 ): SearchRow[] {
-  const tokens = query.toLowerCase().split(/\s+/).filter(Boolean);
-  const methods = filters.methods && filters.methods.length ? new Set(filters.methods.map((m) => m.toUpperCase())) : null;
+  const parsed = parseSearchQuery(query);
+  const tokens = parsed.textTokens;
+  const effectiveOrigin = filters.origin ?? parsed.origin;
+  const effectiveAccess = filters.access ?? parsed.access;
+  const effectiveDeprecated = filters.deprecatedOnly || parsed.deprecatedOnly;
+  const propMethods = filters.methods && filters.methods.length ? new Set(filters.methods.map((m) => m.toUpperCase())) : null;
+  const queryMethods = parsed.methods && parsed.methods.length ? new Set(parsed.methods.map((m) => m.toUpperCase())) : null;
+
   const hits: { row: SearchRow; seg: number }[] = [];
   outer: for (const row of rows) {
     if (filters.supportedOnly && row.stability !== 'supported') continue;
-    if (methods && !methodAllowed(row.op.method, methods)) continue;
+    if (propMethods && !methodAllowed(row.op.method, propMethods)) continue;
+    if (queryMethods && !methodAllowed(row.op.method, queryMethods)) continue;
+    if (effectiveOrigin && row.origin !== effectiveOrigin) continue;
+    if (effectiveAccess && !matchesAccessFilter(row.op.access, effectiveAccess)) continue;
+    if (effectiveDeprecated && !row.op.deprecated) continue;
     for (const t of tokens) if (!row.hay.includes(t)) continue outer;
     hits.push({ row, seg: tokens.length ? segmentHits(row.path, tokens) : 0 });
   }

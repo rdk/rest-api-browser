@@ -609,6 +609,57 @@ class RabClient:
     def plugin(self, key: str, *, view: str = "compact") -> Dict[str, Any]:
         return self.api_json("GET", "/code/plugin" + _qs({"key": key, "view": view}))
 
+    def environment(self, *, fmt: str = "markdown") -> Union[str, Dict[str, Any]]:
+        norm = (fmt or "markdown").lower()
+        if norm == "json":
+            return self.api_json("GET", "/environment")
+        accept = "text/plain" if norm == "brief" else "text/markdown, text/plain;q=0.9"
+        return self.api_text("GET", "/environment" + _qs({"format": norm}), accept=accept)
+
+    def plugins(
+        self,
+        *,
+        q: str = "",
+        origin: str = "",
+        enabled: Optional[bool] = None,
+        limit: int = 100,
+        fmt: str = "markdown",
+    ) -> Union[str, Dict[str, Any]]:
+        norm = (fmt or "markdown").lower()
+        params: Dict[str, Any] = {
+            "q": q,
+            "origin": origin,
+            "enabled": enabled,
+            "limit": limit,
+        }
+        if norm != "json":
+            params["format"] = "markdown"
+        ep = "/code/plugins" + _qs(params)
+        return self.api_json("GET", ep) if norm == "json" else self.api_text("GET", ep)
+
+    def filters(
+        self,
+        *,
+        url: str = "",
+        plugin: str = "",
+        q: str = "",
+        include_rest: bool = False,
+        limit: int = 100,
+        fmt: str = "markdown",
+    ) -> Union[str, Dict[str, Any]]:
+        norm = (fmt or "markdown").lower()
+        params: Dict[str, Any] = {
+            "url": url,
+            "plugin": plugin,
+            "q": q,
+            "includeRest": include_rest,
+            "limit": limit,
+        }
+        if norm != "json":
+            params["format"] = "markdown"
+        ep = "/code/filters" + _qs(params)
+        return self.api_json("GET", ep) if norm == "json" else self.api_text("GET", ep)
+
     def echo(self) -> Dict[str, Any]:
         return self.api_json("GET", "/echo")
 
@@ -807,6 +858,27 @@ def build_parser() -> argparse.ArgumentParser:
     ppl.add_argument("key", help="Plugin key")
     ppl.add_argument("--view", choices=("compact", "full"), default="compact")
 
+    penv = sub.add_parser("env", help="Inspect instance, cluster topology, JVM heap, and runtime paths")
+    penv.add_argument("--format", choices=("json", "markdown", "brief"), default="markdown")
+    penv.add_argument("--max-chars", type=int, dest="sub_max_chars", default=None)
+
+    ppls = sub.add_parser("plugins", help="List installed and bundled Atlassian plugins")
+    ppls.add_argument("--q", default="")
+    ppls.add_argument("--origin", default="", help="user, product, bundled, or app")
+    ppls.add_argument("--enabled", choices=("true", "false"), default=None)
+    ppls.add_argument("--limit", type=int, default=100)
+    ppls.add_argument("--format", choices=("json", "markdown"), default="markdown")
+    ppls.add_argument("--max-chars", type=int, dest="sub_max_chars", default=None)
+
+    pflt = sub.add_parser("filters", help="List or match enabled servlet filters")
+    pflt.add_argument("--url", dest="target_url", default="")
+    pflt.add_argument("--plugin", default="")
+    pflt.add_argument("--q", default="")
+    pflt.add_argument("--include-rest", action="store_true")
+    pflt.add_argument("--limit", type=int, default=100)
+    pflt.add_argument("--format", choices=("json", "markdown"), default="markdown")
+    pflt.add_argument("--max-chars", type=int, dest="sub_max_chars", default=None)
+
     sub.add_parser("echo", help="Echo server-visible headers with credentials redacted")
 
     pmcp = sub.add_parser("mcp", help="Invoke built-in read-only MCP JSON-RPC endpoint")
@@ -975,6 +1047,25 @@ def main(argv: Optional[List[str]] = None) -> int:
             )
         elif args.cmd == "plugin":
             out = client.plugin(args.key, view=args.view)
+        elif args.cmd == "env":
+            out = client.environment(fmt="json" if args.as_json else args.format)
+        elif args.cmd == "plugins":
+            out = client.plugins(
+                q=args.q,
+                origin=args.origin,
+                enabled=(None if args.enabled is None else args.enabled == "true"),
+                limit=args.limit,
+                fmt="json" if args.as_json else args.format,
+            )
+        elif args.cmd == "filters":
+            out = client.filters(
+                url=args.target_url,
+                plugin=args.plugin,
+                q=args.q,
+                include_rest=args.include_rest,
+                limit=args.limit,
+                fmt="json" if args.as_json else args.format,
+            )
         elif args.cmd == "echo":
             out = client.echo()
         elif args.cmd == "mcp":
@@ -993,7 +1084,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         text = json.dumps(out, separators=(",", ":")) + "\n" if isinstance(out, dict) else str(out)
         if not text.endswith("\n"):
             text += "\n"
-        sys.stdout.write(clip_output(text, args.max_chars))
+        max_chars = args.max_chars if getattr(args, "sub_max_chars", None) is None else args.sub_max_chars
+        sys.stdout.write(clip_output(text, max_chars))
         return 0
     except ValueError as exc:
         sys.stderr.write(f"usage error: {exc}\n")

@@ -417,6 +417,33 @@ class RabClientTests(unittest.TestCase):
             self.assertEqual(path, "/jira/rest/restbrowser/1/code/plugin")
             self.assertEqual(qs, {"key": ["com.example.app"], "view": ["full"]})
 
+            out_env, _, path, qs = self._run_cli(
+                ["env", "--format", "brief", "--max-chars", "220"],
+                ctype="text/plain",
+                payload="# Environment: Jira\n" + ("x" * 300),
+            )
+            self.assertEqual(path, "/jira/rest/restbrowser/1/environment")
+            self.assertEqual(qs, {"format": ["brief"]})
+            self.assertIn("truncated", out_env)
+
+            _, _, path, qs = self._run_cli(
+                ["plugins", "--q", "acme", "--origin", "user", "--enabled", "true", "--limit", "20", "--format", "json"],
+                payload='{"plugins":[]}',
+            )
+            self.assertEqual(path, "/jira/rest/restbrowser/1/code/plugins")
+            self.assertEqual(qs, {"q": ["acme"], "origin": ["user"], "enabled": ["true"], "limit": ["20"]})
+
+            _, _, path, qs = self._run_cli(
+                ["filters", "--url", "/rest/api/2/issue", "--plugin", "com.example.app", "--include-rest", "--limit", "25"],
+                ctype="text/markdown",
+                payload="# Servlet Filters\n",
+            )
+            self.assertEqual(path, "/jira/rest/restbrowser/1/code/filters")
+            self.assertEqual(
+                qs,
+                {"url": ["/rest/api/2/issue"], "plugin": ["com.example.app"], "includeRest": ["true"], "limit": ["25"], "format": ["markdown"]},
+            )
+
             _, _, path, _ = self._run_cli(["echo"])
             self.assertEqual(path, "/jira/rest/restbrowser/1/echo")
 

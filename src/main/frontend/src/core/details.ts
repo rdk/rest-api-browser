@@ -46,6 +46,7 @@ export interface OperationSource {
   endLine?: number;
   truncated?: boolean;
   methodLine?: number;
+  lineMap?: number[];
   decompileMs?: number;
   cached?: boolean;
   source: string;
@@ -339,6 +340,7 @@ export function fetchClassInfo(
 function isSource(b: unknown): b is OperationSource {
   return isObject(b) && typeof b.source === 'string' && typeof b.decompiler === 'string'
     && typeof b.class === 'string'
+    && (b.lineMap === undefined || Array.isArray(b.lineMap))
     && (b.refs === undefined || (Array.isArray(b.refs) && b.refs.every((x) => typeof x === 'string')));
 }
 

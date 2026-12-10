@@ -5,6 +5,7 @@ import {
   countFormWarnings, emptyDraft, templateRegexes, tryBuild, withTemplateParams, type Draft,
 } from '../core/operationform';
 import { hasActiveFormValues, type RequestValues } from '../core/request';
+import type { Matcher, RouteMatch } from '../core/routes';
 import type { OpenTabRequest } from '../core/sourcetabs';
 import type { Module, Operation, Summary } from '../core/types';
 import { tipProps } from '../core/uitips';
@@ -35,6 +36,8 @@ interface Props {
   userStore: UserStore;
   split: number;
   onSplit: (ratio: number) => void;
+  matcher?: Matcher;
+  onFollowRestLink?: (op: Operation, match: RouteMatch) => void;
   onOpenClass?: (req: OpenTabRequest) => void;
   decompiler?: DecompilerId;
   onDecompiler?: (d: DecompilerId) => void;
@@ -49,7 +52,8 @@ interface Props {
 const formOf = (d: FormState): FormState => ({ values: d.values, custom: d.custom, noXsrfHeader: d.noXsrfHeader });
 
 export function OperationView({
-  summary, op, module, initialDraft, getInitialDraft, onDraft, runner, userStore, split, onSplit, onOpenClass,
+  summary, op, module, initialDraft, getInitialDraft, onDraft, runner, userStore, split, onSplit,
+  matcher, onFollowRestLink, onOpenClass,
   decompiler, onDecompiler, prettySource, onTogglePrettySource, javaPage, onJavaPage,
   tab: controlledTab, onTab,
 }: Props) {
@@ -105,6 +109,7 @@ export function OperationView({
   }, [op.key, userStore]);
 
   const built = useMemo(() => tryBuild(summary, op, draft), [summary, op, draft]);
+  const requestPath = '/rest/' + [module?.path.replace(/^\/+|\/+$/g, ''), op.path.replace(/^\/+|\/+$/g, '')].filter(Boolean).join('/');
   const rootRef = useRef<HTMLDivElement>(null);
   const splitBoxRef = useRef<HTMLDivElement>(null);
 
@@ -318,6 +323,7 @@ export function OperationView({
               <JavaTab
                 baseUrl={summary.baseUrl}
                 opKey={op.key}
+                requestPath={requestPath}
                 revision={summary.hash}
                 decompiler={decompiler ?? 'vineflower'}
                 onDecompiler={onDecompiler ?? (() => undefined)}
@@ -368,8 +374,16 @@ export function OperationView({
             }}
           />
         )}
-        <ResponseView result={draft.result} running={running} onCancel={cancel} baseUrl={summary.baseUrl}
-                      maximized={max === 'bottom'} onMaximize={() => setMax(max === 'bottom' ? null : 'bottom')} />
+        <ResponseView
+          result={draft.result}
+          running={running}
+          onCancel={cancel}
+          baseUrl={summary.baseUrl}
+          matcher={matcher}
+          onFollowRestLink={onFollowRestLink}
+          maximized={max === 'bottom'}
+          onMaximize={() => setMax(max === 'bottom' ? null : 'bottom')}
+        />
       </div>
     </div>
   );

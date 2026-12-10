@@ -41,6 +41,8 @@ public class OpenApiExporterTest {
         assertFalse(licensedPaths.containsKey("/code/context"));
         assertFalse(licensedPaths.containsKey("/code/resource"));
         assertFalse(licensedPaths.containsKey("/code/class"));
+        assertFalse(licensedPaths.containsKey("/code/plugins"));
+        assertFalse(licensedPaths.containsKey("/code/filters"));
         assertFalse(licensedPaths.containsKey("/environment"));
 
         Map<String, Object> briefGet = (Map<String, Object>) ((Map<String, Object>) licensedPaths.get("/catalog/brief")).get("get");
@@ -53,8 +55,12 @@ public class OpenApiExporterTest {
         assertTrue(adminPaths.containsKey("/code/context"));
         assertTrue(adminPaths.containsKey("/code/resource"));
         assertTrue(adminPaths.containsKey("/code/class"));
+        assertTrue(adminPaths.containsKey("/code/plugins"));
+        assertTrue(adminPaths.containsKey("/code/filters"));
         assertTrue(adminPaths.containsKey("/catalog/refresh"));
         assertTrue(adminPaths.containsKey("/environment"));
+        Map<String, Object> envGet = (Map<String, Object>) ((Map<String, Object>) adminPaths.get("/environment")).get("get");
+        assertTrue(((List<?>) envGet.get("parameters")).size() >= 1);
         Map<String, Object> ctxPost = (Map<String, Object>) ((Map<String, Object>) adminPaths.get("/code/context")).get("post");
         List<Map<String, Object>> ctxParams = (List<Map<String, Object>>) ctxPost.get("parameters");
         Map<String, Object> maxCharsParam = ctxParams.stream()

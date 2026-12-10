@@ -91,7 +91,10 @@ public class OperationSource {
                             String scope, String methodName, int overloadParamCount, Engine engine) {
     }
 
-    record CachedOutput(String source, List<String> refs, int totalLines, List<String> warnings) {
+    record CachedOutput(String source, List<String> refs, int totalLines, List<String> warnings, int[] lineMap) {
+        CachedOutput(String source, List<String> refs, int totalLines, List<String> warnings) {
+            this(source, refs, totalLines, warnings, null);
+        }
     }
 
     private record InspectKey(String className, long bundleId, long bundleModified, boolean compact, boolean outline) {
@@ -320,6 +323,9 @@ public class OperationSource {
         if (methodLine > 0) {
             j.field("methodLine", methodLine);
         }
+        if ("class".equals(scope) && cached.lineMap() != null && cached.lineMap().length >= 2) {
+            writeLineMap(j, cached.lineMap(), slice.startLine(), slice.endLine());
+        }
         if (lineNumbers) {
             j.field("lineNumbers", true);
         }
@@ -374,10 +380,28 @@ public class OperationSource {
             List<String> refs = precomputedRefs != null
                     ? precomputedRefs
                     : ClassFileInspector.collectReferencedClasses(resolved.loader(), resolved.name(), resolved.bytes());
-            return new CachedOutput(text, refs, LineSlicer.countLines(text), diag.warnings());
+            return new CachedOutput(text, refs, LineSlicer.countLines(text), diag.warnings(), diag.lineMap());
         }, fromCache);
         elapsedMs[0] = fromCache[0] ? 0L : Math.max(1L, (System.nanoTime() - t0) / 1_000_000L);
         return out;
+    }
+
+    private static void writeLineMap(Json j, int[] lineMap, int startLine, int endLine) {
+        boolean started = false;
+        for (int i = 0; i + 1 < lineMap.length; i += 2) {
+            int orig = lineMap[i];
+            int decomp = lineMap[i + 1];
+            if (decomp >= startLine && decomp <= endLine) {
+                if (!started) {
+                    j.name("lineMap").beginArray();
+                    started = true;
+                }
+                j.value(orig).value(decomp);
+            }
+        }
+        if (started) {
+            j.endArray();
+        }
     }
 
     // ---- class & plugin inspection
@@ -470,6 +494,20 @@ public class OperationSource {
         } catch (RuntimeException | LinkageError e) {
             return error(500, "inspect-failed");
         }
+    }
+
+    public Result listPlugins(String q, String origin, Boolean enabledFilter, int limit) {
+        if (!enabled.getAsBoolean()) {
+            return disabledError();
+        }
+        return PluginAndFilterInspector.listPlugins(pluginAccessor, product, q, origin, enabledFilter, limit);
+    }
+
+    public Result findServletFilters(String url, String pluginKey, String q, boolean includeRest, int limit) {
+        if (!enabled.getAsBoolean()) {
+            return disabledError();
+        }
+        return PluginAndFilterInspector.findServletFilters(pluginAccessor, product, url, pluginKey, q, includeRest, limit);
     }
 
     String buildClassInfoJson(ResolvedClassInfo resolved, long[] elapsedMs, boolean[] fromCache,

@@ -263,7 +263,24 @@ export const SourceDialog = memo(function SourceDialog({
     const name = lineMatch ? lineMatch[1].trim() : raw;
     const focusLine = lineMatch ? Number(lineMatch[2]) : undefined;
     if (!name) return;
-    onOpenClass({ target: name, candidates: [name], focusLine });
+    onOpenClass({
+      target: name,
+      candidates: [name],
+      focusLine,
+      ...(focusLine ? { focusLineOrigin: 'bytecode' as const } : {}),
+    });
+    setQuickClass('');
+    setShowOpenInput(false);
+  };
+
+  const pickSuggestedClass = (fqcn: string, bundleId: number | undefined, line?: number) => {
+    onOpenClass({
+      target: fqcn,
+      candidates: [fqcn],
+      fromBundle: bundleId,
+      focusLine: line,
+      ...(line ? { focusLineOrigin: 'bytecode' as const } : {}),
+    });
     setQuickClass('');
     setShowOpenInput(false);
   };
@@ -395,9 +412,11 @@ export const SourceDialog = memo(function SourceDialog({
           />
           {showOpenInput && (
             <SourceDialogQuickOpen
+              baseUrl={baseUrl}
               inputRef={quickInputRef}
               value={quickClass}
               onChange={setQuickClass}
+              onPickSuggestion={pickSuggestedClass}
               onSubmit={submitQuickClass}
             />
           )}
@@ -431,9 +450,11 @@ export const SourceDialog = memo(function SourceDialog({
               />
             ) : (
               <SourceDialogEmpty
+                baseUrl={baseUrl}
                 value={quickClass}
                 lastUndo={lastUndo}
                 onChange={setQuickClass}
+                onPickSuggestion={pickSuggestedClass}
                 onSubmit={submitQuickClass}
                 onUndo={onUndo}
               />

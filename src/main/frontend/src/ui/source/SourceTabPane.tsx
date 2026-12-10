@@ -5,6 +5,8 @@ import {
   classLabel, extractClassOutline, findMethodHeaderLine, formatJavaSource, splitSourceLines, type OutlineItem,
 } from '../../lib/java-source';
 import { matchOutlineEndpoints } from '../../core/restoutline';
+import { buildSourceShareUrl } from '../../core/router';
+import { mapDecompiledToOriginal, mapOriginalToDecompiled } from '../../core/sourcelines';
 import type { OpenTabRequest, SourceNavEntry, SourceTab } from '../../core/sourcetabs';
 import type { Module, Operation } from '../../core/types';
 import { tipProps } from '../../core/uitips';
@@ -36,6 +38,8 @@ export interface TabMeta {
   cached?: boolean;
   bundleId?: number;
   className: string;
+  lineMap?: number[];
+  pretty?: boolean;
 }
 
 export interface LineTracker {
@@ -186,11 +190,15 @@ export function SourceTabPane({
   const initialFocusLine = useMemo(() => {
     if (!preSplit) return -1;
     if (tab.focusLine !== undefined && tab.focusLine > 0) {
+      if (tab.focusLineOrigin === 'bytecode' && !pretty && src?.lineMap?.length) {
+        const mapped = mapOriginalToDecompiled(src.lineMap, tab.focusLine, preSplit.lines.length);
+        if (mapped !== null) return mapped - 1;
+      }
       return Math.max(0, Math.min(preSplit.lines.length - 1, tab.focusLine - 1));
     }
     if (!tab.focusMethod) return -1;
     return findMethodHeaderLine(preSplit, tab.focusMethod, tab.focusParamCount);
-  }, [preSplit, tab.focusLine, tab.focusMethod, tab.focusParamCount]);
+  }, [preSplit, tab.focusLine, tab.focusLineOrigin, tab.focusMethod, tab.focusParamCount, pretty, src]);
 
   useEffect(() => {
     setJumpLine(null);
@@ -218,8 +226,10 @@ export function SourceTabPane({
       cached: src.cached,
       bundleId: src.bundleId,
       className: src.class,
+      lineMap: src.lineMap,
+      pretty,
     });
-  }, [tab.uid, src, preSplit, displaySource.length, methodCount, loading, error]);
+  }, [tab.uid, src, preSplit, displaySource.length, methodCount, loading, error, pretty]);
 
   const retry = () => {
     forgetSource(query, baseUrl);
@@ -368,7 +378,26 @@ export function SourceTabPane({
         <PrettyToggle pressed={pretty} onToggle={onPretty} />
         <CopyButton quiet label="Copy class" tip={{ title: 'Copy class name', body: `Copy ${fqcn} to your clipboard.` }} text={() => fqcn} />
         {src && !error && (
-          <CopyButton quiet label="Copy source" tip={{ title: 'Copy source code', body: 'Copy the currently displayed Java source to your clipboard.' }} text={() => activeCopy} />
+          <>
+            <CopyButton quiet label="Copy source" tip={{ title: 'Copy source code', body: 'Copy the currently displayed Java source to your clipboard.' }} text={() => activeCopy} />
+            <CopyButton
+              quiet
+              label="Copy link"
+              testId="source-dialog-copy-link"
+              tip={{ title: 'Copy deep link to line', body: 'Copy a shareable URL opening this decompiled class at the current line.' }}
+              text={() => {
+                const curLine = lineTracker.current();
+                const origLine = !pretty && src.lineMap?.length ? mapDecompiledToOriginal(src.lineMap, curLine) : null;
+                return buildSourceShareUrl(location.origin, location.pathname, {
+                  className: src.class || fqcn,
+                  method: tab.focusMethod,
+                  line: origLine ?? (curLine > 1 ? curLine : undefined),
+                  lineMode: origLine ? undefined : (curLine > 1 ? 'decompiled' : undefined),
+                  fromBundle: bundleId,
+                });
+              }}
+            />
+          </>
         )}
       </div>
       <div ref={splitRef} class="rab-n-modal-split">

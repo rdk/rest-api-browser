@@ -304,6 +304,38 @@ public class CodeResourceTest {
         when(userManager.getRemoteUserKey(request)).thenReturn(null);
         assertEquals(401, resource.inspectResource(1L, null, null, null, null, null, false, 10, null, request).getStatus());
         assertEquals(401, resource.context(bytes("{\"op\":\"m:GET:x\"}"), null, request).getStatus());
+        assertEquals(401, resource.listPlugins(null, null, null, 50, null, request).getStatus());
+        assertEquals(401, resource.findServletFilters(null, null, null, false, 50, null, request).getStatus());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void exposesPluginsAndFiltersEndpointsInJsonAndMarkdown() {
+        Response pluginsJson = resource.listPlugins(null, null, null, 50, null, request);
+        assertEquals(200, pluginsJson.getStatus());
+        Map<String, Object> pm = JsonParser.parseObject((String) pluginsJson.getEntity());
+        assertTrue(pm.containsKey("plugins"));
+
+        Response pluginsMd = resource.listPlugins(null, null, null, 50, "markdown", request);
+        assertEquals(200, pluginsMd.getStatus());
+        assertTrue(pluginsMd.getMediaType().toString().contains("text/markdown"));
+        assertTrue(((String) pluginsMd.getEntity()).contains("# Atlassian Plugins"));
+
+        Response filtersJson = resource.findServletFilters("/rest/api/2/issue", null, null, false, 50, null, request);
+        assertEquals(200, filtersJson.getStatus());
+        Map<String, Object> fm = JsonParser.parseObject((String) filtersJson.getEntity());
+        assertTrue(fm.containsKey("filters"));
+
+        Response filtersMd = resource.findServletFilters("/rest/api/2/issue", null, null, false, 50, "markdown", request);
+        assertEquals(200, filtersMd.getStatus());
+        assertTrue(filtersMd.getMediaType().toString().contains("text/markdown"));
+        assertTrue(((String) filtersMd.getEntity()).contains("# Servlet Filters"));
+
+        UserKey nonAdmin = new UserKey("user");
+        when(userManager.getRemoteUserKey(request)).thenReturn(nonAdmin);
+        when(userManager.isSystemAdmin(nonAdmin)).thenReturn(false);
+        assertEquals(403, resource.listPlugins(null, null, null, 50, null, request).getStatus());
+        assertEquals(403, resource.findServletFilters(null, null, null, false, 50, null, request).getStatus());
     }
 
     private static InputStream bytes(String s) {

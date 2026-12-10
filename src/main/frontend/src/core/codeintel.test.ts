@@ -4,15 +4,18 @@ import {
   fetchBundleResourceList,
   fetchBytecodeGrep,
   fetchCallers,
+  fetchClassSearch,
   fetchImplementations,
+  fetchPlugins,
+  fetchServletFilters,
 } from './codeintel';
 
 describe('core/codeintel', () => {
-  it('queries implementations, callers, grep, and bundle resources with proper parameters', async () => {
+  it('queries implementations, callers, grep, bundle resources, search, filters, and plugins', async () => {
     const urls: string[] = [];
     const fetchFn: typeof fetch = async (input) => {
       urls.push(String(input));
-      return new Response(JSON.stringify({ format: 1, results: [], entries: [], osgiServices: [], implementations: [] }), { status: 200 });
+      return new Response(JSON.stringify({ format: 1, results: [], entries: [], osgiServices: [], implementations: [], filters: [], plugins: [] }), { status: 200 });
     };
 
     await fetchImplementations('/jira', { className: 'com.example.Svc', fromBundle: 12, includeAbstract: true, limit: 20 }, fetchFn);
@@ -20,6 +23,9 @@ describe('core/codeintel', () => {
     await fetchBytecodeGrep('/jira', { query: 'err.boom', bundleId: 12, caseSensitive: true, limit: 40 }, fetchFn);
     await fetchBundleResourceList('/jira', { bundleId: 12, prefix: 'templates/', limit: 50 }, fetchFn);
     await fetchBundleResourceContent('/jira', { bundleId: 12, path: 'atlassian-plugin.xml', maxLines: 200 }, fetchFn);
+    await fetchClassSearch('/jira', { query: 'ServerInfo', limit: 12, bundleId: 42 }, fetchFn);
+    await fetchServletFilters('/jira', { url: '/rest/api/2/serverInfo', plugin: 'com.example', includeRest: false, limit: 50 }, fetchFn);
+    await fetchPlugins('/jira', { query: 'example', origin: 'user', enabled: true, limit: 25 }, fetchFn);
 
     expect(urls).toEqual([
       '/jira/rest/restbrowser/1/code/implementations?class=com.example.Svc&fromBundle=12&includeAbstract=true&limit=20',
@@ -27,6 +33,9 @@ describe('core/codeintel', () => {
       '/jira/rest/restbrowser/1/code/grep?q=err.boom&bundleId=12&caseSensitive=true&limit=40',
       '/jira/rest/restbrowser/1/code/resource?bundleId=12&prefix=templates%2F&limit=50',
       '/jira/rest/restbrowser/1/code/resource?path=atlassian-plugin.xml&bundleId=12&maxLines=200',
+      '/jira/rest/restbrowser/1/code/search?q=ServerInfo&limit=12&bundleId=42',
+      '/jira/rest/restbrowser/1/code/filters?url=%2Frest%2Fapi%2F2%2FserverInfo&plugin=com.example&includeRest=false&limit=50',
+      '/jira/rest/restbrowser/1/code/plugins?q=example&origin=user&enabled=true&limit=25',
     ]);
   });
 

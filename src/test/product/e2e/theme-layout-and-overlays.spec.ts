@@ -70,6 +70,20 @@ test.describe('Skins, colour modes, fullscreen overlays, and sidebar controls', 
     await expect(supportedBtn).toHaveAttribute('aria-pressed', 'false');
     await expect(rabPage.getByTestId('status')).toContainText(/operations in/);
 
+    const methodSelect = rabPage.getByTestId('filter-method');
+    await methodSelect.selectOption('POST');
+    await expect(rabPage.getByTestId('status')).toContainText(/\bof\b/);
+    await methodSelect.selectOption('');
+    await expect(rabPage.getByTestId('status')).toContainText(/operations in/);
+
+    const userAppsBtn = rabPage.getByTestId('filter-user-apps');
+    await userAppsBtn.click();
+    await expect(userAppsBtn).toHaveAttribute('aria-pressed', 'true');
+    await expect(rabPage.getByTestId('status')).toContainText(/\bof\b/);
+    await userAppsBtn.click();
+    await expect(userAppsBtn).toHaveAttribute('aria-pressed', 'false');
+    await expect(rabPage.getByTestId('status')).toContainText(/operations in/);
+
     const toggleModules = rabPage.getByTestId('toggle-modules');
     await expect(toggleModules).toHaveAttribute('data-state', 'expanded');
     await toggleModules.click();

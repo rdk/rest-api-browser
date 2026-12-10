@@ -39,6 +39,8 @@ test.describe('Agent REST APIs, OpenAPI 3.1, and MCP protocol', () => {
       expect(doc.openapi).toBe('3.1.0');
       expect(Object.keys(doc.paths || {}).length).toBeGreaterThan(5);
       expect(doc.paths).toHaveProperty('/environment');
+      expect(doc.paths).toHaveProperty('/code/plugins');
+      expect(doc.paths).toHaveProperty('/code/filters');
     }
 
     const envRes = await rabApi.get(product.url('/rest/restbrowser/1/environment'));
@@ -61,7 +63,20 @@ test.describe('Agent REST APIs, OpenAPI 3.1, and MCP protocol', () => {
     expect(envJson.paths?.javaHome).toBeTruthy();
     expect(envJson.runtime?.bundlesTotal).toBeGreaterThan(0);
 
-    const opsRes = await rabApi.get(product.url('/rest/restbrowser/1/catalog/operations?limit=5'));
+    const envBrief = await rabApi.get(product.url('/rest/restbrowser/1/environment?format=brief'));
+    expect(envBrief.status()).toBe(200);
+    const envBriefText = await envBrief.text();
+    expect(envBriefText).toMatch(/^ENV \S/);
+    expect(envBriefText).toContain('heap: ');
+    expect(envBriefText).not.toContain('# Environment');
+
+    const envMd = await rabApi.get(product.url('/rest/restbrowser/1/environment?format=markdown'));
+    expect(envMd.status()).toBe(200);
+    const envMdText = await envMd.text();
+    expect(envMdText).toContain('# Environment');
+    expect(envBriefText.length).toBeLessThan(envMdText.length);
+
+    const opsRes = await rabApi.get(product.url(`/rest/restbrowser/1/catalog/operations?q=${encodeURIComponent(product.search)}&method=GET&limit=5`));
     expect(opsRes.status()).toBe(200);
     const opsData = (await opsRes.json()) as { operations: Array<{ key: string; module: string }> };
     expect(opsData.operations.length).toBeGreaterThan(0);
@@ -82,6 +97,40 @@ test.describe('Agent REST APIs, OpenAPI 3.1, and MCP protocol', () => {
       headers: { 'If-None-Match': etag },
     });
     expect(meta304.status()).toBe(304);
+
+    const pluginsRes = await rabApi.get(product.url('/rest/restbrowser/1/code/plugins?limit=5'));
+    expect(pluginsRes.status()).toBe(200);
+    const pluginsJson = (await pluginsRes.json()) as { format?: number; totalPlugins?: number; plugins?: unknown[] };
+    expect(pluginsJson.format).toBe(1);
+    expect(pluginsJson.totalPlugins).toBeGreaterThan(0);
+    expect(pluginsJson.plugins?.length).toBeGreaterThan(0);
+
+    const pluginsMd = await rabApi.get(product.url('/rest/restbrowser/1/code/plugins?limit=5&format=markdown'));
+    expect(pluginsMd.status()).toBe(200);
+
+    const filtersRes = await rabApi.get(
+      product.url(`/rest/restbrowser/1/code/filters?url=${encodeURIComponent('/rest/' + product.title)}&limit=10`),
+    );
+    expect(filtersRes.status()).toBe(200);
+    const filtersJson = (await filtersRes.json()) as { format?: number; totalFilters?: number; filters?: unknown[] };
+    expect(filtersJson.format).toBe(1);
+    expect(filtersJson.totalFilters).toBeGreaterThan(0);
+    expect(Array.isArray(filtersJson.filters)).toBe(true);
+
+    const filtersMd = await rabApi.get(
+      product.url(`/rest/restbrowser/1/code/filters?url=${encodeURIComponent('/rest/' + product.title)}&limit=10&format=markdown`),
+    );
+    expect(filtersMd.status()).toBe(200);
+
+    const srcRes = await rabApi.get(
+      product.url(`/rest/restbrowser/1/code/source?class=${encodeURIComponent(fqcn!)}&scope=class&decompiler=vineflower`),
+    );
+    expect(srcRes.status()).toBe(200);
+    const srcJson = (await srcRes.json()) as { lineMap?: unknown[] };
+    expect(Array.isArray(srcJson.lineMap)).toBe(true);
+    expect(srcJson.lineMap!.length).toBeGreaterThanOrEqual(2);
+    expect(srcJson.lineMap!.length % 2).toBe(0);
+    expect(srcJson.lineMap!.every((n) => typeof n === 'number' && Number.isInteger(n) && n > 0)).toBe(true);
 
     const modSpec = await rabApi.get(product.url(`/rest/restbrowser/1/catalog/openapi?module=${encodeURIComponent(sampleOp.module)}&includeSchemas=false`));
     expect(modSpec.status()).toBe(200);
@@ -113,7 +162,11 @@ test.describe('Agent REST APIs, OpenAPI 3.1, and MCP protocol', () => {
     const tools = (await (await postMcp({ jsonrpc: '2.0', id: 2, method: 'tools/list' })).json()) as {
       result: { tools: Array<{ name: string }> };
     };
-    expect(tools.result.tools.length).toBeGreaterThanOrEqual(10);
+    const toolNames = tools.result.tools.map((t) => t.name);
+    expect(tools.result.tools.length).toBeGreaterThanOrEqual(19);
+    expect(toolNames).toContain('get_environment');
+    expect(toolNames).toContain('list_plugins');
+    expect(toolNames).toContain('find_servlet_filters');
 
     const resList = (await (await postMcp({ jsonrpc: '2.0', id: 3, method: 'resources/list' })).json()) as {
       result: { resources: Array<{ uri: string }> };
@@ -121,6 +174,15 @@ test.describe('Agent REST APIs, OpenAPI 3.1, and MCP protocol', () => {
     const uris = resList.result.resources.map((r) => r.uri);
     expect(uris).toContain('rab://llms.txt');
     expect(uris).toContain('rab://catalog/brief');
+    expect(uris).toContain('rab://environment');
+
+    const envResRead = (await (await postMcp({
+      jsonrpc: '2.0',
+      id: 30,
+      method: 'resources/read',
+      params: { uri: 'rab://environment' },
+    })).json()) as { result: { contents: Array<{ text: string }> } };
+    expect(JSON.parse(envResRead.result.contents[0].text).format).toBe(1);
 
     const briefTool = (await (await postMcp({
       jsonrpc: '2.0',
@@ -129,6 +191,23 @@ test.describe('Agent REST APIs, OpenAPI 3.1, and MCP protocol', () => {
       params: { name: 'get_catalog_summary', arguments: { format: 'brief', maxChars: 240 } },
     })).json()) as { result: { content: Array<{ text: string }> } };
     expect(briefTool.result.content[0].text.length).toBeLessThanOrEqual(240);
+
+    for (const [id, name, args] of [
+      [32, 'get_environment', { format: 'brief' }],
+      [33, 'list_plugins', { limit: 3 }],
+      [34, 'find_servlet_filters', { url: '/rest/' + product.title, limit: 5 }],
+    ] as const) {
+      const callRes = await postMcp({
+        jsonrpc: '2.0',
+        id,
+        method: 'tools/call',
+        params: { name, arguments: args },
+      });
+      expect(callRes.status()).toBe(200);
+      const callJson = (await callRes.json()) as { result: { isError?: boolean; content: Array<{ text: string }> } };
+      expect(callJson.result.isError).toBe(false);
+      expect(callJson.result.content[0].text.trim().length).toBeGreaterThan(0);
+    }
 
     const resRead = (await (await postMcp({
       jsonrpc: '2.0',

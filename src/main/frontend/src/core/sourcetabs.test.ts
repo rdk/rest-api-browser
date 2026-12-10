@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   canNavigateSourceBack, canNavigateSourceForward, closeAllSourceTabs, closeSourceTab, EMPTY_SOURCE_TABS,
-  minimizeSourceDialog, navigateSourceBack, navigateSourceForward, openSourceTab, recordSourceLocation,
-  resolveSourceTab, selectSourceTab, showSourceDialog, undoCloseSourceTabs,
+  hydrateSourceTabs, minimizeSourceDialog, navigateSourceBack, navigateSourceForward, openSourceTab, recordSourceLocation,
+  resolveSourceTab, selectSourceTab, serializeSourceTabs, showSourceDialog, undoCloseSourceTabs,
 } from './sourcetabs';
 
 describe('sourcetabs', () => {
@@ -151,5 +151,34 @@ describe('sourcetabs', () => {
     s = navigateSourceForward(s);
     s = closeSourceTab(s, 'a.Beta');
     expect(canNavigateSourceForward(s)).toBe(false);
+  });
+
+  it('preserves focusLineOrigin, serializes up to 12 tabs, and hydrates defensively as minimized', () => {
+    let s = EMPTY_SOURCE_TABS;
+    for (let i = 1; i <= 14; i++) {
+      s = openSourceTab(s, {
+        target: `com.example.Cls${i}`,
+        fromBundle: i,
+        focusLine: i * 10,
+        focusLineOrigin: 'bytecode',
+      });
+    }
+    expect(s.tabs[0].focusLineOrigin).toBe('bytecode');
+    const serialized = serializeSourceTabs(s);
+    expect(serialized.tabs).toHaveLength(12);
+    expect(serialized.tabs[0].id).toBe('com.example.Cls3');
+    expect(serialized.activeId).toBe('com.example.Cls14');
+
+    const hydrated = hydrateSourceTabs(serialized);
+    expect(hydrated.open).toBe(false);
+    expect(hydrated.tabs).toHaveLength(12);
+    expect(hydrated.activeId).toBe('com.example.Cls14');
+    expect(hydrated.tabs[0].fromBundle).toBe(3);
+
+    expect(hydrateSourceTabs(null)).toEqual(EMPTY_SOURCE_TABS);
+    expect(hydrateSourceTabs({ tabs: [{ id: '' }, { id: 'a.Keep' }, { id: 'a.Keep' }], activeId: 'missing' })).toMatchObject({
+      open: false,
+      activeId: 'a.Keep',
+    });
   });
 });

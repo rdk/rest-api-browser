@@ -74,13 +74,17 @@ public final class OpenApiExporter {
 
         if (includeSysadmin) {
             addSelf(paths, "/catalog/refresh", "post", "refreshCatalog", "Rebuild full catalog or a single module", List.of("catalog", "sysadmin"), List.of("module"), true);
-            addSelf(paths, "/environment", "get", "getEnvironment", "Instance, cluster topology, JVM, heap, runtime paths, and OSGi bundle summary", List.of("meta", "sysadmin"), List.of(), false);
+            addSelf(paths, "/environment", "get", "getEnvironment", "Instance, cluster topology, JVM, heap, runtime paths, and OSGi bundle summary", List.of("meta", "sysadmin"), List.of("format"), false);
             addSelf(paths, "/code/operation", "get", "inspectOperationBundle", "Operation reflection details, OSGi provenance, and decompiled source", List.of("code", "sysadmin"),
                     List.of("op", "scope", "decompiler", "view", "startLine", "maxLines", "lineNumbers", "format"), false);
             addSelf(paths, "/code/class", "get", "inspectClass", "Class metadata, fields, enum constants, bytecode outlines, and OSGi provenance", List.of("code", "sysadmin"),
                     List.of("class", "op", "fromBundle", "view", "outline", "includeImplementations", "format"), false);
             addSelf(paths, "/code/plugin", "get", "inspectPlugin", "Plugin dependencies, modules, and owning OSGi bundle", List.of("code", "sysadmin"),
                     List.of("key", "view"), false);
+            addSelf(paths, "/code/plugins", "get", "listPlugins", "List installed and bundled Atlassian plugins filtered by query, origin, or state", List.of("code", "sysadmin"),
+                    List.of("q", "origin", "enabled", "limit", "format"), false);
+            addSelf(paths, "/code/filters", "get", "findServletFilters", "List enabled servlet filters (optionally matching a request URL) in execution order", List.of("code", "sysadmin"),
+                    List.of("url", "plugin", "q", "includeRest", "limit", "format"), false);
             addSelf(paths, "/code/source", "get", "decompileSource", "On-demand bytecode decompilation via Vineflower or CFR", List.of("code", "sysadmin"),
                     List.of("class", "op", "method", "scope", "decompiler", "fromBundle", "startLine", "maxLines", "includeMeta", "lineNumbers", "format"), false);
             addSelf(paths, "/code/schema", "get", "inspectSchema", "Generate Draft 2020-12 JSON Schema and example payload for a DTO or operation", List.of("code", "sysadmin"),

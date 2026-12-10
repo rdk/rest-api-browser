@@ -1,7 +1,9 @@
 import {
   cleanRequestBody, cleanUrlSecrets, isCredentialHeader, isCredentialParam, isSecretMember,
 } from '../lib/http-redact/redact';
+import type { DecompilerId } from '../core/details';
 import { urlParts, type RequestValues } from '../core/request';
+import type { PersistedSourceTabs } from '../core/sourcetabs';
 import type { Operation, Summary } from '../core/types';
 
 export { isCredentialHeader, isCredentialParam };
@@ -35,6 +37,12 @@ export interface Prefs {
   skin?: string;
   /** The colour mode chosen in the menu: light, dark or system; absent, the product's. */
   mode?: string;
+  /** Preferred Java decompiler engine ('vineflower' | 'cfr'). */
+  decompiler?: DecompilerId;
+  /** Whether the SourceDialog renders pretty-formatted Java source. */
+  prettySource?: boolean;
+  /** Persisted decompiler tabs (restored minimized). */
+  sourceTabs?: PersistedSourceTabs;
 }
 
 const PER_OP = 20;
@@ -204,6 +212,11 @@ export class UserStore {
 
   async history(opKey: string): Promise<HistoryEntry[]> {
     return this.all().filter((e) => e.opKey === opKey);
+  }
+
+  /** Synchronous read of most recent sent requests across all operations. */
+  recentHistory(limit = 8): HistoryEntry[] {
+    return this.all().slice(0, Math.max(0, limit));
   }
 
   async addHistory(entry: Omit<HistoryEntry, 'id' | 'at'>): Promise<HistoryEntry> {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createMatcher } from './routes';
-import { buildRows, groupRows, matchUrlQuery, search } from './search';
+import { buildRows, groupRows, matchUrlQuery, parseSearchQuery, search } from './search';
 import { index, module, op, summary } from './fixtures';
 
 const mods = [
@@ -210,5 +210,36 @@ describe('buildRows second review', () => {
     const putOnly = matchUrlQuery(r, 'api/2/issue/PROJ-9?fields=summary', matcher, { methods: ['PUT'] });
     expect([...putOnly.keys()]).toEqual(['jira:v2:PUT:issue/{}']);
     expect(putOnly.get('jira:v2:PUT:issue/{}')?.query).toEqual({ fields: ['summary'] });
+  });
+
+  it('filters by origin, access, deprecation, and inline structured query tokens', () => {
+    const sm = summary([
+      module('m:prod', 'api/2', { origin: 'product', stability: 'supported' }),
+      module('m:app', 'my-app/1', { origin: 'user', stability: 'app' }),
+    ]);
+    const idx = index([
+      op('m:prod', 'GET', 'info', { access: 'AnonymousSiteAccess' }),
+      op('m:prod', 'POST', 'old', { access: 'AdminOnly', deprecated: true }),
+      op('m:app', 'POST', 'sync', { access: 'UnlicensedSiteAccess' }),
+    ]);
+    const r = buildRows(sm, idx);
+
+    expect(parseSearchQuery('method:POST origin:user sync')).toEqual({
+      textTokens: ['sync'],
+      methods: ['POST'],
+      origin: 'user',
+      access: undefined,
+      deprecatedOnly: undefined,
+    });
+    expect(search(r, '', { origin: 'user' }).map((x) => x.op.key)).toEqual(['m:app:POST:sync']);
+    expect(search(r, '', { access: 'anonymous' }).map((x) => x.op.key)).toEqual(['m:prod:GET:info', 'm:app:POST:sync']);
+    expect(search(r, 'method:POST is:deprecated').map((x) => x.op.key)).toEqual(['m:prod:POST:old']);
+    expect(search(r, 'app:user access:anonymous').map((x) => x.op.key)).toEqual(['m:app:POST:sync']);
+
+    const matcher = createMatcher(sm, idx);
+    expect([...matchUrlQuery(r, '/rest/api/2/info', matcher, { origin: 'user' }).keys()]).toEqual([]);
+    expect([...matchUrlQuery(r, '/rest/api/2/info', matcher, { access: 'anonymous' }).keys()]).toEqual(['m:prod:GET:info']);
+    expect([...matchUrlQuery(r, '/rest/api/2/old', matcher, { deprecatedOnly: true }).keys()]).toEqual(['m:prod:POST:old']);
+    expect([...matchUrlQuery(r, '/rest/api/2/info', matcher, { deprecatedOnly: true }).keys()]).toEqual([]);
   });
 });

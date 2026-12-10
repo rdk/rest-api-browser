@@ -113,6 +113,81 @@ export interface BundleResourceContentResponse {
   content: string;
 }
 
+export interface ClassSearchHit {
+  class: string;
+  simpleName: string;
+  bundleId: number;
+  bundle?: string;
+  plugin?: string;
+}
+
+export interface ClassSearchResponse {
+  format: number;
+  query: string;
+  limit: number;
+  count: number;
+  truncated: boolean;
+  results: ClassSearchHit[];
+}
+
+export interface ServletFilterPlugin {
+  key: string;
+  name?: string;
+  version?: string;
+  origin?: string;
+}
+
+export interface ServletFilterEntry {
+  completeKey: string;
+  key?: string;
+  name?: string;
+  description?: string;
+  className?: string;
+  location: string;
+  weight: number;
+  paths: string[];
+  dispatchers: string[];
+  isRestModule: boolean;
+  plugin?: ServletFilterPlugin;
+  bundleId: number;
+}
+
+export interface ServletFiltersResponse {
+  format: number;
+  url?: string;
+  includeRest: boolean;
+  totalFilters: number;
+  count: number;
+  totalMatches?: number;
+  limit?: number;
+  truncated: boolean;
+  filters: ServletFilterEntry[];
+}
+
+export interface PluginListEntry {
+  key: string;
+  name: string;
+  version?: string;
+  vendor?: string;
+  origin: string;
+  state: string;
+  enabled: boolean;
+  moduleCount: number;
+  enabledModuleCount: number;
+  bundleId: number;
+}
+
+export interface PluginsResponse {
+  format: number;
+  totalPlugins: number;
+  enabledCount: number;
+  userInstalledCount: number;
+  totalMatches: number;
+  limit: number;
+  truncated: boolean;
+  plugins: PluginListEntry[];
+}
+
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 async function fetchCodeJson<T>(url: string, fetchFn: typeof fetch): Promise<T> {
@@ -205,4 +280,44 @@ export function fetchBundleResourceContent(
   if (q.startLine) params.set('startLine', String(q.startLine));
   if (q.maxLines) params.set('maxLines', String(q.maxLines));
   return fetchCodeJson(`${baseUrl}/rest/restbrowser/1/code/resource?${params.toString()}`, fetchFn);
+}
+
+export function fetchClassSearch(
+  baseUrl: string,
+  q: { query: string; limit?: number; bundleId?: number },
+  fetchFn: typeof fetch = (...a) => fetch(...a),
+): Promise<ClassSearchResponse> {
+  const params = new URLSearchParams({ q: q.query });
+  if (q.limit) params.set('limit', String(q.limit));
+  if (q.bundleId !== undefined && q.bundleId >= 0) params.set('bundleId', String(q.bundleId));
+  return fetchCodeJson(`${baseUrl}/rest/restbrowser/1/code/search?${params.toString()}`, fetchFn);
+}
+
+export function fetchServletFilters(
+  baseUrl: string,
+  q: { url?: string; plugin?: string; query?: string; includeRest?: boolean; limit?: number },
+  fetchFn: typeof fetch = (...a) => fetch(...a),
+): Promise<ServletFiltersResponse> {
+  const params = new URLSearchParams();
+  if (q.url?.trim()) params.set('url', q.url.trim());
+  if (q.plugin?.trim()) params.set('plugin', q.plugin.trim());
+  if (q.query?.trim()) params.set('q', q.query.trim());
+  if (q.includeRest !== undefined) params.set('includeRest', String(q.includeRest));
+  if (q.limit) params.set('limit', String(q.limit));
+  const qs = params.toString();
+  return fetchCodeJson(`${baseUrl}/rest/restbrowser/1/code/filters${qs ? `?${qs}` : ''}`, fetchFn);
+}
+
+export function fetchPlugins(
+  baseUrl: string,
+  q: { query?: string; origin?: string; enabled?: boolean; limit?: number },
+  fetchFn: typeof fetch = (...a) => fetch(...a),
+): Promise<PluginsResponse> {
+  const params = new URLSearchParams();
+  if (q.query?.trim()) params.set('q', q.query.trim());
+  if (q.origin?.trim()) params.set('origin', q.origin.trim());
+  if (q.enabled !== undefined) params.set('enabled', String(q.enabled));
+  if (q.limit) params.set('limit', String(q.limit));
+  const qs = params.toString();
+  return fetchCodeJson(`${baseUrl}/rest/restbrowser/1/code/plugins${qs ? `?${qs}` : ''}`, fetchFn);
 }

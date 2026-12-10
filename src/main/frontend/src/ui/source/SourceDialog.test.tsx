@@ -12,6 +12,8 @@ afterEach(() => {
   clearEscapeStack();
   clearDetails();
   document.body.innerHTML = '';
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe('ui/source/SourceDialog', () => {
@@ -66,12 +68,111 @@ describe('ui/source/SourceDialog', () => {
       target: 'com.example.Other',
       candidates: ['com.example.Other'],
       focusLine: 42,
+      focusLineOrigin: 'bytecode',
     });
 
     // Escape minimizes the dialog
     await new Promise((r) => setTimeout(r, 20));
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     expect(onMinimize).toHaveBeenCalledTimes(1);
+  });
+
+  it('supports /code/search quick-open autocomplete, bytecode lineMap jumps, orig line status, and Copy link', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+
+    const lines = Array.from({ length: 24 }, (_, i) => `// line ${i + 1}`);
+    lines[16] = '    public String hello() {';
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/catalog/details/source')) {
+        return new Response(JSON.stringify({
+          format: 1,
+          class: 'com.example.DemoResource',
+          scope: 'class',
+          decompilerId: 'vineflower',
+          decompiler: 'Vineflower 1.12.0',
+          bundleId: 42,
+          totalLines: lines.length,
+          lineMap: [10, 5, 42, 17],
+          source: lines.join('\n'),
+          refs: [],
+        }), { status: 200 });
+      }
+      if (url.includes('/code/search?')) {
+        return new Response(JSON.stringify({
+          format: 1,
+          query: 'Demo',
+          limit: 12,
+          count: 1,
+          truncated: false,
+          results: [{ class: 'com.example.DemoHelper', simpleName: 'DemoHelper', bundleId: 77, plugin: 'demo.plugin' }],
+        }), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    }));
+
+    const onOpenClass = vi.fn();
+    const state = openSourceTab(EMPTY_SOURCE_TABS, {
+      target: 'com.example.DemoResource',
+      fromBundle: 42,
+      focusLine: 42,
+      focusLineOrigin: 'bytecode',
+    });
+
+    render(
+      <div class="rab-n">
+        <div class="rab-n-topbar" />
+        <div class="rab-n-body-row" />
+        <SourceDialog
+          baseUrl="/jira"
+          state={state}
+          decompiler="vineflower"
+          onDecompiler={() => undefined}
+          onSelectTab={() => undefined}
+          onCloseTab={() => undefined}
+          onCloseAll={() => undefined}
+          onUndo={() => undefined}
+          onOpenClass={onOpenClass}
+          onResolveTab={() => undefined}
+          onMinimize={() => undefined}
+        />
+      </div>,
+      document.body,
+    );
+
+    const waitUntil = async (fn: () => boolean, ms = 800) => {
+      const end = Date.now() + ms;
+      while (Date.now() < end && !fn()) await new Promise((r) => setTimeout(r, 15));
+      return fn();
+    };
+
+    expect(await waitUntil(() => document.querySelector('[data-testid=source-dialog-pos]')?.textContent?.includes('orig :42') ?? false)).toBe(true);
+    expect(document.querySelector('[data-testid=source-dialog-pos]')?.textContent).toContain('Line 17');
+
+    // Copy link writes deep link using mapped original line 42
+    const copyLink = document.querySelector('[data-testid=source-dialog-copy-link]') as HTMLButtonElement;
+    copyLink.click();
+    expect(await waitUntil(() => writeText.mock.calls.length === 1)).toBe(true);
+    expect(writeText.mock.calls[0][0]).toContain('class=com.example.DemoResource');
+    expect(writeText.mock.calls[0][0]).toContain('line=42');
+
+    // Quick-open autocomplete search
+    (document.querySelector('[data-testid=source-dialog-add]') as HTMLButtonElement).click();
+    expect(await waitUntil(() => !!document.querySelector('[data-testid=source-dialog-quickopen] input'))).toBe(true);
+    const input = document.querySelector('[data-testid=source-dialog-quickopen] input') as HTMLInputElement;
+    input.value = 'Demo:88';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(await waitUntil(() => !!document.querySelector('[data-testid=quickopen-suggestion]'))).toBe(true);
+
+    (document.querySelector('[data-testid=quickopen-suggestion]') as HTMLButtonElement).click();
+    expect(onOpenClass).toHaveBeenCalledWith({
+      target: 'com.example.DemoHelper',
+      candidates: ['com.example.DemoHelper'],
+      fromBundle: 77,
+      focusLine: 88,
+      focusLineOrigin: 'bytecode',
+    });
   });
 
   it('keeps only a single roving tabIndex=0 stop across SourceCode links instead of one per reference', () => {

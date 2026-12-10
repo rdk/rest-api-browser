@@ -208,4 +208,48 @@ describe('ui/SiteTooltipDialog', () => {
     expect(dialog.querySelector('[data-testid=site-dialog-scalpel]')).toBeNull();
     expect(dialog.querySelector('[data-testid=site-dialog-admin]')).toBeNull();
   });
+
+  it('shows Base URL mismatch warning only when configured origin diverges from browser location.origin', () => {
+    globalThis.fetch = vi.fn<typeof fetch>();
+
+    // Same origin as browser location.origin -> no mismatch tag
+    render(
+      <div class="rab-n">
+        <div class="rab-n-topbar">
+          <SiteTooltipDialog
+            siteUrl={`${location.origin}/jira`}
+            baseUrl="/jira"
+            product="Jira"
+            productLabel="Jira 11.3.13"
+            version="4.6.0-SNAPSHOT"
+            summary={makeSummary({ sysadmin: false })}
+            operationsCount={10}
+          />
+        </div>
+      </div>,
+      document.body,
+    );
+    expect(document.querySelector('[data-testid=site-dialog-url-mismatch]')).toBeNull();
+
+    // Divergent canonical base URL origin -> mismatch tag shown inside dialog header
+    render(
+      <div class="rab-n">
+        <div class="rab-n-topbar">
+          <SiteTooltipDialog
+            siteUrl="https://proxy-mismatch.example/jira"
+            baseUrl="/jira"
+            product="Jira"
+            productLabel="Jira 11.3.13"
+            version="4.6.0-SNAPSHOT"
+            summary={makeSummary({ sysadmin: false })}
+            operationsCount={10}
+          />
+        </div>
+      </div>,
+      document.body,
+    );
+    const badge = document.querySelector('[data-testid=site-dialog-url-mismatch]');
+    expect(badge?.textContent).toBe('Base URL mismatch');
+    expect(document.querySelector('.rab-n-site-pop-body [data-testid=site-dialog-url-mismatch]')).toBeNull();
+  });
 });

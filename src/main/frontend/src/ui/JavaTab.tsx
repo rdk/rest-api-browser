@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { fetchServletFilters, type ServletFilterEntry, type ServletFiltersResponse } from '../core/codeintel';
 import {
   fetchDetails, forgetDetails, isError, peekDetails, shortJava,
   type DecompilerId, type OperationDetails,
@@ -13,17 +14,18 @@ import { InlineMethodSource } from './java/InlineMethodSource';
 import { Block, BundleFacts, ClassFacts, Fact, FilteredTable, ModuleFacts, PluginFacts } from './java/JavaFactsPages';
 import { Code, MethodCode } from './java/JavaSignature';
 
-export type JavaPage = 'method' | 'class' | 'types' | 'bundle' | 'imports' | 'exports' | 'plugin' | 'modules' | 'rest';
+export type JavaPage = 'method' | 'class' | 'types' | 'bundle' | 'imports' | 'exports' | 'plugin' | 'modules' | 'rest' | 'filters';
 
 /**
  * The Java behind an operation, for system administrators: the method that handles it, its class, the types of its
  * signature, the OSGi bundle with its wiring, the plugin and the REST module. Fetched when the tab opens.
  */
 export function JavaTab({
-  baseUrl, opKey, revision, decompiler, onDecompiler, pretty, onPretty, onOpenClass, page: controlledPage, onPage,
+  baseUrl, opKey, requestPath, revision, decompiler, onDecompiler, pretty, onPretty, onOpenClass, page: controlledPage, onPage,
 }: {
   baseUrl: string;
   opKey: string;
+  requestPath?: string;
   revision?: string;
   decompiler: DecompilerId;
   onDecompiler: (d: DecompilerId) => void;
@@ -38,6 +40,10 @@ export function JavaTab({
   const [showSpinner, setShowSpinner] = useState(false);
   const [full, setFull] = useState(false);
   const [reload, setReload] = useState(0);
+  const [filtersReload, setFiltersReload] = useState(0);
+  const [filtersData, setFiltersData] = useState<ServletFiltersResponse | null>(null);
+  const [filtersLoading, setFiltersLoading] = useState(false);
+  const [filtersError, setFiltersError] = useState<string | null>(null);
   const [localPage, setLocalPage] = useState<JavaPage>('method');
   const page = controlledPage ?? localPage;
   const setPage = (p: JavaPage) => {
@@ -84,6 +90,33 @@ export function JavaTab({
       clearTimeout(timer);
     };
   }, [baseUrl, opKey, reload, revision]);
+
+  useEffect(() => {
+    setFiltersData(null);
+    setFiltersError(null);
+    setFiltersLoading(false);
+  }, [baseUrl, opKey, requestPath, reload, revision]);
+
+  useEffect(() => {
+    if (!details || !requestPath || page !== 'filters' || filtersData || filtersError) return;
+    let live = true;
+    setFiltersLoading(true);
+    fetchServletFilters(baseUrl, { url: requestPath }).then(
+      (res) => {
+        if (!live) return;
+        setFiltersData(res);
+        setFiltersLoading(false);
+      },
+      (e) => {
+        if (!live) return;
+        setFiltersError(describeDetailsError(e, 'details'));
+        setFiltersLoading(false);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [baseUrl, details, requestPath, page, filtersData, filtersError, filtersReload]);
 
   const again = () => {
     forgetDetails(opKey, baseUrl);
@@ -152,12 +185,13 @@ export function JavaTab({
     { id: 'plugin', label: 'Plugin', tip: { title: 'Atlassian plugin', body: 'Plugin key, version, vendor, origin, and installation state.' }, failed: isError(details.plugin) },
     { id: 'modules', label: 'Modules', tip: { title: 'Plugin modules', body: 'All plugin descriptors (REST, servlets, web-items, etc.) declared by this plugin.' }, count: plugin?.moduleCount, hidden: !plugin },
     { id: 'rest', label: 'REST module', tip: { title: 'REST module', body: 'REST descriptor path, version, API stability, and discovery source.' }, failed: isError(details.module) },
+    { id: 'filters', label: 'Filters', tip: { title: 'Servlet filters', body: 'Enabled Atlassian servlet filters matching this endpoint URL in execution order.' }, count: filtersData?.count, hidden: !requestPath },
   ];
   const shown = pages.filter((p) => !p.hidden);
   const current = shown.some((p) => p.id === page) ? page : 'method';
   const tools = (
     <span class="rab-n-java-tools">
-      {(current === 'method' || current === 'class' || current === 'types') && (
+      {(current === 'method' || current === 'class' || current === 'types' || current === 'filters') && (
         <label
           class="rab-n-java-toggle"
           {...tipProps({ title: 'Full class names', body: 'Show fully qualified package names for Java types and annotations instead of short names.' })}
@@ -368,6 +402,63 @@ export function JavaTab({
           </Block>
         )}
         {current === 'rest' && <Block title="REST module" testId="java-rest" section={details.module} tools={tools}>{(r) => <ModuleFacts r={r} />}</Block>}
+        {current === 'filters' && requestPath && (
+          <section class="rab-n-java-block" data-testid="java-filters">
+            <div class="rab-n-java-head">
+              <h3 class="rab-n-java-title">Servlet filters matching {requestPath}</h3>
+              {tools}
+            </div>
+            {filtersLoading ? (
+              <div class="rab-n-pad rab-n-subtle" role="status">
+                <span class="rab-n-spinner" aria-hidden="true" /> Discovering servlet filters…
+              </div>
+            ) : filtersError ? (
+              <div class="rab-n-java-error" role="alert">
+                {filtersError}{' '}
+                <button
+                  type="button"
+                  class="rab-n-quiet"
+                  onClick={() => {
+                    setFiltersError(null);
+                    setFiltersReload((r) => r + 1);
+                  }}
+                >
+                  Try again
+                </button>
+              </div>
+            ) : filtersData && filtersData.filters.length > 0 ? (
+              <FilteredTable<ServletFilterEntry>
+                key="filters"
+                rows={filtersData.filters}
+                total={filtersData.totalMatches}
+                text={(f) => `${f.location} ${f.className ?? f.completeKey} ${f.paths.join(' ')} ${f.plugin?.key ?? ''} ${f.name ?? ''}`}
+                head={['Location', 'Weight', 'Filter class', 'Patterns', 'Plugin']}
+                row={(f) => [
+                  <span class="rab-n-tag">{f.location}</span>,
+                  <span class="rab-n-subtle">{f.weight}</span>,
+                  f.className ? (
+                    <JavaTypeButton
+                      fqcn={f.className}
+                      fromBundle={f.bundleId >= 0 ? f.bundleId : undefined}
+                      opKey={opKey}
+                      onOpenClass={onOpenClass}
+                    >
+                      <code><Code tokens={tokenize(n(f.className))} /></code>
+                    </JavaTypeButton>
+                  ) : (
+                    <code>{f.completeKey}</code>
+                  ),
+                  <span class="rab-n-subtle"><code>{f.paths.join(', ') || '/*'}</code></span>,
+                  <span class="rab-n-subtle">{f.plugin?.name || f.plugin?.key || '—'}</span>,
+                ]}
+              />
+            ) : (
+              <div class="rab-n-subtle">
+                No enabled servlet filters matched <code>{requestPath}</code>.
+              </div>
+            )}
+          </section>
+        )}
       </div>
     </div>
   );

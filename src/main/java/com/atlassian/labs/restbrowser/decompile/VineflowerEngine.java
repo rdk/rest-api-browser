@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.jar.Manifest;
 
@@ -78,6 +79,7 @@ public final class VineflowerEngine implements DecompilerEngine {
         inputClasses.putAll(ClassFileInspector.collectNestedClassBytes(loader, className, classBytes));
 
         AtomicReference<String> out = new AtomicReference<>();
+        AtomicReference<int[]> outMapping = new AtomicReference<>();
         IContextSource sourceInput = new IContextSource() {
             @Override
             public String getName() {
@@ -120,8 +122,9 @@ public final class VineflowerEngine implements DecompilerEngine {
                         if (content != null) {
                             if (internalBase.equals(qualifiedName)) {
                                 out.set(content);
-                            } else {
-                                out.compareAndSet(null, content);
+                                outMapping.set(mapping);
+                            } else if (out.compareAndSet(null, content)) {
+                                outMapping.compareAndSet(null, mapping);
                             }
                         }
                     }
@@ -155,8 +158,9 @@ public final class VineflowerEngine implements DecompilerEngine {
                 if (content != null) {
                     if (internalBase.equals(qualifiedName)) {
                         out.set(content);
-                    } else {
-                        out.compareAndSet(null, content);
+                        outMapping.set(mapping);
+                    } else if (out.compareAndSet(null, content)) {
+                        outMapping.compareAndSet(null, mapping);
                     }
                 }
             }
@@ -193,6 +197,7 @@ public final class VineflowerEngine implements DecompilerEngine {
                     .output(noOpSaver)
                     .logger(warningLogger)
                     .option(IFernflowerPreferences.DECOMPILE_GENERIC_SIGNATURES, "1")
+                    .option(IFernflowerPreferences.BYTECODE_SOURCE_MAPPING, "1")
                     .option(IFernflowerPreferences.INDENT_STRING, "    ")
                     .option(IFernflowerPreferences.INCLUDE_JAVA_RUNTIME, "0")
                     .option(IFernflowerPreferences.THREADS, "1")
@@ -203,15 +208,18 @@ public final class VineflowerEngine implements DecompilerEngine {
             DecompilerContext.setCurrentContext(null);
         }
 
-        String normalized = DecompilerEngine.cleanSource(out.get(), Integer.MAX_VALUE);
+        String rawOut = out.get();
+        String normalized = DecompilerEngine.cleanSource(rawOut, Integer.MAX_VALUE);
         if (normalized == null) {
-            return new DecompileOutput(null, List.copyOf(capturedWarnings));
+            return new DecompileOutput(null, List.copyOf(capturedWarnings), null);
         }
+        boolean extractedMethod = false;
         String result = normalized;
         if (methodName != null && !methodName.isBlank()) {
             String extracted = SourceMethodExtractor.extractMethod(normalized, methodName, overloadParams);
             if (extracted != null) {
                 result = extracted;
+                extractedMethod = true;
             }
         }
         String clean = DecompilerEngine.cleanSource(result, DEFAULT_MAX_SOURCE);
@@ -220,7 +228,34 @@ public final class VineflowerEngine implements DecompilerEngine {
                 capturedWarnings.add(w);
             }
         }
-        return new DecompileOutput(clean, List.copyOf(capturedWarnings));
+        int maxLines = LineSlicer.countLines(clean);
+        int[] lineMap = extractedMethod ? null : normalizeLineMap(outMapping.get(), rawOut, maxLines);
+        return new DecompileOutput(clean, List.copyOf(capturedWarnings), lineMap);
+    }
+
+    static int[] normalizeLineMap(int[] rawMapping, String rawSource, int maxDecompiledLine) {
+        if (rawMapping == null || rawMapping.length < 2 || maxDecompiledLine <= 0) {
+            return null;
+        }
+        int offset = DecompilerEngine.countLeadingNewlinesBeforeStrip(rawSource);
+        TreeMap<Integer, Integer> byOriginal = new TreeMap<>();
+        for (int i = 0; i + 1 < rawMapping.length; i += 2) {
+            int orig = rawMapping[i];
+            int decomp = rawMapping[i + 1] - offset;
+            if (orig > 0 && decomp >= 1 && decomp <= maxDecompiledLine) {
+                byOriginal.merge(orig, decomp, Math::min);
+            }
+        }
+        if (byOriginal.isEmpty()) {
+            return null;
+        }
+        int[] pairs = new int[byOriginal.size() * 2];
+        int k = 0;
+        for (Map.Entry<Integer, Integer> e : byOriginal.entrySet()) {
+            pairs[k++] = e.getKey();
+            pairs[k++] = e.getValue();
+        }
+        return pairs;
     }
 
     private static void recordWarning(List<String> out, IFernflowerLogger.Severity severity,

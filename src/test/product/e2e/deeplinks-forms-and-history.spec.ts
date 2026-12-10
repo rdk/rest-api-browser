@@ -24,9 +24,11 @@ test.describe('Deep links, URL encoding, form parameters, and history', () => {
 
     const sendBtn = rabPage.getByTestId('send');
     const copyCurlBtn = rabPage.getByTestId('copy-curl');
+    const copyCurlBasicBtn = rabPage.getByTestId('copy-curl-basic');
     await expect(rabPage.getByTestId('params-warn')).toBeVisible();
     await expect(sendBtn).toBeDisabled();
     await expect(copyCurlBtn).toBeDisabled();
+    await expect(copyCurlBasicBtn).toBeDisabled();
 
     const pathInput = rabPage.locator(`[data-testid="params"] input[name="${product.param}"]`);
     await expect(pathInput).toBeVisible();
@@ -35,6 +37,7 @@ test.describe('Deep links, URL encoding, form parameters, and history', () => {
     await expect(rabPage.getByTestId('params-warn')).toHaveCount(0);
     await expect(sendBtn).toBeEnabled();
     await expect(copyCurlBtn).toBeEnabled();
+    await expect(copyCurlBasicBtn).toBeEnabled();
     await expect(rabPage.getByTestId('live-url')).toContainText('/' + ODD_ENCODED);
 
     await sendBtn.click();

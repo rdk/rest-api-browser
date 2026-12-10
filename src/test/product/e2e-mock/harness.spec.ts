@@ -116,7 +116,7 @@ test.describe('Offline mock harness UI & code intelligence', () => {
     await page.locator('[data-testid="op"][data-path="api/2/serverInfo"]').click();
     await expect(page.getByTestId('operation-path')).toHaveText('api/2/serverInfo');
     const scalpelLink = page.getByTestId('trace-in-scalpel');
-    await expect(scalpelLink).toHaveAttribute('href', '/ctx/plugins/servlet/live-scalpel#traces');
+    await expect(scalpelLink).toHaveAttribute('href', '/ctx/plugins/servlet/live-scalpel?path=%2Frest%2Fapi%2F2%2FserverInfo&method=GET#traces');
     await expect(scalpelLink).toHaveCSS('text-decoration-line', 'none');
 
     // Send live mock GET
@@ -288,6 +288,89 @@ test.describe('Offline mock harness UI & code intelligence', () => {
 
     await page.goto(harnessUrl('fail=network'));
     await expect(page.locator('[data-testid="status"] .rab-n-error')).toBeVisible();
+
+    expect(errors).toEqual([]);
+  });
+
+  test('follows HATEOAS JSON links without auto-sending, shows Copy link, and restores Welcome recent requests', async ({ page }) => {
+    const errors = trackPageErrors(page);
+    await page.goto(harnessUrl());
+
+    await page.locator('[data-testid="op"][data-path="api/2/serverInfo"]').click();
+    await expect(page.getByTestId('copy-link')).toBeEnabled();
+    await page.getByTestId('send').click();
+    await expect(page.getByTestId('response-status')).toHaveText('200 OK');
+
+    const hateoasBtn = page.getByTestId('json-rest-link').first();
+    await expect(hateoasBtn).toContainText('/ctx/rest/api/2/issue/MOCK-42?fields=summary');
+    await hateoasBtn.click();
+
+    await expect(page.getByTestId('operation-path')).toHaveText('api/2/issue/{id}');
+    await expect(page.locator('input[name="id"]')).toHaveValue('MOCK-42');
+    await expect(page.locator('input[name="fields"]')).toHaveValue('summary');
+    await expect(page.getByTestId('response-idle')).toBeVisible();
+
+    await page.goto(harnessUrl());
+    const recent = page.getByTestId('welcome-recent');
+    await expect(recent).toBeVisible();
+    await expect(recent).toContainText('/ctx/rest/api/2/serverInfo');
+    await recent.locator('.rab-n-welcome-recent-item').first().click();
+    await expect(page.getByTestId('operation-path')).toHaveText('api/2/serverInfo');
+
+    expect(errors).toEqual([]);
+  });
+
+  test('filters sidebar by User apps, HTTP method select, and resets quick filters but keeps Supported only', async ({ page }) => {
+    const errors = trackPageErrors(page);
+    await page.goto(harnessUrl());
+
+    await page.getByTestId('filter-user-apps').click();
+    await expect(page.getByTestId('status')).toHaveText('1 of 5 operations');
+    await expect(page.locator('[data-testid="op"][data-path="internal/1/ping"]')).toBeVisible();
+
+    await page.getByTestId('supported-only').click();
+    await expect(page.getByTestId('no-results')).toBeVisible();
+    await page.getByTestId('reset-filters').click();
+    await expect(page.getByTestId('filter-user-apps')).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.getByTestId('supported-only')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('no-results')).toHaveCount(0);
+    await page.getByTestId('supported-only').click();
+    await expect(page.getByTestId('status')).toHaveText('5 operations in 2 modules');
+
+    await page.getByTestId('filter-method').selectOption('POST');
+    await expect(page.getByTestId('status')).toHaveText('2 of 5 operations');
+    await expect(page.locator('[data-testid="op"][data-method="GET"]')).toHaveCount(0);
+
+    expect(errors).toEqual([]);
+  });
+
+  test('discovers servlet filters in JavaTab, uses quick-open autocomplete + lineMap, and persists tabs across reloads', async ({ page }) => {
+    const errors = trackPageErrors(page);
+    await page.goto(harnessUrl());
+
+    await page.locator('[data-testid="op"][data-path="api/2/serverInfo"]').click();
+    await page.locator('.rab-n-request [role="tab"]', { hasText: 'Java' }).click();
+    await page.getByTestId('java-nav-filters').click();
+    const filtersSection = page.getByTestId('java-filters');
+    await expect(filtersSection).toContainText('before-login');
+    await expect(filtersSection).toContainText('AuthServletFilter');
+
+    await filtersSection.locator('[data-class-ref="com.example.AuthServletFilter"]').click();
+    await expect(page.getByTestId('source-dialog')).toBeVisible();
+
+    await page.getByTestId('source-dialog-add').click();
+    const quickInput = page.locator('[data-testid="source-dialog-quickopen"] input');
+    await quickInput.fill('ServerInfo:42');
+    const suggestions = page.getByTestId('quickopen-suggestions');
+    await expect(suggestions).toBeVisible();
+    await suggestions.locator('[data-testid="quickopen-suggestion"]', { hasText: 'ServerInfoResource' }).click();
+
+    await expect(page.getByTestId('source-dialog-copy-link')).toBeVisible();
+    await expect(page.getByTestId('source-dialog-pos')).toContainText('orig :42');
+
+    await page.goto(harnessUrl());
+    await expect(page.getByTestId('source-dialog')).toHaveCount(0);
+    await expect(page.getByTestId('classes-tab-count')).toHaveText('2');
 
     expect(errors).toEqual([]);
   });

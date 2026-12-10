@@ -290,10 +290,84 @@ describe('ui/OperationView', () => {
       await waitUntil(() => !!document.querySelector('[data-testid=trace-in-scalpel]'));
       const traceLink = document.querySelector('[data-testid=trace-in-scalpel]') as HTMLAnchorElement;
       expect(traceLink).not.toBeNull();
-      expect(traceLink.getAttribute('href')).toBe('/jira/plugins/servlet/live-scalpel#traces');
+      expect(traceLink.getAttribute('href')).toBe('/jira/plugins/servlet/live-scalpel?path=%2Frest%2Fapi%2F2%2Fissue&method=POST#traces');
     } finally {
       URL.createObjectURL = origCreate;
       URL.revokeObjectURL = origRevoke;
     }
+  });
+
+  it('copies secret-redacted share links and offers Copy cURL with both Bearer PAT and Basic auth', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    const mod = module('jira:api2', 'api/2');
+    const getOp = op('jira:api2', 'GET', 'issue/{id}', {
+      params: [
+        { name: 'id', in: 'path', type: 'string', required: true },
+        { name: 'fields', in: 'query', type: 'string', required: false },
+        { name: 'apiToken', in: 'query', type: 'string', required: false },
+        { name: 'Authorization', in: 'header', type: 'string', required: false },
+      ],
+    });
+    const sm = summary([mod]);
+    const runner = { running: false, abort: vi.fn(), run: vi.fn() } as unknown as RequestRunner;
+    const userStore = new UserStore('test-op-share', null);
+
+    render(
+      <div class="rab-n">
+        <OperationView
+          summary={sm}
+          op={getOp}
+          module={mod}
+          onDraft={() => undefined}
+          runner={runner}
+          userStore={userStore}
+          split={0.45}
+          onSplit={() => undefined}
+        />
+      </div>,
+      document.body,
+    );
+
+    const copyCurl = document.querySelector('[data-testid=copy-curl]') as HTMLButtonElement;
+    const copyCurlBasic = document.querySelector('[data-testid=copy-curl-basic]') as HTMLButtonElement;
+    expect(copyCurl.disabled && copyCurlBasic.disabled).toBe(true);
+    const waitUntil = async (fn: () => boolean, ms = 500) => {
+      const end = Date.now() + ms;
+      while (Date.now() < end && !fn()) await new Promise((r) => setTimeout(r, 15));
+      return fn();
+    };
+
+    setInput(document.querySelector('input[name=id]') as HTMLInputElement, 'PROJ-7');
+    expect(await waitUntil(() => !copyCurl.disabled)).toBe(true);
+    expect(copyCurlBasic.disabled).toBe(false);
+    setInput(document.querySelector('input[name=fields]') as HTMLInputElement, 'summary');
+    await waitUntil(() => (document.querySelector('[data-testid=live-url]')?.textContent?.includes('fields=summary') ?? false));
+    setInput(document.querySelector('input[name=apiToken]') as HTMLInputElement, 'top-secret');
+    await waitUntil(() => (document.querySelector('[data-testid=live-url]')?.textContent?.includes('top-secret') ?? false));
+
+    copyCurl.click();
+    await waitUntil(() => writeText.mock.calls.length === 1);
+    expect(writeText.mock.calls[0][0]).toContain("-H 'Authorization: Bearer $PAT'");
+    expect(writeText.mock.calls[0][0]).not.toContain('$USER:$PASSWORD');
+
+    setInput(document.querySelector('input[name=Authorization]') as HTMLInputElement, 'Bearer secret-hdr');
+    await Promise.resolve();
+
+    const copyLink = document.querySelector('[data-testid=copy-link]') as HTMLButtonElement;
+    copyLink.click();
+    await waitUntil(() => writeText.mock.calls.length === 2);
+    expect(writeText.mock.calls[1][0]).toContain('path.id=PROJ-7');
+    expect(writeText.mock.calls[1][0]).toContain('q.fields=summary');
+    expect(writeText.mock.calls[1][0]).not.toContain('top-secret');
+    expect(writeText.mock.calls[1][0]).not.toContain('secret-hdr');
+
+    setInput(document.querySelector('input[name=Authorization]') as HTMLInputElement, '');
+    await waitUntil(() => !(document.querySelector('[data-testid=live-url]')?.textContent ?? '').includes('secret-hdr'));
+
+    copyCurlBasic.click();
+    await waitUntil(() => writeText.mock.calls.length === 3);
+    expect(writeText.mock.calls[2][0]).toContain('-u "$USER:$PASSWORD"');
+    expect(writeText.mock.calls[2][0]).not.toContain('Bearer $PAT');
   });
 });

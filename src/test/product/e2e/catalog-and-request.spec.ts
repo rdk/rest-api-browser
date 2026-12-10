@@ -12,6 +12,12 @@ test.describe('Catalog, requests, downloads, and forms', () => {
     expect(docOverflowY).toBeLessThanOrEqual(2);
 
     await openOperation(rabPage, product.search, product.title, 'GET');
+    await expect(rabPage.getByTestId('copy-link')).toBeVisible();
+    await expect(rabPage.getByTestId('copy-link')).toBeEnabled();
+    const scalpelLink = rabPage.getByTestId('trace-in-scalpel');
+    if ((await scalpelLink.count()) > 0) {
+      await expect(scalpelLink).toHaveAttribute('href', /\/plugins\/servlet\/live-scalpel\?path=.*&method=GET#traces$/);
+    }
     await rabPage.getByTestId('send').click();
 
     await expect(rabPage.getByTestId('response-status')).toContainText(/^200\b/, { timeout: 25_000 });
@@ -46,6 +52,15 @@ test.describe('Catalog, requests, downloads, and forms', () => {
     const spec = JSON.parse(await fs.readFile(apiPath!, 'utf-8')) as { openapi?: string; paths?: Record<string, unknown> };
     expect(spec.openapi).toBe('3.1.0');
     expect(Object.keys(spec.paths || {}).length).toBeGreaterThan(0);
+
+    // Navigating back to Welcome renders Recent requests and restores the sent request without auto-sending
+    await rabPage.goto(product.url('/plugins/servlet/rest-api-browser'));
+    const recent = rabPage.getByTestId('welcome-recent');
+    await expect(recent).toBeVisible({ timeout: 45_000 });
+    await expect(recent).toContainText(product.title);
+    await recent.locator('.rab-n-welcome-recent-item').first().click();
+    await expect(rabPage.getByTestId('operation-path')).toHaveText(product.title);
+    await expect(rabPage.getByTestId('response')).toHaveCount(0);
   });
 
   test('generates DTO JSON example on Body tab without sending writes', async ({ rabPage, rabApi, product }) => {

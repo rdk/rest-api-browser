@@ -19,7 +19,10 @@ public interface DecompilerEngine {
         }
     }
 
-    record DecompileOutput(String source, List<String> warnings) {
+    record DecompileOutput(String source, List<String> warnings, int[] lineMap) {
+        public DecompileOutput(String source, List<String> warnings) {
+            this(source, warnings, null);
+        }
     }
 
     String id();
@@ -46,6 +49,29 @@ public interface DecompilerEngine {
             warnings.add("Decompiler emitted incomplete/fallback code markers.");
         }
         return List.copyOf(warnings);
+    }
+
+    static int countLeadingNewlinesBeforeStrip(String raw) {
+        if (raw == null || raw.isEmpty()) {
+            return 0;
+        }
+        String norm = raw.replace("\r\n", "\n").replace('\r', '\n');
+        int len = norm.length();
+        int firstNonWs = 0;
+        while (firstNonWs < len) {
+            int cp = norm.codePointAt(firstNonWs);
+            if (!Character.isWhitespace(cp)) {
+                break;
+            }
+            firstNonWs += Character.charCount(cp);
+        }
+        int newlines = 0;
+        for (int i = 0; i < firstNonWs; i++) {
+            if (norm.charAt(i) == '\n') {
+                newlines++;
+            }
+        }
+        return newlines;
     }
 
     static String cleanSource(String raw, int maxChars) {

@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { memo } from 'preact/compat';
-import type { Module, Operation, Summary } from '../core/types';
+import type { Module, Operation, Origin, Summary } from '../core/types';
 import type { Matcher, RouteMatch } from '../core/routes';
-import { groupRows, matchUrlQuery, search, type GroupRow, type SearchRow } from '../core/search';
+import {
+  groupRows, matchUrlQuery, parseSearchQuery, search, type Filters, type GroupRow, type SearchRow,
+} from '../core/search';
 import { VirtualList } from './VirtualList';
 import { MethodBadge, PathText, plural, usePin } from './bits';
 import { searchWords } from '../lib/jaxrs-router';
@@ -82,40 +84,69 @@ export function Sidebar(p: SidebarProps) {
     return true;
   };
 
+  const [originFilter, setOriginFilter] = useState<Origin | undefined>(undefined);
+  const [accessFilter, setAccessFilter] = useState<string | undefined>(undefined);
+  const [methodFilter, setMethodFilter] = useState('');
+
   const searching = p.query.trim().length > 0;
-  const words = useMemo(() => searchWords(p.query), [p.query]);
+  const hasExtraFilters = !!originFilter || !!accessFilter || !!methodFilter;
+  const flat = searching || hasExtraFilters;
+  const filters: Filters = useMemo(
+    () => ({
+      supportedOnly: p.supportedOnly,
+      origin: originFilter,
+      access: accessFilter,
+      methods: methodFilter ? [methodFilter] : undefined,
+    }),
+    [p.supportedOnly, originFilter, accessFilter, methodFilter],
+  );
+  const parsedQuery = useMemo(() => parseSearchQuery(p.query), [p.query]);
+  const words = useMemo(() => searchWords(parsedQuery.textTokens.join(' ')), [parsedQuery]);
   const modulesById = useMemo(() => new Map((p.summary?.modules ?? []).map((m) => [m.id, m])), [p.summary]);
   const urlMatches = useMemo(
-    () => (searching ? matchUrlQuery(p.rows, p.query, p.matcher, { supportedOnly: p.supportedOnly }) : new Map<string, RouteMatch>()),
-    [p.rows, p.query, p.matcher, p.supportedOnly, searching],
+    () => (searching ? matchUrlQuery(p.rows, p.query, p.matcher, filters) : new Map<string, RouteMatch>()),
+    [p.rows, p.query, p.matcher, filters, searching],
   );
   const hits = useMemo(
-    () => search(p.rows, p.query, { supportedOnly: p.supportedOnly }, p.matcher, urlMatches),
-    [p.rows, p.query, p.supportedOnly, p.matcher, urlMatches],
+    () => search(p.rows, p.query, filters, p.matcher, urlMatches),
+    [p.rows, p.query, filters, p.matcher, urlMatches],
   );
   const lines: Line[] = useMemo(() => {
-    if (searching) return hits.map((h) => ({ kind: 'op', op: h.op, module: h.module }) as Line);
+    if (flat) return hits.map((h) => ({ kind: 'op', op: h.op, module: h.module }) as Line);
     if (!p.summary) return [];
     return groupRows(p.summary, hits, p.collapsed, { supportedOnly: p.supportedOnly }).map((g: GroupRow) =>
       g.kind === 'module' ? g : ({ kind: 'op', op: g.op } as Line),
     );
-  }, [hits, searching, p.summary, p.collapsed, p.supportedOnly]);
+  }, [hits, flat, p.summary, p.collapsed, p.supportedOnly]);
 
   const foldable = (m: Module) => m.state === 'ok';
   const allCollapsed = useMemo(
-    () => !searching && lines.some((l) => l.kind === 'module' && foldable(l.module))
+    () => !flat && lines.some((l) => l.kind === 'module' && foldable(l.module))
       && lines.every((l) => l.kind !== 'module' || !foldable(l.module) || p.collapsed.has(l.module.id)),
-    [lines, searching, p.collapsed],
+    [lines, flat, p.collapsed],
   );
   const toggleAll = () => p.onCollapsed(allCollapsed ? new Set() : new Set((p.summary?.modules ?? []).filter(foldable).map((m) => m.id)));
   const hiddenBySupported = useMemo(
-    () => (p.supportedOnly && hits.length === 0 ? search(p.rows, p.query, {}, p.matcher).length : 0),
-    [hits, p.rows, p.query, p.supportedOnly, p.matcher],
+    () => (p.supportedOnly && hits.length === 0 ? search(p.rows, p.query, { ...filters, supportedOnly: false }, p.matcher).length : 0),
+    [hits, p.rows, p.query, p.supportedOnly, filters, p.matcher],
   );
+  /**
+   * Clears what narrows the list for now: the search text and the quick filters. Supported only is a saved preference
+   * with its own way out in the empty state ("Include internal and app endpoints"), so it stays as it is.
+   */
+  const resetFilters = () => {
+    clearTimeout(typing.current);
+    typing.current = undefined;
+    setTyped('');
+    query('');
+    setOriginFilter(undefined);
+    setAccessFilter(undefined);
+    setMethodFilter('');
+  };
 
   const [activeId, setActiveId] = useState<string | undefined>(p.selectedKey);
   useEffect(() => setActiveId(p.selectedKey), [p.selectedKey]);
-  const listKey = p.query + '|' + p.supportedOnly;
+  const listKey = `${p.query}|${p.supportedOnly}|${originFilter ?? ''}|${accessFilter ?? ''}|${methodFilter}`;
   const firstKey = useRef(listKey);
   useEffect(() => {
     if (firstKey.current === listKey) return;
@@ -328,7 +359,7 @@ export function Sidebar(p: SidebarProps) {
             ref={input}
             class="rab-n-search"
             type="search"
-            placeholder="Search: method, path or app"
+            placeholder="Search path, app, URL, or method:POST"
             value={typed}
             onInput={(e) => onType((e.target as HTMLInputElement).value)}
             onKeyDown={onSearchKey}
@@ -336,6 +367,57 @@ export function Sidebar(p: SidebarProps) {
             data-testid="search"
           />
           {!typed && <kbd class="rab-n-search-kbd" aria-hidden="true">/</kbd>}
+        </div>
+        <div class="rab-n-filters" role="group" aria-label="Quick endpoint filters">
+          <button
+            type="button"
+            class={'rab-n-pill' + (originFilter === 'user' ? ' on' : '')}
+            aria-pressed={originFilter === 'user'}
+            data-testid="filter-user-apps"
+            onClick={() => setOriginFilter((v) => (v === 'user' ? undefined : 'user'))}
+            {...tipProps({
+              title: 'User-installed apps',
+              body: originFilter === 'user'
+                ? 'Showing endpoints from third-party user-installed plugins. Click to show all origins.'
+                : 'Filter to REST endpoints declared by third-party user-installed plugins.',
+            })}
+          >
+            User apps
+          </button>
+          <button
+            type="button"
+            class={'rab-n-pill' + (accessFilter === 'anonymous' ? ' on' : '')}
+            aria-pressed={accessFilter === 'anonymous'}
+            data-testid="filter-anonymous"
+            onClick={() => setAccessFilter((v) => (v === 'anonymous' ? undefined : 'anonymous'))}
+            {...tipProps({
+              title: 'Anonymous & unlicensed endpoints',
+              body: accessFilter === 'anonymous'
+                ? 'Showing endpoints annotated for anonymous or unlicensed site access. Click to show all access levels.'
+                : 'Filter to endpoints marked open for anonymous or unlicensed site access.',
+            })}
+          >
+            Anon
+          </button>
+          <select
+            class={'rab-n-filter-select' + (methodFilter ? ' on' : '')}
+            aria-label="Filter by HTTP method"
+            data-testid="filter-method"
+            value={methodFilter}
+            onChange={(e) => setMethodFilter((e.target as HTMLSelectElement).value)}
+            {...tipProps({
+              title: 'HTTP method filter',
+              body: 'Restrict the sidebar list to a single HTTP method (GET, POST, PUT, PATCH, DELETE, or Other).',
+            })}
+          >
+            <option value="">All methods</option>
+            <option value="GET">GET</option>
+            <option value="POST">POST</option>
+            <option value="PUT">PUT</option>
+            <option value="PATCH">PATCH</option>
+            <option value="DELETE">DELETE</option>
+            <option value="OTHER">Other</option>
+          </select>
         </div>
         <div class="rab-n-status">
           <span class="rab-n-status-text" data-testid="status" role="status">
@@ -349,13 +431,13 @@ export function Sidebar(p: SidebarProps) {
               <>
                 <span class="rab-n-spinner" aria-hidden="true" /> Indexing {s.progress.done} of {s.progress.total} modules… {total.toLocaleString()} operations so far
               </>
-            ) : searching || p.supportedOnly ? (
+            ) : flat || p.supportedOnly ? (
               <>{hits.length.toLocaleString()} of {plural(total, 'operation')}</>
             ) : (
               <>{plural(total, 'operation')} in {plural(s.modules.length, 'module')}</>
             )}
           </span>
-          {!searching && s && lines.some((l) => l.kind === 'module' && foldable(l.module)) && (
+          {!flat && s && lines.some((l) => l.kind === 'module' && foldable(l.module)) && (
             <button
               class="rab-n-mini"
               onClick={toggleAll}
@@ -401,7 +483,7 @@ export function Sidebar(p: SidebarProps) {
           </span>
           <span>
             {!s.complete ? 'No operation matches yet; the catalog is still being built.'
-              : !searching && !p.supportedOnly && total === 0 ? 'No REST operations were found on this instance.'
+              : !flat && !p.supportedOnly && total === 0 ? 'No REST operations were found on this instance.'
               : 'No operation matches.'}
           </span>
           {hiddenBySupported > 0 && (
@@ -414,6 +496,16 @@ export function Sidebar(p: SidebarProps) {
               })}
             >
               Include internal and app endpoints ({hiddenBySupported})
+            </button>
+          )}
+          {flat && (
+            <button
+              type="button"
+              class="rab-n-link"
+              data-testid="reset-filters"
+              onClick={resetFilters}
+            >
+              Reset filters
             </button>
           )}
         </div>
@@ -454,7 +546,7 @@ export function Sidebar(p: SidebarProps) {
                 index={i}
                 op={l.op}
                 module={m}
-                searching={searching}
+                searching={flat}
                 words={words}
                 selected={l.op.key === p.selectedKey}
                 active={i === active}

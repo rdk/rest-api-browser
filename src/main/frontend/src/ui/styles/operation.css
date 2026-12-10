@@ -13,6 +13,12 @@
 }
 .rab-n-op-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
 .rab-n-op-title > .rab-n-copy { margin-left: auto; }
+/* Copy as cURL: two joined buttons, one per credential style (PAT, Basic). */
+.rab-n-curl-group { display: inline-flex; align-items: stretch; }
+.rab-n-op-title > .rab-n-curl-group { margin-left: auto; }
+.rab-n-curl-group > .rab-n-button:not(:last-child) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.rab-n-curl-group > .rab-n-button + .rab-n-button { margin-left: -1px; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.rab-n-curl-group > .rab-n-button:is(:hover, :focus-visible, .copied, .failed) { position: relative; z-index: 1; }
 .rab-n-op-fullpath {
   font: 700 14px/1.35 var(--rab-mono);
   letter-spacing: -0.01em;
