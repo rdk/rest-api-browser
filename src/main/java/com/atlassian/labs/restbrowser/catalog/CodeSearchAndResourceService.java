@@ -6,6 +6,7 @@ import com.atlassian.labs.restbrowser.catalog.SpecSource.SpecException;
 import com.atlassian.labs.restbrowser.decompile.LineSlicer;
 import com.atlassian.labs.restbrowser.decompile.LineSlicer.Slice;
 import com.atlassian.labs.restbrowser.inspect.ClassGraphTraverser.ResolvedClassInfo;
+import com.atlassian.labs.restbrowser.inspect.osgi.ClassOrigin;
 import com.atlassian.labs.restbrowser.inspect.osgi.OsgiBundleInspector;
 import com.atlassian.labs.restbrowser.inspect.osgi.OsgiBundleResourceReader;
 import com.atlassian.labs.restbrowser.inspect.osgi.OsgiBundleResourceReader.ResourceContent;
@@ -16,6 +17,9 @@ import com.atlassian.labs.restbrowser.inspect.osgi.OsgiBytecodeScanner.CallerHit
 import com.atlassian.labs.restbrowser.inspect.osgi.OsgiBytecodeScanner.CallersResult;
 import com.atlassian.labs.restbrowser.inspect.osgi.OsgiBytecodeScanner.GrepHit;
 import com.atlassian.labs.restbrowser.inspect.osgi.OsgiBytecodeScanner.GrepResult;
+import com.atlassian.labs.restbrowser.inspect.osgi.OsgiBytecodeScanner.ListenerHit;
+import com.atlassian.labs.restbrowser.inspect.osgi.OsgiBytecodeScanner.ListenerMethodHit;
+import com.atlassian.labs.restbrowser.inspect.osgi.OsgiBytecodeScanner.ListenersResult;
 import com.atlassian.labs.restbrowser.inspect.osgi.OsgiClassResolver;
 import com.atlassian.labs.restbrowser.inspect.osgi.OsgiClassSearcher;
 import com.atlassian.labs.restbrowser.inspect.osgi.OsgiClassSearcher.SearchHit;
@@ -24,6 +28,10 @@ import com.atlassian.labs.restbrowser.inspect.osgi.OsgiImplementationFinder;
 import com.atlassian.labs.restbrowser.inspect.osgi.OsgiImplementationFinder.ImplHit;
 import com.atlassian.labs.restbrowser.inspect.osgi.OsgiImplementationFinder.ImplementationResult;
 import com.atlassian.labs.restbrowser.inspect.osgi.OsgiImplementationFinder.OsgiServiceHit;
+import com.atlassian.labs.restbrowser.inspect.osgi.OsgiPackageInspector;
+import com.atlassian.labs.restbrowser.inspect.osgi.OsgiPackageInspector.Exporter;
+import com.atlassian.labs.restbrowser.inspect.osgi.OsgiPackageInspector.PrivateCopy;
+import com.atlassian.labs.restbrowser.inspect.osgi.OsgiPackageInspector.Report;
 import com.atlassian.labs.restbrowser.json.Json;
 import org.osgi.framework.Bundle;
 
@@ -240,6 +248,149 @@ final class CodeSearchAndResourceService {
                     .endObject();
         }
         j.endArray().endObject();
+        return new Result(200, j.toString());
+    }
+
+    /** The classes that listen for an event class: see {@link OsgiBytecodeScanner#findListeners}. */
+    Result findEventListeners(String opKey, String classCandidates, long fromBundleId, boolean includeSupertypes,
+                              Long bundleIdFilter, String pluginKeyFilter, String packagePrefix, int limit) {
+        if (!owner.isEnabled()) {
+            return disabledError();
+        }
+        long t0 = System.nanoTime();
+        TargetResolution target;
+        try {
+            target = targets.resolveTargetAndLoaders(opKey, classCandidates, fromBundleId);
+        } catch (IllegalArgumentException e) {
+            return invalidTargetError(e.getMessage());
+        } catch (SpecException e) {
+            return targets.specExceptionResult(opKey, e);
+        }
+        ResolvedClassInfo resolved = target.resolved();
+        if (resolved == null) {
+            return targets.classNotFoundResult(classCandidates, fromBundleId, target.loaders());
+        }
+        Class<?> event = resolved.loaded() != null ? resolved.loaded()
+                : OsgiClassResolver.tryLoadClass(resolved.loader(), resolved.name());
+        ListenersResult res = OsgiBytecodeScanner.findListeners(event, resolved.name(), resolved.bundleId(),
+                includeSupertypes, bundleIdFilter, pluginKeyFilter, packagePrefix, limit, targets::pluginKeyForBundle);
+        long elapsedMs = Math.max(1L, (System.nanoTime() - t0) / 1_000_000L);
+        Json j = new Json().beginObject()
+                .field("format", 1)
+                .field("event", resolved.name())
+                .field("bundleId", resolved.bundleId())
+                .strings("eventTypes", res.eventTypes())
+                .field("count", res.hits().size())
+                .field("scannedClasses", res.scannedClasses())
+                .field("scannedBundles", res.scannedBundles())
+                .field("truncated", res.truncated())
+                .field("elapsedMs", elapsedMs);
+        if (res.truncated() && bundleIdFilter == null && (pluginKeyFilter == null || pluginKeyFilter.isBlank())) {
+            j.field("hint", "Narrow the scan with ?plugin={pluginKey}, ?bundleId={id} or ?packagePrefix=.");
+        }
+        j.field("note", "Annotated listener methods (@EventListener of atlassian-event or Spring) and legacy "
+                + "com.atlassian.event.EventListener classes, in the bundles wired to the event's packages. Listeners "
+                + "inside the host application itself, and listeners registered at runtime without an annotation, "
+                + "are not listed.");
+        j.name("results").beginArray();
+        for (ListenerHit hit : res.hits()) {
+            j.beginObject()
+                    .field("class", hit.fqcn())
+                    .field("simpleName", simpleNameOf(hit.fqcn()))
+                    .field("bundleId", hit.bundleId())
+                    .optional("bundle", hit.bundleLabel())
+                    .optional("plugin", hit.pluginKey())
+                    .name("methods").beginArray();
+            for (ListenerMethodHit m : hit.methods()) {
+                j.beginObject().field("method", m.method()).field("event", m.eventType()).field("via", m.via()).endObject();
+            }
+            j.endArray().endObject();
+        }
+        j.endArray().endObject();
+        return new Result(200, j.toString());
+    }
+
+    /** One package across the framework: see {@link OsgiPackageInspector}. */
+    Result inspectPackage(String rawName, Long fromBundle, int limit) {
+        if (!owner.isEnabled()) {
+            return disabledError();
+        }
+        String name = rawName == null ? "" : rawName.trim();
+        if (name.endsWith(".*")) {
+            name = name.substring(0, name.length() - 2);
+        }
+        if (!OsgiPackageInspector.PACKAGE_NAME.matcher(name).matches()) {
+            return error(400, "invalid-package", "Pass ?name={package}, for example ?name=com.fasterxml.jackson.databind.");
+        }
+        long t0 = System.nanoTime();
+        Report r = OsgiPackageInspector.inspect(name, fromBundle, limit, targets::pluginKeyForBundle);
+        long elapsedMs = Math.max(1L, (System.nanoTime() - t0) / 1_000_000L);
+        Json j = new Json().beginObject()
+                .field("format", 1)
+                .field("package", r.name())
+                .field("elapsedMs", elapsedMs);
+        if (r.jdk()) {
+            j.field("jdk", true);
+        }
+        if (r.truncated()) {
+            j.field("truncated", true).field("hint", "The search for private copies ran out of time; the exporters are complete.");
+        }
+        j.name("exporters").beginArray();
+        for (Exporter e : r.exporters()) {
+            j.beginObject()
+                    .field("bundleId", e.bundle().id())
+                    .optional("bundle", e.bundle().symbolicName() + " " + e.bundle().version())
+                    .optional("plugin", e.plugin())
+                    .optional("version", e.version());
+            if (e.bundle().id() == 0) {
+                j.field("host", true);
+            }
+            j.field("importers", e.importerCount()).name("importedBy").beginArray();
+            e.importers().forEach(b -> ClassOrigin.writeRef(j, b));
+            j.endArray();
+            if (e.library() != null) {
+                ClassOrigin.writeLibrary(j, e.library());
+            }
+            j.endObject();
+        }
+        j.endArray();
+        j.name("privateCopies").beginObject().field("count", r.privateCount()).name("bundles").beginArray();
+        for (PrivateCopy p : r.privateCopies()) {
+            j.beginObject()
+                    .field("bundleId", p.bundle().id())
+                    .optional("bundle", p.bundle().symbolicName() + " " + p.bundle().version())
+                    .optional("plugin", p.plugin())
+                    .field("classes", p.classes());
+            if (p.shadowed()) {
+                j.field("shadowed", true);
+            }
+            j.endObject();
+        }
+        j.endArray().endObject();
+        if (r.fromBundle() != null) {
+            OsgiPackageInspector.View v = r.fromBundle();
+            j.name("fromBundle").beginObject()
+                    .field("bundleId", v.bundle().id())
+                    .optional("bundle", v.bundle().symbolicName() + " " + v.bundle().version())
+                    .field("sees", v.sees());
+            if (v.provider() != null) {
+                j.name("provider");
+                ClassOrigin.writeRef(j, v.provider());
+            }
+            j.optional("version", v.version()).optional("note", v.note()).endObject();
+        }
+        if (r.classes() != null) {
+            OsgiPackageInspector.Classes c = r.classes();
+            j.name("classes").beginObject().field("from", c.from());
+            if (c.library() != null) {
+                ClassOrigin.writeLibrary(j, c.library());
+            }
+            j.field("count", c.count()).field("truncated", c.truncated()).strings("names", c.names()).endObject();
+        }
+        if (r.exporters().isEmpty() && r.privateCount() == 0 && !r.jdk()) {
+            j.field("note", "No bundle exports or carries this package. Check the name, or search_classes for one of its classes.");
+        }
+        j.endObject();
         return new Result(200, j.toString());
     }
 

@@ -105,11 +105,11 @@ public class McpResourceTest {
         Response notif = resource.rpc(bytes("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}"), request);
         assertEquals(202, notif.getStatus());
 
-        // Sysadmin sees all 19 tools
+        // Sysadmin sees all 21 tools
         Response adminToolsResp = resource.rpc(bytes("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}"), request);
         List<Map<String, Object>> adminTools = (List<Map<String, Object>>)
                 ((Map<String, Object>) JsonParser.parseObject((String) adminToolsResp.getEntity()).get("result")).get("tools");
-        assertEquals(19, adminTools.size());
+        assertEquals(21, adminTools.size());
 
         // Resources & templates for sysadmin
         Response resListResp = resource.rpc(bytes("{\"jsonrpc\":\"2.0\",\"id\":21,\"method\":\"resources/list\"}"), request);
@@ -195,6 +195,18 @@ public class McpResourceTest {
         Map<String, Object> clsRes = (Map<String, Object>) JsonParser.parseObject((String) clsCall.getEntity()).get("result");
         assertEquals(Boolean.FALSE, clsRes.get("isError"));
         assertTrue(String.valueOf(((List<Map<String, Object>>) clsRes.get("content")).get(0).get("text")).contains("\"outline\""));
+
+        Response listenersCall = resource.rpc(bytes(
+                "{\"jsonrpc\":\"2.0\",\"id\":45,\"method\":\"tools/call\",\"params\":{\"name\":\"find_event_listeners\",\"arguments\":{\"class\":\"" + cls + "\"}}}"), request);
+        Map<String, Object> listenersRes = (Map<String, Object>) JsonParser.parseObject((String) listenersCall.getEntity()).get("result");
+        assertEquals(Boolean.FALSE, listenersRes.get("isError"));
+        assertTrue(String.valueOf(((List<Map<String, Object>>) listenersRes.get("content")).get(0).get("text")).contains("\"eventTypes\""));
+
+        Response packageCall = resource.rpc(bytes(
+                "{\"jsonrpc\":\"2.0\",\"id\":46,\"method\":\"tools/call\",\"params\":{\"name\":\"inspect_package\",\"arguments\":{\"name\":\"com.example.nothing\"}}}"), request);
+        Map<String, Object> packageRes = (Map<String, Object>) JsonParser.parseObject((String) packageCall.getEntity()).get("result");
+        assertEquals(Boolean.FALSE, packageRes.get("isError"));
+        assertTrue(String.valueOf(((List<Map<String, Object>>) packageRes.get("content")).get(0).get("text")).contains("\"exporters\""));
 
         Response envCall = resource.rpc(bytes(
                 "{\"jsonrpc\":\"2.0\",\"id\":41,\"method\":\"tools/call\",\"params\":{\"name\":\"get_environment\",\"arguments\":{\"format\":\"markdown\"}}}"), request);

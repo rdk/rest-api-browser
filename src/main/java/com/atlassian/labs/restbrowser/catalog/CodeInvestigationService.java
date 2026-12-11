@@ -429,6 +429,16 @@ final class CodeInvestigationService {
                 bundleIdFilter, pluginKeyFilter, packagePrefix, limit);
     }
 
+    Result findEventListeners(String opKey, String classCandidates, long fromBundleId, boolean includeSupertypes,
+                              Long bundleIdFilter, String pluginKeyFilter, String packagePrefix, int limit) {
+        return searchAndResources.findEventListeners(opKey, classCandidates, fromBundleId, includeSupertypes,
+                bundleIdFilter, pluginKeyFilter, packagePrefix, limit);
+    }
+
+    Result inspectPackage(String name, Long fromBundle, int limit) {
+        return searchAndResources.inspectPackage(name, fromBundle, limit);
+    }
+
     Result readOrListResource(Long bundleId, String pluginKey, String path, String prefix,
                                 Integer startLine, Integer maxLines, boolean lineNumbers, int limit,
                                 boolean plainText) {

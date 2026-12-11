@@ -604,6 +604,18 @@ public class OperationSource {
                 pluginKeyFilter, packagePrefix, limit);
     }
 
+    /** The classes that listen for an event (annotated listener methods for it or a supertype, legacy listeners). */
+    public Result findEventListeners(String opKey, String classCandidates, long fromBundleId, boolean includeSupertypes,
+                                     Long bundleIdFilter, String pluginKeyFilter, String packagePrefix, int limit) {
+        return investigations.findEventListeners(opKey, classCandidates, fromBundleId, includeSupertypes,
+                bundleIdFilter, pluginKeyFilter, packagePrefix, limit);
+    }
+
+    /** One package across the framework: exporters and versions, importers, private copies, one bundle's view, classes. */
+    public Result inspectPackage(String name, Long fromBundle, int limit) {
+        return investigations.inspectPackage(name, fromBundle, limit);
+    }
+
     public Result inspectResource(Long bundleId, String pluginKey, String path, String prefix,
                                   Integer startLine, Integer maxLines, boolean lineNumbers, int limit) {
         return investigations.readOrListResource(bundleId, pluginKey, path, prefix, startLine, maxLines, lineNumbers, limit, false);

@@ -19,7 +19,7 @@ For those, use Live Scalpel (threads, traces, jobs, caches, database), the produ
 history) and the logs. RAB tells you what the code *does*. Check what actually *happened* somewhere else before you
 claim it.
 
-**Roles.** Catalog tools need a licensed user. Code tools (`/code/*`, 15 of the 19 MCP tools) need a system
+**Roles.** Catalog tools need a licensed user. Code tools (`/code/*`, 17 of the 21 MCP tools) need a system
 administrator. Start the product with `-Drest.api.browser.decompile=false` to turn decompilation off.
 
 **Pick a surface.**
@@ -50,10 +50,11 @@ the brief, and ask the other node before you conclude that something is missing 
 | Where does this log line or error text come from? | Search string literals, open the class, then find callers | `grep_bytecode q=<text>` → `inspect_class outline=true` → `find_callers` |
 | Who calls this method? | Callers, narrowed to a package or plugin | `find_callers class= method= packagePrefix=` |
 | Who implements this interface? Which service is live? | Live OSGi services plus concrete subtypes | `find_implementations` |
-| Who listens to this event? | No dedicated tool yet: search for the event class's internal name in UTF-8 literals, then look for `@EventListener` methods in the outline | `grep_bytecode q=<pkg/path/EventClass> includeUtf8=true` → `inspect_class outline=true` |
+| Who listens to this event? | Annotated listener methods for the event or a supertype, and legacy listeners, in the bundles wired to its packages. The host application's own listeners are not listed | `find_event_listeners class=<event>` (`rab.py listeners --class <event>`); narrow with `plugin=` when `truncated` |
 | Which plugin owns this class, filter or URL? | The class gives its bundle and plugin; filters can be matched to a URL | `inspect_class`, `find_servlet_filters url=` |
 | How is a plugin wired (modules, components, scheduled jobs, config)? | Read its descriptor and Spring XML | `inspect_plugin view=full`, `read_bundle_resource path=atlassian-plugin.xml` |
 | Which version of a library does a plugin embed? | List the bundle's Maven metadata | `read_bundle_resource prefix=META-INF/maven/`, then the `pom.properties` |
+| Who exports package P, at which version, and which copy does bundle X get? | The wiring: every export with its version and importers, private copies, and what X is wired to | `inspect_package name=P fromBundle=X` (`rab.py package --name P --from-bundle X`) |
 | Which copy of a shared library does bundle X load, and which version? | Inspect one of the library's classes as seen from that bundle: `loadedFrom` names the loader that serves it (bundle, host or JDK), its jar and library version, and the other bundles that carry their own copy | `inspect_class class= fromBundle=X` (`loadedFrom`) |
 | What did the server log while serving my request? | Send the request with a fresh `X-RAB-Request-Id` (sysadmin), then read the lines that node wrote for it | `rab.py log --get /rest/...`, or `GET /log?request=<id>` (in the UI: the Log tab) |
 | Which line of code is this Live Scalpel frame (`Class.method:42`)? | Decompile the class with its line map, or open the deep link | `decompile_source scope=class format=json` (`lineMap`), or `?class=&method=&line=` in the UI |
@@ -73,8 +74,8 @@ A typical investigation needs 3 to 6 calls: brief → resolve → context → on
 - **Slice.** Use `startLine` and `maxLines` windows. Ask for `lineNumbers=true` only when you will cite lines.
 - **Cap.** Set `maxChars` (MCP) or `--max-chars` (CLI) on every call that can grow.
 - **Search before you decompile.** `grep_bytecode` decompiles nothing and tells you which class to open.
-- **Scope searches.** Give `packagePrefix`, `plugin` or `bundleId` to `find_callers` and `grep_bytecode`, so they
-  don't scan the whole JVM.
+- **Scope searches.** Give `packagePrefix`, `plugin` or `bundleId` to `find_callers`, `find_event_listeners` and
+  `grep_bytecode`, so they don't scan the whole JVM.
 - **Batch known lists.** `POST /code/batch` takes up to 10 classes or items in one call.
 - **Cache in scripts.** Send `If-None-Match`; unchanged answers come back as `304`.
 - **Don't paste whole sources into a report.** Quote the lines that matter and give the call that shows the rest.

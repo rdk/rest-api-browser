@@ -455,6 +455,41 @@ class RabClientTests(unittest.TestCase):
             self.assertEqual(qs, {"class": ["com.example.Svc"], "method": ["ping"], "packagePrefix": ["com.example"], "limit": ["15"]})
             self.assertIn("com.example.Web", out)
 
+            listeners_json = json.dumps({
+                "event": "com.example.IssueEvent", "count": 1, "scannedClasses": 40, "scannedBundles": 3,
+                "eventTypes": ["com.example.IssueEvent", "java.lang.Object"],
+                "note": "Listeners inside the host application itself are not listed.",
+                "results": [{"class": "com.example.Watcher", "bundleId": 7, "plugin": "com.example.app",
+                             "methods": [{"method": "onIssue(Lcom/example/IssueEvent;)V", "event": "com.example.IssueEvent", "via": "atlassian-event"}]}],
+            })
+            out, _, path, qs = self._run_cli(["listeners", "--class", "com.example.IssueEvent", "--plugin", "com.example.app"], payload=listeners_json)
+            self.assertEqual(path, "/jira/rest/restbrowser/1/code/listeners")
+            self.assertEqual(qs, {"class": ["com.example.IssueEvent"], "plugin": ["com.example.app"], "limit": ["50"]})
+            self.assertIn("com.example.Watcher.onIssue\tevent=com.example.IssueEvent\tvia=atlassian-event\tbundle=7", out)
+            self.assertIn("note: Listeners inside the host application", out)
+            _, _, _, qs = self._run_cli(["listeners", "--class", "com.example.IssueEvent", "--exact"], payload=listeners_json)
+            self.assertEqual(qs["includeSupertypes"], ["false"])
+
+            package_json = json.dumps({
+                "package": "com.example.lib",
+                "exporters": [{"bundleId": 5, "bundle": "com.example.lib 2.3.0", "version": "2.3.0", "importers": 2,
+                               "importedBy": [{"id": 7, "symbolicName": "app.seven", "version": "1.0.0"}],
+                               "library": {"groupId": "com.example", "artifactId": "lib", "version": "2.3.0", "from": "pom.properties"}},
+                              {"bundleId": 0, "bundle": "org.apache.felix.framework 7.0.5", "host": True, "version": "1.0.0", "importers": 1, "importedBy": []}],
+                "privateCopies": {"count": 1, "bundles": [{"bundleId": 9, "bundle": "app.nine 1.0.0", "classes": 2}]},
+                "fromBundle": {"bundleId": 7, "bundle": "app.seven 1.0.0", "sees": "imports",
+                               "provider": {"id": 5, "symbolicName": "com.example.lib", "version": "2.3.0"}, "version": "2.3.0"},
+                "classes": {"from": "bundle 5 (com.example.lib)", "count": 2, "truncated": False, "names": ["com.example.lib.A", "com.example.lib.B"]},
+            })
+            out, _, path, qs = self._run_cli(["package", "--name", "com.example.lib", "--from-bundle", "7"], payload=package_json)
+            self.assertEqual(path, "/jira/rest/restbrowser/1/code/package")
+            self.assertEqual(qs, {"name": ["com.example.lib"], "fromBundle": ["7"], "limit": ["100"]})
+            self.assertIn("EXPORT\tversion=2.3.0\tbundle=5 com.example.lib 2.3.0\tplugin=-\timporters=2 (7 app.seven 1.0.0)\tlibrary=com.example:lib:2.3.0", out)
+            self.assertIn("\thost\t", out)
+            self.assertIn("PRIVATE\tbundle=9 app.nine 1.0.0", out)
+            self.assertIn("FROM\tbundle=7 app.seven 1.0.0\tsees=imports\tprovider=5 com.example.lib 2.3.0\tversion=2.3.0", out)
+            self.assertIn("  com.example.lib.B", out)
+
             grep_json = json.dumps({"query": "secretToken", "count": 1, "scannedClasses": 3, "results": [{"class": "com.example.Auth", "bundleId": 5, "plugin": "com.example.app", "matches": ["secretToken"]}]})
             out, _, path, qs = self._run_cli(["grep", "secretToken", "--bundle-id", "5", "--plugin", "com.example.app", "--package-prefix", "com.example", "--case-sensitive", "--limit", "12"], payload=grep_json)
             self.assertEqual(path, "/jira/rest/restbrowser/1/code/grep")

@@ -393,6 +393,44 @@ public class CodeResource {
     }
 
     @GET
+    @Path("/listeners")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response findEventListeners(@QueryParam("class") String className,
+                                       @QueryParam("op") String op,
+                                       @QueryParam("fromBundle") Long fromBundle,
+                                       @QueryParam("bundleId") Long bundleId,
+                                       @QueryParam("plugin") String plugin,
+                                       @QueryParam("packagePrefix") String packagePrefix,
+                                       @QueryParam("includeSupertypes") @DefaultValue("true") boolean includeSupertypes,
+                                       @QueryParam("limit") @DefaultValue("50") int limit,
+                                       @Context HttpServletRequest request) {
+        Response denied = checkSysadmin(request);
+        if (denied != null) {
+            return denied;
+        }
+        if (op != null && !op.isBlank()) {
+            catalog.current(request.getServletContext());
+        }
+        long fb = fromBundle == null ? -1L : fromBundle;
+        return jsonResponse(source.findEventListeners(op, className, fb, includeSupertypes, bundleId, plugin,
+                packagePrefix, limit));
+    }
+
+    @GET
+    @Path("/package")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response inspectPackage(@QueryParam("name") String name,
+                                   @QueryParam("fromBundle") Long fromBundle,
+                                   @QueryParam("limit") @DefaultValue("100") int limit,
+                                   @Context HttpServletRequest request) {
+        Response denied = checkSysadmin(request);
+        if (denied != null) {
+            return denied;
+        }
+        return jsonResponse(source.inspectPackage(name, fromBundle, limit));
+    }
+
+    @GET
     @Path("/search")
     @Produces(MediaType.APPLICATION_JSON)
     public Response searchClasses(@QueryParam("q") String query,

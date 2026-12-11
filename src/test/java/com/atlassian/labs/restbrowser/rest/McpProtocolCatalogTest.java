@@ -46,7 +46,7 @@ public class McpProtocolCatalogTest {
         Set<String> named = named(text);
         assertTrue(named.containsAll(Set.of("resolve_url", "search_operations", "investigate_operation_context",
                 "decompile_source", "grep_bytecode", "find_callers", "find_implementations", "inspect_class",
-                "inspect_plugin", "read_bundle_resource", "get_environment")));
+                "inspect_plugin", "read_bundle_resource", "get_environment", "find_event_listeners", "inspect_package")));
         assertTrue("every tool named exists: " + named, tools(true).containsAll(named));
         assertTrue(text.contains("scope=method"));
         assertTrue(text.contains("maxLines"));

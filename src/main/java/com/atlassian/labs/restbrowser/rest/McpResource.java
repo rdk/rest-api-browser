@@ -310,6 +310,15 @@ public class McpResource {
                         longArg(args, "fromBundle", -1L), longObjArg(args, "bundleId"),
                         strArg(args, "plugin"), strArg(args, "packagePrefix"), intArg(args, "limit", 50));
             }
+            case "find_event_listeners" -> {
+                maybeTouchCatalog(args, request);
+                yield source.findEventListeners(strArg(args, "op"), strArg(args, "class"),
+                        longArg(args, "fromBundle", -1L), boolArg(args, "includeSupertypes", true),
+                        longObjArg(args, "bundleId"), strArg(args, "plugin"), strArg(args, "packagePrefix"),
+                        intArg(args, "limit", 50));
+            }
+            case "inspect_package" -> source.inspectPackage(strArg(args, "name"), longObjArg(args, "fromBundle"),
+                    intArg(args, "limit", 100));
             case "grep_bytecode" -> source.grepBytecode(
                     strArg(args, "q"), boolArg(args, "caseSensitive", false), boolArg(args, "includeUtf8", true),
                     longObjArg(args, "bundleId"), strArg(args, "plugin"), strArg(args, "packagePrefix"),

@@ -95,6 +95,10 @@ public final class OpenApiExporter {
                     List.of("class", "op", "fromBundle", "bundleId", "plugin", "includeAbstract", "limit"), false);
             addSelf(paths, "/code/callers", "get", "findCallers", "Find classes whose constant pool invokes methods on target class", List.of("code", "sysadmin"),
                     List.of("class", "method", "op", "fromBundle", "bundleId", "plugin", "packagePrefix", "limit"), false);
+            addSelf(paths, "/code/listeners", "get", "findEventListeners", "Find the classes that listen for an event class or its supertypes (@EventListener of atlassian-event or Spring, legacy listeners) in the bundles wired to its packages", List.of("code", "sysadmin"),
+                    List.of("class", "op", "fromBundle", "bundleId", "plugin", "packagePrefix", "includeSupertypes", "limit"), false);
+            addSelf(paths, "/code/package", "get", "inspectPackage", "One Java package across the framework: exporters and versions, importers, private copies, how fromBundle sees it, and its classes", List.of("code", "sysadmin"),
+                    List.of("name", "fromBundle", "limit"), false);
             addSelf(paths, "/code/grep", "get", "grepBytecode", "Grep string and UTF-8 constants across active OSGi bundles", List.of("code", "sysadmin"),
                     List.of("q", "bundleId", "plugin", "packagePrefix", "caseSensitive", "includeUtf8", "limit"), false);
             addSelf(paths, "/code/graph", "get", "traverseGraph", "Typed BFS traversal of class references across OSGi bundle wires", List.of("code", "sysadmin"),

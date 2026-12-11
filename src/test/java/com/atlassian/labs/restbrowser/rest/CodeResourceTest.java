@@ -175,6 +175,26 @@ public class CodeResourceTest {
         assertEquals(200, callers.getStatus());
         assertEquals(dtoCls, JsonParser.parseObject((String) callers.getEntity()).get("target"));
 
+        // /code/listeners outside OSGi: the event resolves, nothing to scan, and the note says what is covered
+        Response listeners = resource.findEventListeners(dtoCls, null, null, null, null, null, true, 10, request);
+        assertEquals(200, listeners.getStatus());
+        Map<String, Object> listenersMap = JsonParser.parseObject((String) listeners.getEntity());
+        assertEquals(dtoCls, listenersMap.get("event"));
+        assertEquals(dtoCls, ((List<Object>) listenersMap.get("eventTypes")).get(0));
+        assertTrue(String.valueOf(listenersMap.get("note")).contains("host application"));
+        assertEquals(List.of(), listenersMap.get("results"));
+
+        // /code/package: a name is required; outside OSGi no bundle exports it
+        Response badPackage = resource.inspectPackage("com/example", null, 10, request);
+        assertEquals(400, badPackage.getStatus());
+        assertEquals("invalid-package", JsonParser.parseObject((String) badPackage.getEntity()).get("error"));
+        Response pkg = resource.inspectPackage("com.example.nothing.*", null, 10, request);
+        assertEquals(200, pkg.getStatus());
+        Map<String, Object> pkgMap = JsonParser.parseObject((String) pkg.getEntity());
+        assertEquals("com.example.nothing", pkgMap.get("package"));
+        assertEquals(List.of(), pkgMap.get("exporters"));
+        assertTrue(String.valueOf(pkgMap.get("note")).contains("No bundle exports"));
+
         Response grepShort = resource.grepBytecode("a", null, null, null, false, true, 10, request);
         assertEquals(400, grepShort.getStatus());
         assertTrue(((String) grepShort.getEntity()).contains("\"hint\""));
@@ -226,6 +246,8 @@ public class CodeResourceTest {
         assertEquals(403, resource.findImplementations(cls, null, null, null, null, false, 10, request).getStatus());
         assertEquals(403, resource.grepBytecode("hello", null, null, null, false, true, 10, request).getStatus());
         assertEquals(403, resource.findCallers(dtoCls, null, null, null, null, null, null, 10, request).getStatus());
+        assertEquals(403, resource.findEventListeners(dtoCls, null, null, null, null, null, true, 10, request).getStatus());
+        assertEquals(403, resource.inspectPackage("java.lang", null, 10, request).getStatus());
         assertEquals(403, resource.inspectResource(1L, null, null, null, null, null, false, 10, null, request).getStatus());
         assertEquals(403, resource.context(bytes("{\"op\":\"m:GET:x\"}"), null, request).getStatus());
     }

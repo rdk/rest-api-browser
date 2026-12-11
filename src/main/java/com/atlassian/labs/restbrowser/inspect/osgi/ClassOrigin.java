@@ -227,12 +227,7 @@ public final class ClassOrigin {
         }
         j.optional("location", o.location());
         if (o.library() != null) {
-            j.name("library").beginObject()
-                    .optional("groupId", o.library().groupId())
-                    .optional("artifactId", o.library().artifactId())
-                    .optional("version", o.library().version())
-                    .field("from", o.library().from())
-                    .endObject();
+            writeLibrary(j, o.library());
         }
         j.name("alsoCarriedBy").beginObject().field("count", o.alsoCarriedByCount()).name("bundles").beginArray();
         for (BundleRef b : o.alsoCarriedBy()) {
@@ -246,7 +241,18 @@ public final class ClassOrigin {
         j.endObject();
     }
 
-    private static void writeRef(Json j, BundleRef b) {
+    /** A library as JSON: groupId, artifactId, version and where they were read from. */
+    public static void writeLibrary(Json j, Library l) {
+        j.name("library").beginObject()
+                .optional("groupId", l.groupId())
+                .optional("artifactId", l.artifactId())
+                .optional("version", l.version())
+                .field("from", l.from())
+                .endObject();
+    }
+
+    /** A bundle as a JSON object: id, symbolicName, version. */
+    public static void writeRef(Json j, BundleRef b) {
         j.beginObject().field("id", b.id()).optional("symbolicName", b.symbolicName()).optional("version", b.version()).endObject();
     }
 

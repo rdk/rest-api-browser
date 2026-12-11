@@ -2,22 +2,31 @@ package com.atlassian.labs.restbrowser.inspect.osgi;
 
 import com.atlassian.labs.restbrowser.inspect.BytecodeReader;
 import com.atlassian.labs.restbrowser.inspect.ClassFileInspector;
+import com.atlassian.labs.restbrowser.inspect.ClassFileInspector.ListenerMethod;
+import com.atlassian.labs.restbrowser.inspect.ClassFileInspector.ListenerScan;
 import com.atlassian.labs.restbrowser.inspect.ClassFileInspector.MethodRef;
 import com.atlassian.labs.restbrowser.inspect.ClassFileInspector.StringConstant;
 import org.osgi.framework.Bundle;
+import org.osgi.framework.BundleContext;
+import org.osgi.framework.FrameworkUtil;
 
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.Enumeration;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 
 /**
- * Fast, bounded OSGi bytecode constant-pool scanner for {@code /code/grep} and {@code /code/callers} without
- * loading or decompiling classes. Zero Atlassian coupling.
+ * Fast, bounded OSGi bytecode constant-pool scanner for {@code /code/grep}, {@code /code/callers} and
+ * {@code /code/listeners} without loading or decompiling classes. Zero Atlassian coupling.
  */
 public final class OsgiBytecodeScanner {
 
@@ -38,7 +47,163 @@ public final class OsgiBytecodeScanner {
     public record CallersResult(List<CallerHit> hits, int scannedClasses, int scannedBundles, boolean truncated) {
     }
 
+    /** One listener method: its name and descriptor, the event type it takes, and how it is declared. */
+    public record ListenerMethodHit(String method, String eventType, String via) {
+    }
+
+    public record ListenerHit(String fqcn, long bundleId, String bundleLabel, String pluginKey,
+                              List<ListenerMethodHit> methods) {
+    }
+
+    public record ListenersResult(List<ListenerHit> hits, List<String> eventTypes, int scannedClasses,
+                                  int scannedBundles, boolean truncated) {
+    }
+
+    /** The package of atlassian-event's annotations: bundles wired to it are scanned first. */
+    static final String EVENT_API_PACKAGE = "com.atlassian.event.api";
+    private static final byte[] LISTENER_MARK = "EventListener".getBytes(StandardCharsets.US_ASCII);
+
     private OsgiBytecodeScanner() {
+    }
+
+    /**
+     * Finds the classes with a listener for an event: an annotated method whose parameter is the event's class or,
+     * with {@code includeSupertypes}, one of its supertypes (a listener for a supertype receives the event too), or a
+     * legacy listener class that names one of them as a class literal. Scans the bundles wired to those types' packages, unless a bundle
+     * or plugin is given.
+     */
+    public static ListenersResult findListeners(Class<?> event, String eventFqcn, long eventBundleId,
+                                                boolean includeSupertypes, Long bundleIdFilter, String pluginKeyFilter,
+                                                String packagePrefix, int rawLimit,
+                                                Function<Bundle, String> pluginKeyForBundle) {
+        int limit = Math.max(1, Math.min(100, rawLimit <= 0 ? 50 : rawLimit));
+        String pkgFilter = packagePrefix == null ? "" : packagePrefix.trim();
+        Map<String, Class<?>> types = eventTypes(event, eventFqcn, includeSupertypes);
+        List<Bundle> bundles = (bundleIdFilter != null && bundleIdFilter >= 0)
+                || (pluginKeyFilter != null && !pluginKeyFilter.isBlank())
+                ? OsgiBundleInspector.selectBundles(bundleIdFilter, pluginKeyFilter, pluginKeyForBundle)
+                : listenerBundles(types, eventFqcn, eventBundleId, pluginKeyForBundle);
+        Set<String> names = types.keySet();
+        ScanOutcome<ListenerHit> out = scanBundles(bundles, pkgFilter, limit, pluginKeyForBundle,
+                (fqcn, bytes, bid, bLabel, pKey) -> {
+                    List<ListenerMethodHit> m = matchListeners(bytes, names);
+                    return m.isEmpty() ? null : new ListenerHit(fqcn, bid, bLabel, pKey, m);
+                });
+        return new ListenersResult(out.hits, List.copyOf(names), out.scannedClasses, out.scannedBundles, out.truncated);
+    }
+
+    /**
+     * The event's class first, then (with {@code includeSupertypes}) its superclasses and interfaces, nearest first,
+     * java.lang.Object included: a listener for any of them receives the event.
+     */
+    static Map<String, Class<?>> eventTypes(Class<?> event, String eventFqcn, boolean includeSupertypes) {
+        Map<String, Class<?>> types = new LinkedHashMap<>();
+        types.put(eventFqcn, event);
+        if (event == null || !includeSupertypes) {
+            return types;
+        }
+        Deque<Class<?>> queue = new ArrayDeque<>();
+        queue.add(event);
+        while (!queue.isEmpty() && types.size() < 64) {
+            Class<?> c = queue.poll();
+            List<Class<?>> parents = new ArrayList<>();
+            if (c.getSuperclass() != null) {
+                parents.add(c.getSuperclass());
+            }
+            parents.addAll(List.of(c.getInterfaces()));
+            for (Class<?> p : parents) {
+                if (types.putIfAbsent(p.getName(), p) == null) {
+                    queue.add(p);
+                }
+            }
+        }
+        return types;
+    }
+
+    /** Pure listener matcher (exposed for direct unit testing). */
+    public static List<ListenerMethodHit> matchListeners(byte[] classBytes, Set<String> eventTypes) {
+        if (classBytes == null || eventTypes == null || eventTypes.isEmpty() || !contains(classBytes, LISTENER_MARK)) {
+            return List.of();
+        }
+        ListenerScan scan = ClassFileInspector.readEventListeners(classBytes);
+        if (scan == null) {
+            return List.of();
+        }
+        List<ListenerMethodHit> hits = new ArrayList<>();
+        for (ListenerMethod m : scan.methods()) {
+            if (eventTypes.contains(m.eventType())) {
+                hits.add(new ListenerMethodHit(m.name() + m.descriptor(), m.eventType(), m.via()));
+            }
+        }
+        if (scan.legacy()) {
+            // a legacy listener names its event classes in getHandledEventClasses() as class literals; a type that is
+            // only in a method's descriptor or a cast (com.atlassian.event.Event in every handleEvent) names nothing
+            for (String t : eventTypes) {
+                if (scan.classLiterals().contains(t) && !"java.lang.Object".equals(t)) {
+                    hits.add(new ListenerMethodHit("handleEvent(Lcom/atlassian/event/Event;)V", t, "legacy"));
+                }
+            }
+        }
+        return hits.size() <= MAX_MATCHES_PER_CLASS ? List.copyOf(hits) : List.copyOf(hits.subList(0, MAX_MATCHES_PER_CLASS));
+    }
+
+    /**
+     * The bundles wired to the packages of the event and its supertypes (outside java.*), with the bundles that use
+     * atlassian-event's annotations first. A type the host application provides is exported by the system bundle.
+     */
+    private static List<Bundle> listenerBundles(Map<String, Class<?>> types, String eventFqcn, long eventBundleId,
+                                                Function<Bundle, String> pluginKeyForBundle) {
+        Bundle system = systemBundle();
+        Set<Bundle> chosen = new LinkedHashSet<>();
+        for (Map.Entry<String, Class<?>> t : types.entrySet()) {
+            String name = t.getKey();
+            if (name.startsWith("java.")) {
+                continue;
+            }
+            Bundle provider = t.getValue() != null ? OsgiBundleInspector.bundleOf(t.getValue()) : null;
+            if (provider == null && name.equals(eventFqcn)) {
+                provider = OsgiClassResolver.bundleByIdOrClass(eventBundleId, null);
+            }
+            if (provider == null && t.getValue() != null) {
+                provider = system;
+            }
+            int dot = name.lastIndexOf('.');
+            if (provider != null && dot > 0) {
+                chosen.addAll(OsgiBundleInspector.bundlesUsingPackage(provider, name.substring(0, dot)));
+            }
+        }
+        if (chosen.isEmpty()) {
+            return OsgiBundleInspector.selectBundles(null, null, pluginKeyForBundle);
+        }
+        Set<Bundle> eventApiUsers = system == null ? Set.of()
+                : new LinkedHashSet<>(OsgiBundleInspector.bundlesUsingPackage(system, EVENT_API_PACKAGE));
+        List<Bundle> ordered = new ArrayList<>();
+        chosen.stream().filter(eventApiUsers::contains).forEach(ordered::add);
+        chosen.stream().filter(b -> !eventApiUsers.contains(b)).forEach(ordered::add);
+        return ordered;
+    }
+
+    private static Bundle systemBundle() {
+        try {
+            Bundle self = FrameworkUtil.getBundle(OsgiBytecodeScanner.class);
+            BundleContext ctx = self == null ? null : self.getBundleContext();
+            return ctx == null ? null : ctx.getBundle(0);
+        } catch (RuntimeException | LinkageError e) {
+            return null;
+        }
+    }
+
+    static boolean contains(byte[] hay, byte[] needle) {
+        outer:
+        for (int i = 0; i + needle.length <= hay.length; i++) {
+            for (int k = 0; k < needle.length; k++) {
+                if (hay[i + k] != needle[k]) {
+                    continue outer;
+                }
+            }
+            return true;
+        }
+        return false;
     }
 
     public static GrepResult grep(String rawQuery, boolean caseSensitive, boolean includeUtf8,

@@ -30,9 +30,10 @@ final class McpProtocolCatalog {
             "- What an endpoint accepts, returns and who may call it: investigate_operation_context (one call).",
             "- What deployed code does: decompile_source scope=method method=M maxLines=150, not whole classes.",
             "- Where a message or log text comes from: grep_bytecode, then inspect_class outline=true, then find_callers.",
-            "- Callers and implementations: find_callers, find_implementations.",
+            "- Callers and implementations: find_callers, find_implementations. Who handles an event: find_event_listeners.",
             "- Plugin wiring and filters: inspect_plugin view=full, read_bundle_resource, find_servlet_filters.",
             "- Library versions: inspect_class class=C fromBundle=B; its loadedFrom names the copy that bundle runs, its jar and version.",
+            "- Who exports a package, at which version, and which copy bundle B is wired to: inspect_package name=P fromBundle=B.",
             "- This node (version, cluster, heap): get_environment format=brief.",
             "Keep answers small: scope=method, maxLines, maxChars, format=brief.",
             "Several bundles can carry their own copy of a class: trust loadedFrom.servedBy, not the bundle the bytes came from.",
@@ -280,6 +281,13 @@ final class McpProtocolCatalog {
                     Map.of("class", "string", "method", "string", "op", "string", "fromBundle", "integer",
                             "bundleId", "integer", "plugin", "string", "packagePrefix", "string", "limit", "integer"),
                     List.of());
+            tool(j, "find_event_listeners", "Use when you need who handles an event class: @EventListener methods (atlassian-event or Spring) for it or, with includeSupertypes (default), a supertype, and legacy listeners, in the bundles wired to its packages; not for who publishes it (find_callers on its constructor). Returns listener classes and methods; host-application listeners are not listed.",
+                    Map.of("class", "string", "op", "string", "fromBundle", "integer", "bundleId", "integer",
+                            "plugin", "string", "packagePrefix", "string", "includeSupertypes", "boolean", "limit", "integer"),
+                    List.of());
+            tool(j, "inspect_package", "Use when you need who exports a Java package and at which version, who imports each export, which bundles carry a private copy, and (fromBundle=B) which copy bundle B is wired to; no class loading. Not for one class (inspect_class). Returns exporters, private copies, B's view and the package's classes.",
+                    Map.of("name", "string", "fromBundle", "integer", "limit", "integer"),
+                    List.of("name"));
             tool(j, "grep_bytecode", "Use when you need where a log line, error message or other text comes from: searches string constants (includeUtf8=true adds UTF-8 names) across active bundles without decompiling; then inspect_class outline=true and find_callers. Returns matching classes.",
                     Map.of("q", "string", "bundleId", "integer", "plugin", "string", "packagePrefix", "string",
                             "caseSensitive", "boolean", "includeUtf8", "boolean", "limit", "integer"),
@@ -349,7 +357,8 @@ final class McpProtocolCatalog {
     static boolean isKnownSysadminTool(String name) {
         return List.of(
                 "investigate_operation_context", "inspect_operation", "get_dto_schema", "inspect_class",
-                "find_implementations", "find_callers", "grep_bytecode", "decompile_source",
+                "find_implementations", "find_callers", "find_event_listeners", "inspect_package",
+                "grep_bytecode", "decompile_source",
                 "traverse_graph", "search_classes", "inspect_plugin", "list_plugins",
                 "find_servlet_filters", "get_environment", "read_bundle_resource"
         ).contains(name);

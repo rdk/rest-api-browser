@@ -79,6 +79,8 @@ public class OperationSourceHelpersTest {
         assertEquals(403, disabledSrc.inspectClass(null, "java.lang.String", -1L).status());
         assertEquals(403, disabledSrc.searchClasses("String", 10, null).status());
         assertEquals(403, disabledSrc.grepBytecode("hello", false, true, null, null, null, 10).status());
+        assertEquals(403, disabledSrc.findEventListeners(null, "java.lang.String", -1L, true, null, null, null, 10).status());
+        assertEquals(403, disabledSrc.inspectPackage("java.lang", null, 10).status());
         assertEquals(403, disabledSrc.traverseGraph(null, "java.lang.String", -1L, 1, 5, false, true, null, false, null).status());
         assertEquals(403, disabledSrc.inspectResource(1L, null, "plugin.xml", null, null, null, false, 10).status());
         assertEquals(403, disabledSrc.inspectSchema(null, "java.lang.String", -1L, 2, true).status());

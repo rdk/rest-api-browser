@@ -517,6 +517,40 @@ class RabClient:
             ),
         )
 
+    def listeners(
+        self,
+        *,
+        class_name: str = "",
+        op: str = "",
+        from_bundle: Optional[int] = None,
+        bundle_id: Optional[int] = None,
+        plugin: str = "",
+        package_prefix: str = "",
+        include_supertypes: bool = True,
+        limit: int = 50,
+    ) -> Dict[str, Any]:
+        """Classes that listen for an event class (or, by default, one of its supertypes)."""
+        return self.api_json(
+            "GET",
+            "/code/listeners"
+            + _qs(
+                {
+                    "class": class_name,
+                    "op": op,
+                    "fromBundle": from_bundle,
+                    "bundleId": bundle_id,
+                    "plugin": plugin,
+                    "packagePrefix": package_prefix,
+                    "includeSupertypes": None if include_supertypes else False,
+                    "limit": limit,
+                }
+            ),
+        )
+
+    def package(self, name: str, *, from_bundle: Optional[int] = None, limit: int = 100) -> Dict[str, Any]:
+        """One package: exporters and versions, importers, private copies, one bundle's view, its classes."""
+        return self.api_json("GET", "/code/package" + _qs({"name": name, "fromBundle": from_bundle, "limit": limit}))
+
     def grep(
         self,
         q: str,
@@ -752,6 +786,74 @@ def format_callers(data: Dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def format_listeners(data: Dict[str, Any]) -> str:
+    lines = [
+        f"# Listeners of {data.get('event')} (count={data.get('count', 0)}, "
+        f"scannedClasses={data.get('scannedClasses', 0)}, scannedBundles={data.get('scannedBundles', 0)}"
+        + (", truncated" if data.get("truncated") else "")
+        + ")"
+    ]
+    for hit in data.get("results") or []:
+        for m in hit.get("methods") or []:
+            name = str(m.get("method") or "").split("(")[0]
+            lines.append(
+                f"{hit.get('class')}.{name}\tevent={m.get('event')}\tvia={m.get('via')}\t"
+                f"bundle={hit.get('bundleId')}\tplugin={hit.get('plugin') or '-'}"
+            )
+    if data.get("hint"):
+        lines.append(f"hint: {data['hint']}")
+    if data.get("note"):
+        lines.append(f"note: {data['note']}")
+    return "\n".join(lines) + "\n"
+
+
+def _bundle_label(b: Optional[Dict[str, Any]]) -> str:
+    if not b:
+        return "-"
+    return f"{b.get('id')} {b.get('symbolicName') or ''} {b.get('version') or ''}".strip()
+
+
+def format_package(data: Dict[str, Any]) -> str:
+    lines = [f"# Package {data.get('package')}" + (" (JDK)" if data.get("jdk") else "")]
+    for e in data.get("exporters") or []:
+        lib = e.get("library") or {}
+        lib_text = ":".join(x for x in (lib.get("groupId"), lib.get("artifactId"), lib.get("version")) if x)
+        importers = ", ".join(_bundle_label(b) for b in e.get("importedBy") or [])
+        lines.append(
+            f"EXPORT\tversion={e.get('version') or '-'}\tbundle={e.get('bundleId')} {e.get('bundle') or ''}"
+            + ("\thost" if e.get("host") else "")
+            + f"\tplugin={e.get('plugin') or '-'}\timporters={e.get('importers', 0)}"
+            + (f" ({importers})" if importers else "")
+            + (f"\tlibrary={lib_text}" if lib_text else "")
+        )
+    private = data.get("privateCopies") or {}
+    for p in private.get("bundles") or []:
+        lines.append(
+            f"PRIVATE\tbundle={p.get('bundleId')} {p.get('bundle') or ''}\tplugin={p.get('plugin') or '-'}\t"
+            f"classes={p.get('classes')}" + ("\tshadowed" if p.get("shadowed") else "")
+        )
+    if private.get("count", 0) > len(private.get("bundles") or []):
+        lines.append(f"PRIVATE\t... {private['count']} bundles in all")
+    view = data.get("fromBundle")
+    if view:
+        lines.append(
+            f"FROM\tbundle={view.get('bundleId')} {view.get('bundle') or ''}\tsees={view.get('sees')}"
+            + (f"\tprovider={_bundle_label(view.get('provider'))}" if view.get("provider") else "")
+            + (f"\tversion={view['version']}" if view.get("version") else "")
+            + (f"\t{view['note']}" if view.get("note") else "")
+        )
+    classes = data.get("classes")
+    if classes:
+        lines.append(
+            f"CLASSES\tfrom={classes.get('from')}\tcount={classes.get('count')}"
+            + ("\ttruncated" if classes.get("truncated") else "")
+        )
+        lines.extend(f"  {n}" for n in classes.get("names") or [])
+    if data.get("note"):
+        lines.append(f"note: {data['note']}")
+    return "\n".join(lines) + "\n"
+
+
 def format_grep(data: Dict[str, Any]) -> str:
     lines = [f"# Grep {data.get('query')!r} (count={data.get('count', 0)}, scannedClasses={data.get('scannedClasses', 0)})"]
     for hit in data.get("results") or []:
@@ -889,6 +991,19 @@ def build_parser() -> argparse.ArgumentParser:
     pcal.add_argument("--plugin", default="")
     pcal.add_argument("--package-prefix", default="")
     pcal.add_argument("--limit", type=int, default=50)
+
+    plis = sub.add_parser("listeners", help="Find the classes that listen for an event class (sysadmin)")
+    _add_target_args(plis)
+    plis.add_argument("--bundle-id", type=int, default=None)
+    plis.add_argument("--plugin", default="")
+    plis.add_argument("--package-prefix", default="")
+    plis.add_argument("--exact", action="store_true", help="Only listeners of the event's own class, not its supertypes")
+    plis.add_argument("--limit", type=int, default=50)
+
+    ppkg = sub.add_parser("package", help="Exporters, versions, private copies and classes of one Java package (sysadmin)")
+    ppkg.add_argument("--name", required=True, help="Package name, e.g. com.fasterxml.jackson.databind")
+    ppkg.add_argument("--from-bundle", type=int, default=None, help="Say which copy this bundle is wired to")
+    ppkg.add_argument("--limit", type=int, default=100, help="Most class names to list")
 
     pgr = sub.add_parser("grep", help="Search bytecode constant-pool strings & UTF-8 literals")
     pgr.add_argument("q", help="Search string")
@@ -1081,6 +1196,21 @@ def main(argv: Optional[List[str]] = None) -> int:
                 limit=args.limit,
             )
             out = res if args.as_json else format_callers(res)
+        elif args.cmd == "listeners":
+            res = client.listeners(
+                class_name=args.class_name,
+                op=args.op,
+                from_bundle=args.from_bundle,
+                bundle_id=args.bundle_id,
+                plugin=args.plugin,
+                package_prefix=args.package_prefix,
+                include_supertypes=not args.exact,
+                limit=args.limit,
+            )
+            out = res if args.as_json else format_listeners(res)
+        elif args.cmd == "package":
+            res = client.package(args.name, from_bundle=args.from_bundle, limit=args.limit)
+            out = res if args.as_json else format_package(res)
         elif args.cmd == "grep":
             res = client.grep(
                 args.q,
