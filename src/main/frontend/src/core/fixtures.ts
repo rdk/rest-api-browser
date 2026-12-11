@@ -1,3 +1,4 @@
+import type { RunResult } from './responsetext';
 import type { Index, Module, Operation, Summary } from './types';
 
 export function module(id: string, path: string, extra: Partial<Module> = {}): Module {
@@ -42,4 +43,25 @@ export function summary(modules: Module[], extra: Partial<Summary> = {}): Summar
 
 export function index(operations: Operation[], hash = 'h1'): Index {
   return { format: 1, hash, operations };
+}
+
+/** A finished exchange: a JSON answer to a GET, changed by `extra`. */
+export function runResult(extra: Partial<RunResult> = {}): RunResult {
+  return {
+    method: 'GET',
+    url: '/jira/rest/api/2/issue/ABC-1',
+    status: 200,
+    statusText: 'OK',
+    headers: [['Content-Type', 'application/json;charset=UTF-8']],
+    requestHeaders: [['Accept', 'application/json']],
+    contentType: 'application/json;charset=UTF-8',
+    size: 26,
+    truncated: false,
+    kind: 'json',
+    text: '{"id":1234567890123456789}',
+    ok: true,
+    durationMs: 42,
+    sessionExpired: false,
+    ...extra,
+  };
 }

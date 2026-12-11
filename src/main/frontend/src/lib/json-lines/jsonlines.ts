@@ -2,6 +2,8 @@ export interface JsonLine {
   depth: number;
   text: string;
   foldEnd?: number;   // on an opening line: index of its closing line
+  /** XML and HTML only: a line inside a comment or CDATA section, or text between tags (one colour, no tags). */
+  kind?: 'comment' | 'text';
 }
 
 export interface LineModel {
@@ -11,7 +13,7 @@ export interface LineModel {
 const NUMBER = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
 
 /**
- * What scan() meets, in order. `key` is the member's name as written (quotes and escapes included), null in an
+ * What scanner() meets, in order. `key` is the member's name as written (quotes and escapes included), null in an
  * array or at the top; `raw` is the value as written and `start`/`end` are its exact half-open source slice.
  */
 interface Visitor {
@@ -21,10 +23,20 @@ interface Visitor {
   comma(): void;
 }
 
+/**
+ * What a long job answers each time it runs: its value once done, else how far it got (0 to 1). A job runs until it
+ * is done or until `shouldYield` says to stop; it is called again to go on from where it stopped.
+ */
+export type JobStep<T> = { done: true; value: T } | { done: false; progress: number };
+export type Job<T> = (shouldYield?: () => boolean) => JobStep<T>;
+
+// How many values a job reads between two questions to shouldYield: asking the clock is not free.
+const YIELD_EVERY = 1024;
+
 // Reads the text once, checking that it is JSON, and tells the visitor what it meets. It works on the source text
 // rather than on JSON.parse output, so big numbers, escapes, key order and duplicate keys survive unchanged.
-// False when the text is not JSON.
-function scan(text: string, visitor: Visitor): boolean {
+// The job's value is false when the text is not JSON.
+function scanner(text: string, visitor: Visitor): Job<boolean> {
   const n = text.length;
   const arrays: boolean[] = [];   // the containers we are in: true for an array, false for an object
   let i = 0;
@@ -70,62 +82,70 @@ function scan(text: string, visitor: Visitor): boolean {
     return m[0];
   };
 
-  for (;;) {
-    skipWs();
-    let key: string | null = null;
-    if (arrays.length && !arrays[arrays.length - 1]) {
-      if (text[i] !== '"') return false;
-      key = readString();
-      if (key === null) return false;
-      skipWs();
-      if (text[i++] !== ':') return false;
-      skipWs();
-    }
-    const start = i;
-    const c = text[i];
-    if (c === '{' || c === '[') {
-      const close = c === '{' ? '}' : ']';
-      i++;
-      skipWs();
-      if (text[i] === close) {
-        i++;
-        visitor.value(key, c + close, start, i);
-      } else {
-        visitor.open(key, c, start);
-        arrays.push(c === '[');
-        continue;
-      }
-    } else {
-      const scalar = readScalar();
-      if (scalar === null) return false;
-      visitor.value(key, scalar, start, i);
-    }
-
-    // After a complete value: a comma, or close containers until a comma is found.
+  const done = (value: boolean): JobStep<boolean> => ({ done: true, value });
+  return (shouldYield) => {
+    let reads = 0;
     for (;;) {
+      if (shouldYield && ++reads % YIELD_EVERY === 0 && shouldYield()) return { done: false, progress: n ? i / n : 1 };
       skipWs();
-      if (!arrays.length) return i >= n;
-      const t = text[i];
-      if (t === ',') {
-        visitor.comma();
-        i++;
-        break;
+      let key: string | null = null;
+      if (arrays.length && !arrays[arrays.length - 1]) {
+        if (text[i] !== '"') return done(false);
+        key = readString();
+        if (key === null) return done(false);
+        skipWs();
+        if (text[i++] !== ':') return done(false);
+        skipWs();
       }
-      const close = arrays[arrays.length - 1] ? ']' : '}';
-      if (t !== close) return false;
-      i++;
-      arrays.pop();
-      visitor.close(close, i);
+      const start = i;
+      const c = text[i];
+      if (c === '{' || c === '[') {
+        const close = c === '{' ? '}' : ']';
+        i++;
+        skipWs();
+        if (text[i] === close) {
+          i++;
+          visitor.value(key, c + close, start, i);
+        } else {
+          visitor.open(key, c, start);
+          arrays.push(c === '[');
+          continue;
+        }
+      } else {
+        const scalar = readScalar();
+        if (scalar === null) return done(false);
+        visitor.value(key, scalar, start, i);
+      }
+
+      // After a complete value: a comma, or close containers until a comma is found.
+      for (;;) {
+        skipWs();
+        if (!arrays.length) return done(i >= n);
+        const t = text[i];
+        if (t === ',') {
+          visitor.comma();
+          i++;
+          break;
+        }
+        const close = arrays[arrays.length - 1] ? ']' : '}';
+        if (t !== close) return done(false);
+        i++;
+        arrays.pop();
+        visitor.close(close, i);
+      }
     }
-  }
+  };
 }
 
-/** Builds a foldable line model from valid JSON text while keeping numbers, key order and escapes intact. */
-export function buildLines(text: string): LineModel | null {
+/**
+ * The line model of a JSON text as a job (see Job): run it in slices so a big answer never blocks the page. Its value
+ * is null when the text is not JSON.
+ */
+export function linesJob(text: string): Job<LineModel | null> {
   const lines: JsonLine[] = [];
   const open: number[] = [];   // the opening line of each container we are in
   const push = (line: string): number => lines.push({ depth: open.length, text: line }) - 1;
-  const ok = scan(text, {
+  const job = scanner(text, {
     value: (key, raw) => void push(key === null ? raw : key + ': ' + raw),
     open: (key, bracket) => void open.push(push(key === null ? bracket : key + ': ' + bracket)),
     close: (bracket) => {
@@ -134,7 +154,22 @@ export function buildLines(text: string): LineModel | null {
     },
     comma: () => void (lines[lines.length - 1].text += ','),
   });
-  return ok ? { lines } : null;
+  return (shouldYield) => {
+    const step = job(shouldYield);
+    return step.done ? { done: true, value: step.value ? { lines } : null } : step;
+  };
+}
+
+/** Runs a job to its end at once. */
+export function runJob<T>(job: Job<T>): T {
+  const step = job();
+  if (!step.done) throw new Error('A job without shouldYield stopped before its end');
+  return step.value;
+}
+
+/** Builds a foldable line model from valid JSON text while keeping numbers, key order and escapes intact. */
+export function buildLines(text: string): LineModel | null {
+  return runJob(linesJob(text));
 }
 
 /**
@@ -172,7 +207,7 @@ export function maskJson(
   let depth = 0;
   let hidden: { from: number; depth: number } | null = null;   // the container being hidden whole
   const name = (key: string) => (!key.includes('\\') ? key.slice(1, -1) : (JSON.parse(key) as string));   // a string token as written, decoded
-  const ok = scan(text, {
+  const ok = runJob(scanner(text, {
     value: (key, raw, start, end) => {
       if (hidden || key === null || raw === 'null') return;
       if (raw[0] === '"' ? hide(name(key)) && name(raw).trim() !== '' : hideAny(name(key))) cuts.push([start, end]);
@@ -189,7 +224,7 @@ export function maskJson(
       depth--;
     },
     comma: () => undefined,
-  });
+  }));
   if (!ok) return null;
   let out = '';
   let last = 0;

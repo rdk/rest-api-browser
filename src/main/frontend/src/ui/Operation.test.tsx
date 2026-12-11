@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { render } from 'preact';
+import { act } from 'preact/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { module, op, summary } from '../core/fixtures';
 import { clearEscapeStack } from '../lib/overlay';
@@ -129,6 +130,33 @@ describe('ui/OperationView', () => {
     await waitUntil(() => document.querySelector('[data-testid=body]')?.getAttribute('aria-invalid') === 'true');
     expect((document.querySelector('[data-testid=body]') as HTMLTextAreaElement).getAttribute('aria-invalid')).toBe('true');
     expect(document.querySelector('[data-testid=json-check]')?.classList.contains('is-warn')).toBe(true);
+  });
+
+  it('puts Send on its own row under the URL bar and sends with Ctrl+Enter', async () => {
+    const mod = module('jira:api2', 'api/2');
+    const getOp = op('jira:api2', 'GET', 'serverInfo');
+    const run = vi.fn(async () => ({
+      method: 'GET', url: '/jira/rest/api/2/serverInfo', status: 200, statusText: 'OK', ok: true, durationMs: 5,
+      size: 2, truncated: false, kind: 'json' as const, contentType: 'application/json', headers: [], requestHeaders: [],
+      sessionExpired: false, text: '{}',
+    }));
+    const runner = { running: false, abort: vi.fn(), run } as unknown as RequestRunner;
+    act(() => render(
+      <div class="rab-n">
+        <OperationView summary={summary([mod])} op={getOp} module={mod} onDraft={() => undefined} runner={runner}
+                       userStore={new UserStore('test-send', null)} split={0.45} onSplit={() => undefined} />
+      </div>,
+      document.body,
+    ));
+    const send = document.querySelector('[data-testid=send]') as HTMLButtonElement;
+    expect(send.closest('.rab-n-urlbar')).toBeNull();
+    expect(send.parentElement?.getAttribute('data-testid')).toBe('sendbar');
+    const urlbar = document.querySelector('.rab-n-urlbar')!;
+    expect(urlbar.compareDocumentPosition(send) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(document.querySelector('[data-testid=sendbar]')!.textContent).toContain('Ctrl+Enter');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true }));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(run).toHaveBeenCalledTimes(1);
   });
 
   it('renders normal, required, hyphenated, long, and enum parameter rows in the params grid', async () => {

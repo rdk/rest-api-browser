@@ -6,7 +6,8 @@ import type { RunResult } from '../core/responsetext';
 import { createMatcher } from '../core/routes';
 import { formatJson } from '../lib/json-lines';
 import { clearEscapeStack } from '../lib/overlay';
-import { ResponseView } from './Response';
+import { resetResponseTab, ResponseView } from './Response';
+import { unmountAll } from './testing';
 
 const waitUntil = async (fn: () => boolean, ms = 600) => {
   const end = Date.now() + ms;
@@ -19,7 +20,8 @@ const waitUntil = async (fn: () => boolean, ms = 600) => {
 const origClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
 
 afterEach(() => {
-  render(null, document.body);
+  unmountAll();
+  resetResponseTab();
   clearEscapeStack();
   document.body.innerHTML = '';
   if (origClipboard) Object.defineProperty(navigator, 'clipboard', origClipboard);
@@ -106,7 +108,7 @@ describe('ui/ResponseView', () => {
     expect(document.querySelector('[data-testid=session-expired]')).not.toBeNull();
   });
 
-  it('toggles Pretty Wrap, cycles FindBox/useFind matches, switches tabs, and copies formatted text', async () => {
+  it('toggles Reply Wrap, cycles FindBox/useFind matches, switches tabs, and copies formatted text', async () => {
     const writeText = vi.fn(async () => undefined);
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
@@ -127,7 +129,7 @@ describe('ui/ResponseView', () => {
 
     expect(document.querySelector('[data-testid=response-status]')?.textContent?.trim()).toBe('200 OK');
 
-    // Toggle Pretty Wrap on and off
+    // Toggle Reply Wrap on and off
     const wrapBtn = document.querySelector('[data-testid=toggle-wrap]') as HTMLButtonElement;
     wrapBtn.click();
     await waitUntil(() => !!document.querySelector('[data-testid=pretty-wrapped]'));
@@ -157,31 +159,148 @@ describe('ui/ResponseView', () => {
     findInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     await waitUntil(() => findInput.value === '' && !document.querySelector('[data-testid=find-count]'));
 
-    // Copy Pretty content uses textOf format (with trailing newline)
+    // Copy from Reply takes the body formatted (with a trailing newline)
     const copyBtn = document.querySelector('[data-testid=copy-content]') as HTMLButtonElement;
     copyBtn.click();
     await waitUntil(() => writeText.mock.calls.length === 1 && copyBtn.getAttribute('data-state') === 'done');
     expect(writeText).toHaveBeenCalledWith(formatJson(res.text!) + '\n');
 
-    // Tabs: Raw, Response headers, Request headers
-    const tabNamed = (prefix: string) =>
-      [...document.querySelectorAll('.rab-n-tabbar-response [role=tab]')].find((t) => t.textContent?.startsWith(prefix)) as HTMLButtonElement;
+    // Tabs: Stats, Reply, Raw, Request, Export (no Log: not a system administrator)
+    const tabs = () => [...document.querySelectorAll('.rab-n-tabbar-response [role=tab]')].map((t) => t.textContent);
+    expect(tabs()).toEqual(['Stats', 'Reply', 'Raw', 'Request', 'Export']);
+    const tabNamed = (name: string) =>
+      [...document.querySelectorAll('.rab-n-tabbar-response [role=tab]')].find((t) => t.textContent === name) as HTMLButtonElement;
 
     tabNamed('Raw').click();
-    await waitUntil(() => document.querySelector('#rab-n-response-pane')?.textContent?.includes(res.text!) ?? false);
+    await waitUntil(() => !!document.querySelector('[data-testid=raw-facts]'));
     expect(document.querySelector('#rab-n-response-pane')?.textContent).toContain(res.text!);
+    expect(document.querySelector('[data-testid=raw-facts]')?.textContent).toContain('36 characters');
 
-    tabNamed('Response headers').click();
+    tabNamed('Stats').click();
     await waitUntil(() => !!document.querySelector('[data-testid=response-headers]'));
+    expect(document.querySelector('[data-testid=stats-status]')?.textContent).toContain('200 OK');
+    expect(document.querySelector('[data-testid=stats-body]')?.textContent).toContain('Object with 2 keys');
     expect(document.querySelector('[data-testid=response-headers]')?.textContent).toContain('node-a');
+    expect(document.querySelector('[data-testid=toggle-wrap]')).toBeNull();
+    expect(document.querySelector('input[type=search]')).toBeNull();
 
-    tabNamed('Request headers').click();
+    tabNamed('Request').click();
     await waitUntil(() => document.querySelector('[data-testid=browser-header]')?.textContent?.includes('proxy.example') ?? false);
-    expect(document.querySelector('[data-testid=request-header]')?.textContent).toContain('Accept: application/json');
+    expect(document.querySelector('[data-testid=request-line]')?.textContent).toContain('/jira/rest/api/2/serverInfo');
+    expect(document.querySelector('[data-testid=request-header]')?.textContent).toContain('Accept');
     expect(document.querySelector('[data-testid=browser-header]')?.textContent).toContain('X-Forwarded-Host: proxy.example');
+
+    tabNamed('Export').click();
+    await waitUntil(() => !!document.querySelector('[data-testid=export-preview]'));
+    expect(document.querySelector('[data-testid=export-preview]')?.textContent).toContain('## GET /jira/rest/api/2/serverInfo → 200 OK');
+    expect(document.querySelector('[data-testid=copy-content]')).toBeNull();
   });
 
-  it('renders clickable same-origin /rest/... links in Pretty JSON and ignores cross-origin links', async () => {
+  it('opens the next answer on the tab chosen last', async () => {
+    const props = { running: false, onCancel: vi.fn(), maximized: false, onMaximize: vi.fn(), baseUrl: '/jira' };
+    render(<div class="rab-n"><ResponseView result={jsonResult()} {...props} /></div>, document.body);
+    expect(document.querySelector('[role=tab][aria-selected=true]')?.textContent).toBe('Reply');
+    ([...document.querySelectorAll('[role=tab]')].find((t) => t.textContent === 'Stats') as HTMLButtonElement).click();
+    await waitUntil(() => !!document.querySelector('[data-testid=response-stats]'));
+    unmountAll();
+    render(<div class="rab-n"><ResponseView result={jsonResult({ status: 404, statusText: 'Not Found' })} {...props} /></div>, document.body);
+    expect(document.querySelector('[role=tab][aria-selected=true]')?.textContent).toBe('Stats');
+    expect(document.querySelector('[data-testid=stats-status]')?.textContent).toContain('404');
+  });
+
+  it('hides the request\'s secrets until asked, and Copy follows', async () => {
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ headers: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } })));
+    const res = jsonResult({
+      url: '/jira/rest/api/2/serverInfo?token=s3cret',
+      requestHeaders: [['Accept', 'application/json'], ['Authorization', 'Bearer abc']],
+      request: { pathParams: [], bodyKind: 'none' },
+    });
+    render(<div class="rab-n"><ResponseView result={res} running={false} onCancel={vi.fn()} maximized={false} onMaximize={vi.fn()} baseUrl="/jira" /></div>, document.body);
+    ([...document.querySelectorAll('[role=tab]')].find((t) => t.textContent === 'Request') as HTMLButtonElement).click();
+    await waitUntil(() => !!document.querySelector('[data-testid=request-reveal]'));
+    const pane = () => document.querySelector('[data-testid=request-view]')?.textContent ?? '';
+    expect(pane()).not.toContain('Bearer abc');
+    expect(pane()).not.toContain('s3cret');
+
+    const copy = () => document.querySelector('[data-testid=copy-content]') as HTMLButtonElement;
+    copy().click();
+    await waitUntil(() => writeText.mock.calls.length === 1);
+    expect(writeText.mock.calls[0]).toEqual([expect.stringContaining('Authorization: (hidden)')]);
+
+    (document.querySelector('[data-testid=request-reveal]') as HTMLInputElement).click();
+    await waitUntil(() => pane().includes('Bearer abc'));
+    expect(pane()).toContain('s3cret');
+    copy().click();
+    await waitUntil(() => writeText.mock.calls.length === 2);
+    expect(writeText.mock.calls[1]).toEqual([expect.stringContaining('Authorization: Bearer abc')]);
+  });
+
+  it('shows the Log tab to a system administrator for a tagged request and reads its lines', async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (String(url).includes('/rest/restbrowser/1/log')) {
+        return new Response(JSON.stringify({
+          request: 'abcdef0123456789', known: true, running: false, done: true, file: 'atlassian-jira.log', matchedBy: 'thread', next: 300,
+          entries: [
+            { level: 'WARN', time: 1, text: '2026-12-10 12:00:00,000 exec-1 WARN slow query' },
+            { level: 'ERROR', time: 2, text: '2026-12-10 12:00:00,100 exec-1 ERROR boom\n\tat a.B(B.java:1)' },
+          ],
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      return new Response('{}', { status: 404 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const props = { running: false, onCancel: vi.fn(), maximized: false, onMaximize: vi.fn(), baseUrl: '/jira' };
+    const tagged = jsonResult({ requestId: 'abcdef0123456789' });
+    render(<div class="rab-n"><ResponseView result={tagged} {...props} /></div>, document.body);
+    expect([...document.querySelectorAll('[role=tab]')].map((t) => t.textContent)).not.toContain('Log');
+    render(<div class="rab-n"><ResponseView result={jsonResult()} {...props} sysadmin /></div>, document.body);
+    expect([...document.querySelectorAll('[role=tab]')].map((t) => t.textContent)).not.toContain('Log');
+
+    render(<div class="rab-n"><ResponseView result={tagged} {...props} sysadmin /></div>, document.body);
+    ([...document.querySelectorAll('[role=tab]')].find((t) => t.textContent === 'Log') as HTMLButtonElement).click();
+    await waitUntil(() => document.querySelectorAll('.rab-n-log-entry').length === 2);
+    expect(fetchMock).toHaveBeenCalledWith('/jira/rest/restbrowser/1/log?request=abcdef0123456789', expect.anything());
+    expect(document.querySelector('[data-testid=log-status]')?.textContent).toContain('2 entries from atlassian-jira.log, matched by its thread and time');
+    expect(document.querySelector('.rab-n-log-entry.level-error')?.textContent).toContain('\tat a.B(B.java:1)');
+
+    const level = document.querySelector('[data-testid=log-level]') as HTMLSelectElement;
+    level.value = 'ERROR';
+    level.dispatchEvent(new Event('change', { bubbles: true }));
+    await waitUntil(() => document.querySelectorAll('.rab-n-log-entry').length === 1);
+    expect(document.querySelectorAll('.rab-n-log-entry')).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);   // done: no more polling
+  });
+
+  it('formats XML with colors, and says when it is not well-formed', async () => {
+    const props = { running: false, onCancel: vi.fn(), maximized: false, onMaximize: vi.fn(), baseUrl: '/jira' };
+    const xml = '<a x="1"><b>t</b></a>';
+    render(<div class="rab-n"><ResponseView result={jsonResult({ kind: 'xml', contentType: 'application/xml', text: xml, size: xml.length })} {...props} /></div>, document.body);
+    await waitUntil(() => !!document.querySelector('.rab-n-syn-tag'));
+    expect(document.querySelector('.rab-n-syn-attr')?.textContent).toBe('x');
+    expect(document.querySelector('[data-testid=reply-failed]')).toBeNull();
+
+    const bad = '<a><b></a>';
+    render(<div class="rab-n"><ResponseView result={jsonResult({ kind: 'xml', contentType: 'application/xml', text: bad, size: bad.length })} {...props} /></div>, document.body);
+    await waitUntil(() => !!document.querySelector('[data-testid=reply-failed]'));
+    expect(document.querySelector('[data-testid=reply-failed]')?.textContent).toContain('not well-formed XML');
+    expect(document.querySelector('#rab-n-response-pane')?.textContent).toContain(bad);
+  });
+
+  it('formats a big body in slices, showing progress meanwhile', async () => {
+    const items = Array.from({ length: 20_000 }, (_, i) => ({ id: i, name: 'item ' + i, tags: ['a', 'b'] }));
+    const text = JSON.stringify(items);
+    expect(text.length).toBeGreaterThan(512 * 1024);
+    const props = { running: false, onCancel: vi.fn(), maximized: false, onMaximize: vi.fn(), baseUrl: '/jira' };
+    render(<div class="rab-n"><ResponseView result={jsonResult({ text, size: text.length })} {...props} /></div>, document.body);
+    expect(document.querySelector('[data-testid=reply-progress]')?.textContent).toContain('Formatting');
+    await waitUntil(() => !!document.querySelector('.rab-n-code-pretty') && !document.querySelector('[data-testid=reply-progress]'), 5000);
+    expect(document.querySelector('[data-testid=reply-progress]')).toBeNull();
+    expect(document.querySelector('.rab-n-code-pretty')).not.toBeNull();
+  });
+
+  it('renders clickable same-origin /rest/... links in Reply JSON and ignores cross-origin links', async () => {
     const sm = summary([module('jira:api2', 'api/2')]);
     const issueOp = op('jira:api2', 'GET', 'issue/{id}');
     const matcher = createMatcher(sm, index([issueOp]));

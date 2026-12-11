@@ -135,6 +135,28 @@ test.describe('Offline mock harness UI & code intelligence', () => {
     await page.getByTestId('full-value-close').click();
     await expect(page.getByTestId('full-value-dialog')).toHaveCount(0);
 
+    // The response's other tabs: Stats, Raw, Request, Log (a system administrator's tagged request), Export
+    const responseTab = (name: string) => page.locator('.rab-n-tabbar-response [role="tab"]', { hasText: new RegExp(`^${name}$`) });
+    await expect(page.locator('.rab-n-tabbar-response [role="tab"]')).toHaveText(['Stats', 'Reply', 'Raw', 'Request', 'Log', 'Export']);
+    await responseTab('Stats').click();
+    await expect(page.getByTestId('stats-status')).toContainText('200 OK');
+    await expect(page.getByTestId('response-headers')).toBeVisible();
+    await responseTab('Raw').click();
+    await expect(page.getByTestId('raw-facts')).toContainText('characters');
+    await responseTab('Request').click();
+    await expect(page.getByTestId('request-line')).toContainText('/ctx/rest/api/2/serverInfo');
+    await expect(page.getByTestId('browser-headers')).toContainText('X-Mock-Harness');
+    await responseTab('Log').click();
+    await expect(page.locator('.rab-n-log-entry')).toHaveCount(2);
+    await expect(page.getByTestId('log-status')).toContainText('2 entries from atlassian-jira.log');
+    await responseTab('Export').click();
+    await expect(page.getByTestId('export-preview')).toContainText('GET /ctx/rest/api/2/serverInfo');
+    await page.getByTestId('export-format-har').check();
+    await expect(page.getByTestId('export-preview')).toContainText('"version": "1.2"');
+    const [harDl] = await Promise.all([page.waitForEvent('download'), page.getByTestId('export-download').click()]);
+    expect(harDl.suggestedFilename()).toBe('exchange.har');
+    await responseTab('Reply').click();
+
     // Export module OpenAPI 3.1 JSON
     const [dl] = await Promise.all([
       page.waitForEvent('download'),

@@ -16,13 +16,16 @@ import json
 import os
 import ssl
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from typing import Any, Dict, List, Optional, Tuple, Union
 
 REST_PREFIX = "/rest/restbrowser/1"
 XSRF_HEADER = {"X-Atlassian-Token": "no-check"}
+REQUEST_ID_HEADER = "X-RAB-Request-Id"
 DEFAULT_MAX_CHARS = 6000
 
 
@@ -663,6 +666,48 @@ class RabClient:
     def echo(self) -> Dict[str, Any]:
         return self.api_json("GET", "/echo")
 
+    def request_log(self, request_id: str, *, after: Optional[int] = None) -> Dict[str, Any]:
+        """One page of the log lines this node wrote while serving a request sent with X-RAB-Request-Id."""
+        return self.api_json("GET", "/log" + _qs({"request": request_id, "after": after}))
+
+    def traced_get(self, path: str) -> Tuple[str, int]:
+        """Sends a GET to a path of this instance with a fresh X-RAB-Request-Id; returns (id, status).
+
+        Only GET, and only to this instance: an absolute URL on another host is refused, so the
+        credentials never leave it."""
+        if path.startswith(("http://", "https://")):
+            if not (path == self.base_url or path.startswith(self.base_url + "/")):
+                raise ValueError("traced requests go only to this instance's base URL")
+        elif not path.startswith("/"):
+            raise ValueError("pass a path starting with / (for example /rest/api/2/myself)")
+        rid = uuid.uuid4().hex
+        status, _hdrs, _raw = self.request_raw(
+            "GET", path, accept="application/json, */*;q=0.5", extra_headers={REQUEST_ID_HEADER: rid}
+        )
+        return rid, status
+
+    def follow_log(
+        self, request_id: str, *, polls: int = 10, interval: float = 1.0, sleep: Any = time.sleep
+    ) -> Dict[str, Any]:
+        """Reads the request's log page by page until the node says it is done (or after `polls` pages)."""
+        entries: List[Any] = []
+        after: Optional[int] = None
+        last: Dict[str, Any] = {}
+        for i in range(max(1, polls)):
+            page = self.request_log(request_id, after=after)
+            last = page
+            entries.extend(page.get("entries") or [])
+            if page.get("done") or page.get("known") is False:
+                break
+            nxt = page.get("next")
+            if isinstance(nxt, int):
+                after = nxt
+            if i + 1 < polls:
+                sleep(interval)
+        out = dict(last)
+        out["entries"] = entries
+        return out
+
     def mcp(
         self, rpc_method: str, params: Optional[Dict[str, Any]] = None, *, rpc_id: int = 1
     ) -> Dict[str, Any]:
@@ -714,6 +759,26 @@ def format_grep(data: Dict[str, Any]) -> str:
             f"{hit.get('class')}\tbundle={hit.get('bundleId')}\tplugin={hit.get('plugin') or '-'}\t"
             f"{' | '.join(hit.get('matches') or [])}"
         )
+    return "\n".join(lines) + "\n"
+
+
+def format_log(data: Dict[str, Any], status: Optional[int] = None) -> str:
+    head = [f"# Log of request {data.get('request')}"]
+    if status is not None:
+        head.append(f"answered {status}")
+    for key, label in (("node", "node"), ("matchedBy", "matched by"), ("file", "file")):
+        if data.get(key):
+            head.append(f"{label} {data.get(key)}")
+    if data.get("done") is False:
+        head.append("still running")
+    lines = [" · ".join(head)]
+    if data.get("note"):
+        lines.append(f"Note: {data.get('note')}")
+    entries = data.get("entries") or []
+    if not entries and data.get("known") is not False:
+        lines.append("(no log lines)")
+    for e in entries:
+        lines.append(f"{e.get('level') or '-'}\t{e.get('time') or ''}\t{e.get('text') or ''}")
     return "\n".join(lines) + "\n"
 
 
@@ -880,6 +945,13 @@ def build_parser() -> argparse.ArgumentParser:
     pflt.add_argument("--max-chars", type=int, dest="sub_max_chars", default=None)
 
     sub.add_parser("echo", help="Echo server-visible headers with credentials redacted")
+
+    plog = sub.add_parser("log", help="Log lines one request wrote on its node (sysadmin)")
+    plog_target = plog.add_mutually_exclusive_group(required=True)
+    plog_target.add_argument("--request", dest="request_id", default=None, help="The X-RAB-Request-Id the request was sent with")
+    plog_target.add_argument("--get", dest="get_path", default=None, help="Send a GET to this path with a fresh id, then read its log")
+    plog.add_argument("--polls", type=int, default=10, help="Pages to read at most while the request still runs")
+    plog.add_argument("--max-chars", type=int, dest="sub_max_chars", default=None)
 
     pmcp = sub.add_parser("mcp", help="Invoke built-in read-only MCP JSON-RPC endpoint")
     pmcp.add_argument("rpc_method", help="JSON-RPC method (e.g. tools/list, tools/call, resources/read)")
@@ -1068,6 +1140,13 @@ def main(argv: Optional[List[str]] = None) -> int:
             )
         elif args.cmd == "echo":
             out = client.echo()
+        elif args.cmd == "log":
+            status: Optional[int] = None
+            rid = args.request_id
+            if args.get_path:
+                rid, status = client.traced_get(args.get_path)
+            res = client.follow_log(rid, polls=args.polls)
+            out = res if args.as_json else format_log(res, status)
         elif args.cmd == "mcp":
             params: Optional[Dict[str, Any]] = json.loads(args.params) if args.params else None
             if params is None:

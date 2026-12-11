@@ -195,6 +195,17 @@
   --rab-find-match: var(--ds-background-accent-yellow-subtlest, #fff7d6);
   --rab-find-current: var(--ds-background-accent-yellow-subtler, #f8e6a0);
 
+  /* Syntax colors of the Reply view (JSON, XML, HTML), from the same accents as the Java code view (a product in
+     dark mode defines the dark ones) */
+  --rab-syn-key: var(--ds-text-accent-purple, #5e4db2);
+  --rab-syn-str: var(--ds-text-accent-green, #216e4e);
+  --rab-syn-num: var(--ds-text-accent-teal, #206a83);
+  --rab-syn-lit: var(--ds-text-accent-magenta, #943d73);
+  --rab-syn-tag: var(--ds-text-accent-blue, #0055cc);
+  --rab-syn-attr: var(--ds-text-accent-orange, #a54800);
+  --rab-syn-punct: var(--rab-subtlest);
+  --rab-syn-comment: var(--rab-subtlest);
+
   /* Centralized stacking layers within the app (topbar dropdowns sit above cards, overlays above modals) */
   --rab-z-splitter: 10;
   --rab-z-card: 100;

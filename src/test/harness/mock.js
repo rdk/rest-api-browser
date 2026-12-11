@@ -364,9 +364,26 @@
     }
 
     var isSysadminOnly = sub.indexOf('/code/') === 0 || sub === '/catalog/details'
-      || sub === '/catalog/details/source' || sub === '/environment';
+      || sub === '/catalog/details/source' || sub === '/environment' || sub === '/log';
     if (isSysadminOnly && !sysadmin) {
       return jsonResponse({ error: 'system-admin-only', hint: 'Requires SYSTEM_ADMIN.' }, 403);
+    }
+
+    if (sub === '/log' && method === 'GET') {
+      return jsonResponse({
+        request: sp.get('request'),
+        node: 'MOCK-NODE-1',
+        known: true,
+        running: false,
+        done: true,
+        file: 'atlassian-jira.log',
+        next: 2048,
+        matchedBy: 'request-id',
+        entries: [
+          { level: 'INFO', time: Date.now() - 20, text: '2026-12-10 12:00:00,000+0000 http-nio-8080-exec-1 INFO admin 720x1x1 - /rest/api/2/serverInfo [c.e.mock.ServerInfoResource] Mock server info read' },
+          { level: 'WARN', time: Date.now() - 10, text: '2026-12-10 12:00:00,010+0000 http-nio-8080-exec-1 WARN admin 720x1x1 - /rest/api/2/serverInfo [c.e.mock.Cache] Cache miss\n\tat com.example.mock.Cache.get(Cache.java:42)' },
+        ],
+      });
     }
 
     if (sub === '/environment' && method === 'GET') {

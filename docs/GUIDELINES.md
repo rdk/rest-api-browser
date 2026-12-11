@@ -11,8 +11,10 @@ helper or a CSS token behind it; use those rather than solving the same problem 
   [PLAYWRIGHT-GUIDELINES.md](PLAYWRIGHT-GUIDELINES.md)). The zero-dependency CDP scripts
   ([ui.js](../src/test/product/ui.js), [ui_next.js](../src/test/product/ui_next.js)) are frozen as emergency fallbacks
   for npm-free hosts; do not duplicate new test assertions into them.
-- What a tab shows, copies and downloads comes from one function (`textOf` in `core/responsetext.ts`), so the three never
-  differ.
+- What a tab shows, copies and downloads comes from one function (`textOf` and `downloadOf` in
+  `core/responseviews.ts`), so the three never differ. Credentials stay masked there unless the user reveals them.
+- Formatting a large answer must not freeze the page: line models are built as time-sliced jobs (`Job<T>` in
+  `lib/json-lines`, about 8 ms a slice, synchronous below 512 KiB) and show their progress; no Web Worker.
 
 ## State, effects, listeners
 

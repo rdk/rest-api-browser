@@ -237,6 +237,9 @@ export function OperationHeader({
             text={() => absolute(built.url)}
           />
         </div>
+      </div>
+      {/* Send has a row of its own: the URL keeps the header's whole width, and Send stays put whatever its length. */}
+      <div class="rab-n-sendbar" data-testid="sendbar">
         {running ? (
           <button
             class="rab-n-button rab-n-cancel-btn"
@@ -272,6 +275,9 @@ export function OperationHeader({
             Send {method}
           </button>
         )}
+        <span class="rab-n-sendbar-hint" aria-hidden="true">
+          {running ? <><kbd>Esc</kbd> cancels</> : <><kbd>Ctrl</kbd>+<kbd>Enter</kbd> sends from anywhere</>}
+        </span>
         {max === 'top' && (running || draft.result) && (
           <button class="rab-n-max-status" data-testid="max-status" aria-live="polite"
                   {...tipProps({

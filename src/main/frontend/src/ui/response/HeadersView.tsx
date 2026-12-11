@@ -15,10 +15,10 @@ export function ResponseHeadersView({ headers }: { headers: [string, string][] }
 }
 
 /**
- * The request's headers: those the app set, then those the browser and proxies added, as the server received them
- * for a copy of the request (the echo resource), with cookie values and credentials hidden.
+ * The headers the browser and proxies added to the request, as the server received them for a copy of the request
+ * (the echo resource, asked when this view first shows), with cookie values and credentials hidden.
  */
-export function RequestHeadersView({ result, baseUrl }: { result: RunResult; baseUrl: string }) {
+export function BrowserHeadersView({ result, baseUrl }: { result: RunResult; baseUrl: string }) {
   const [echo, setEcho] = useState<[string, string][] | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -31,14 +31,9 @@ export function RequestHeadersView({ result, baseUrl }: { result: RunResult; bas
       live = false;
     };
   }, [result, baseUrl]);
-  const own = result.requestHeaders ?? [];
   const added = addedHeaders(result, echo ?? []);
   return (
-    <div class="rab-n-headers" data-testid="request-headers" tabIndex={0}>
-      <div class="rab-n-headers-group">Set by the app <span class="rab-n-headers-count">{own.length}</span></div>
-      {own.map(([k, v], i) => (
-        <div class="rab-n-header-row" key={'a' + i} data-testid="request-header"><span class="rab-n-header-name">{k}:</span> {v}</div>
-      ))}
+    <div class="rab-n-headers rab-n-headers-browser" data-testid="browser-headers">
       <div class="rab-n-headers-group">
         Added by the browser and on the way {echo && <span class="rab-n-headers-count">{added.length}</span>}
       </div>

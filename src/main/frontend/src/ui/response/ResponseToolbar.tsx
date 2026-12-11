@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { statusInfo } from '../../core/explain';
-import { downloadOf, textOf, type ResponseViewKind } from '../../core/responsetext';
+import type { ResponseViewKind, TextOptions } from '../../core/responsetext';
+import { downloadOf, textOf } from '../../core/responseviews';
 import { tipProps } from '../../core/uitips';
 import { copyText, download, plural, useFlash } from '../bits';
 import { fetchEcho, type RunResult } from '../runner';
@@ -16,9 +17,17 @@ export function StatusTip({ status, statusText }: { status: number; statusText: 
   );
 }
 
+/** What the toolbar's Copy and Download take from the open tab, in words. */
+function whatOf(view: ResponseViewKind, formatted: boolean, reveal: boolean): string {
+  if (view === 'stats') return 'the stats and the response\'s headers';
+  if (view === 'request') return reveal ? 'the request, hidden values shown' : 'the request, secrets hidden';
+  if (view === 'reply') return formatted ? 'the body, formatted' : 'the body';
+  return 'the body as received';
+}
+
 /** Copies what the open tab shows as text; safe against unmount or switching operations mid-echo fetch. */
-export function CopyContentButton({ view, result, baseUrl, formatted }: {
-  view: ResponseViewKind; result: RunResult; baseUrl: string; formatted: boolean;
+export function CopyContentButton({ view, result, baseUrl, formatted, options = {} }: {
+  view: ResponseViewKind; result: RunResult; baseUrl: string; formatted: boolean; options?: TextOptions;
 }) {
   const [state, setState] = useState<'idle' | 'done' | 'failed'>('idle');
   const flash = useFlash<'done' | 'failed'>(setState);
@@ -32,10 +41,9 @@ export function CopyContentButton({ view, result, baseUrl, formatted }: {
     };
   }, []);
 
-  const body = view === 'pretty' || view === 'raw';
+  const body = view === 'reply' || view === 'raw';
   const off = body && (result.size === 0 || result.kind === 'binary');
-  const what = view === 'headers' ? 'the response\'s headers' : view === 'sent' ? 'the request\'s headers'
-    : formatted ? 'the body, formatted' : 'the body';
+  const what = whatOf(view, formatted, !!options.reveal);
   const label = off ? (result.kind === 'binary' ? 'A binary body cannot be copied: download it' : 'Nothing to copy: the body is empty')
     : state === 'done' ? 'Copied' : state === 'failed' ? 'The browser did not allow copying' : 'Copy ' + what;
   return (
@@ -43,7 +51,7 @@ export function CopyContentButton({ view, result, baseUrl, formatted }: {
             data-testid="copy-content" data-state={state}
             {...tipProps({ title: 'Copy content', body: label, tone: off ? 'warn' : undefined })}
             onClick={async () => {
-              const text = await textOf(view, result, baseUrl, fetchEcho);
+              const text = await textOf(view, result, baseUrl, fetchEcho, options);
               if (!mounted.current || current.current.view !== view || current.current.result !== result) return;
               flash(text !== null && (await copyText(text)) ? 'done' : 'failed');
             }}>
@@ -67,10 +75,10 @@ export function CopyContentButton({ view, result, baseUrl, formatted }: {
 }
 
 /** Downloads what the open tab shows; safe against unmount or switching operations mid-echo fetch. */
-export function DownloadButton({ view, result, baseUrl, formatted }: {
-  view: ResponseViewKind; result: RunResult; baseUrl: string; formatted: boolean;
+export function DownloadButton({ view, result, baseUrl, formatted, options = {} }: {
+  view: ResponseViewKind; result: RunResult; baseUrl: string; formatted: boolean; options?: TextOptions;
 }) {
-  const empty = (view === 'pretty' || view === 'raw') && result.size === 0;
+  const empty = (view === 'reply' || view === 'raw') && result.size === 0;
   const mounted = useRef(true);
   const current = useRef({ view, result });
   current.current = { view, result };
@@ -81,14 +89,13 @@ export function DownloadButton({ view, result, baseUrl, formatted }: {
     };
   }, []);
 
-  const what = view === 'headers' ? 'the response\'s headers' : view === 'sent' ? 'the request\'s headers'
-    : formatted ? 'the body, formatted' : 'the body as received';
+  const what = view === 'reply' && !formatted ? 'the body as received' : whatOf(view, formatted, !!options.reveal);
   const label = empty ? 'Nothing to download: the body is empty' : 'Download ' + what;
   return (
     <button class="rab-n-tool" disabled={empty} aria-label={label} data-testid="download"
             {...tipProps({ title: 'Download', body: label, tone: empty ? 'warn' : undefined })}
             onClick={async () => {
-              const file = await downloadOf(view, result, baseUrl, fetchEcho);
+              const file = await downloadOf(view, result, baseUrl, fetchEcho, options);
               if (mounted.current && file && current.current.view === view && current.current.result === result) {
                 download(file.blob, file.name);
               }

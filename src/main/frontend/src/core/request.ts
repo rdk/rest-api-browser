@@ -72,6 +72,16 @@ export function setHeader(headers: Record<string, string>, name: string, value: 
 export type UrlKind = PartKind | 'base' | 'value' | 'qsep' | 'qname' | 'qvalue' | 'mname' | 'mvalue';
 export interface UrlPart { text: string; kind: UrlKind; }
 
+/** The operation's path templates with the values filled in for them (as typed; blank ones left out), in URL order. */
+export function pathParamsOf(op: Operation, values: RequestValues): [string, string][] {
+  const out: [string, string][] = [];
+  for (const t of findTemplates(trimOpPath(op.path))) {
+    const raw = own(values.path, t.name);
+    if (!isBlank(raw)) out.push([t.name, raw!]);
+  }
+  return out;
+}
+
 /**
  * The request URL in parts; joined, they are the URL buildRequest sends. `missing` names the required path values
  * that are empty or blank. Only the parameters the operation declares are in it (path templates count as declared).

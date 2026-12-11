@@ -1,6 +1,7 @@
+import type { ComponentChildren } from 'preact';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { createPortal, memo } from 'preact/compat';
-import { find, visibleLines, type JsonLine, type LineModel } from '../../lib/json-lines';
+import { find, jsonLineTokens, visibleLines, xmlLineTokens, type JsonLine, type LineModel, type Tok } from '../../lib/json-lines';
 import { extractRestLink } from '../../core/jsonlinks';
 import { extractPrettyLineMeta, indexIn } from '../../core/responsetext';
 import type { Matcher, RouteMatch } from '../../core/routes';
@@ -84,10 +85,37 @@ function FullValueDialog({ app, lineIndex, lineText, onClose }: {
   return app ? createPortal(modal, app) : modal;
 }
 
+/** The language of a line model, for its colours: JSON members, or XML and HTML tags. */
+export type LinesLang = 'json' | 'xml' | 'html';
+
+/**
+ * A line's pieces, each in its colour; `link` replaces the characters from `start` to `end` with a node (a REST link
+ * found in a JSON value), cutting the pieces it falls in.
+ */
+function Colored({ toks, link }: { toks: Tok[]; link?: { start: number; end: number; node: ComponentChildren } }) {
+  const out: ComponentChildren[] = [];
+  let at = 0;
+  const piece = (t: Tok, s: string, key: string) => out.push(t.k === 'punct' || t.k === 'text' ? s : <span key={key} class={'rab-n-syn-' + t.k}>{s}</span>);
+  toks.forEach((t, i) => {
+    const from = at;
+    const to = at + t.s.length;
+    at = to;
+    if (!link || to <= link.start || from >= link.end) {
+      piece(t, t.s, 't' + i);
+      return;
+    }
+    if (from < link.start) piece(t, t.s.slice(0, link.start - from), 'a' + i);
+    if (from <= link.start) out.push(<span key="link">{link.node}</span>);
+    if (to > link.end) piece(t, t.s.slice(link.end - from), 'b' + i);
+  });
+  return <>{out}</>;
+}
+
 const JsonLineRow = memo(function JsonLineRow({
   index, line, lineCount, folded, closing, isMatch, isCurrent, onToggle, onInspectLine,
-  baseUrl, matcher, onFollowRestLink,
+  baseUrl, matcher, onFollowRestLink, lang = 'json',
 }: {
+  lang?: LinesLang;
   index: number;
   line: JsonLine;
   lineCount: number;
@@ -105,11 +133,14 @@ const JsonLineRow = memo(function JsonLineRow({
   const text = line.text.trimStart();
   const cut = text.length > PRETTY_LINE;
   const linkHit = useMemo(
-    () => (matcher && onFollowRestLink && !cut
+    () => (lang === 'json' && matcher && onFollowRestLink && !cut
       ? extractRestLink(text, matcher, baseUrl, typeof location !== 'undefined' ? location.origin : undefined)
       : null),
-    [text, cut, matcher, onFollowRestLink, baseUrl],
+    [text, cut, matcher, onFollowRestLink, baseUrl, lang],
   );
+  const shown = cut ? text.slice(0, PRETTY_LINE) : text;
+  // only the rows on screen are split into colours: the cost follows the screen, not the body
+  const toks = useMemo(() => (lang === 'json' ? jsonLineTokens(shown) : xmlLineTokens(shown, line.kind)), [shown, lang, line.kind]);
   return (
     <div class={'rab-n-line' + (isMatch ? ' match' : '') + (isCurrent ? ' current' : '')}>
       <span class="rab-n-fold">
@@ -120,24 +151,27 @@ const JsonLineRow = memo(function JsonLineRow({
         )}
       </span>
       <span class="rab-n-code-text" style={{ paddingLeft: line.depth * 2 + 'ch' }}>
-        {cut ? text.slice(0, PRETTY_LINE) : linkHit ? (
-          <>
-            {text.slice(0, linkHit.start)}
-            <button
-              type="button"
-              class="rab-n-json-link"
-              data-testid="json-rest-link"
-              onClick={() => onFollowRestLink!(linkHit.match.op, linkHit.match)}
-              {...tipProps({
-                title: 'Open REST operation',
-                body: `Open ${linkHit.match.op.method} ${linkHit.match.op.path} with parameters prefilled (does not send).`,
-              })}
-            >
-              {text.slice(linkHit.start, linkHit.end)}
-            </button>
-            {text.slice(linkHit.end)}
-          </>
-        ) : text}
+        <Colored
+          toks={toks}
+          link={linkHit ? {
+            start: linkHit.start,
+            end: linkHit.end,
+            node: (
+              <button
+                type="button"
+                class="rab-n-json-link"
+                data-testid="json-rest-link"
+                onClick={() => onFollowRestLink!(linkHit.match.op, linkHit.match)}
+                {...tipProps({
+                  title: 'Open REST operation',
+                  body: `Open ${linkHit.match.op.method} ${linkHit.match.op.path} with parameters prefilled (does not send).`,
+                })}
+              >
+                {text.slice(linkHit.start, linkHit.end)}
+              </button>
+            ),
+          } : undefined}
+        />
         {cut && (
           <span class="rab-n-folded">
             … {(text.length - PRETTY_LINE).toLocaleString()} more characters{' '}
@@ -157,8 +191,9 @@ const JsonLineRow = memo(function JsonLineRow({
   );
 });
 
-/** Folding lossless JSON viewer over a flat line model. */
-export function JsonView({ model, needle, step, onFound, wrap = false, baseUrl, matcher, onFollowRestLink }: {
+/** Folding lossless viewer over a flat line model: JSON, or XML and HTML formatted into lines, in colour. */
+export function JsonView({ model, needle, step, onFound, wrap = false, baseUrl, matcher, onFollowRestLink, lang = 'json' }: {
+  lang?: LinesLang;
   model: LineModel;
   needle: string;
   step: Step;
@@ -240,6 +275,7 @@ export function JsonView({ model, needle, step, onFound, wrap = false, baseUrl, 
                   baseUrl={baseUrl}
                   matcher={matcher}
                   onFollowRestLink={onFollowRestLink}
+                  lang={lang}
                 />
               </div>
             );
@@ -274,6 +310,7 @@ export function JsonView({ model, needle, step, onFound, wrap = false, baseUrl, 
                 baseUrl={baseUrl}
                 matcher={matcher}
                 onFollowRestLink={onFollowRestLink}
+                lang={lang}
               />
             );
           }}

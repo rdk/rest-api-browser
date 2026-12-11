@@ -472,11 +472,7 @@ export const plural = (n: number, one: string, many = one + 's') => `${n.toLocal
 /** A link target that is safe to open: http(s) only, never javascript: or data: (plugin descriptors are not trusted). */
 export const safeHref = (url?: string) => (url && /^https?:\/\//i.test(url.trim()) ? url.trim() : undefined);
 
-export function formatBytes(n: number): string {
-  if (n < 1024) return n + ' B';
-  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
-  return (n / 1024 / 1024).toFixed(1) + ' MB';
-}
+export { formatBytes } from '../core/responsestats';
 
 export function download(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);

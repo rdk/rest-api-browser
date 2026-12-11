@@ -237,15 +237,15 @@ const ODD = 'no such?#%&$&', ODD_ENCODED = 'no%20such%3F%23%25%26%24%26';
         await b.shot(path.join(SHOTS, `${PRODUCT}-next-2-response.png`));
         const numbers = await b.evaluate(`document.querySelectorAll('[data-testid=response] .rab-n-gutter').length`);
         const responseTab = name => b.evaluate(`([...document.querySelectorAll('[data-testid=response] [role=tab]')].find(t => t.textContent.startsWith(${q(name)})) || {}).click?.(), true`);
-        await responseTab('Response headers');
+        await responseTab('Stats');
         const received = await b.waitFor(`document.querySelectorAll('[data-testid=response-headers] .rab-n-header-row').length > 0`, 3000);
-        await responseTab('Request headers');
+        await responseTab('Request');
         await b.waitFor(`!!document.querySelector('[data-testid=request-header]')`, 3000);
         const sentHeaders = await b.evaluate(`[...document.querySelectorAll('[data-testid=request-header]')].map(e => e.textContent)`);
         await b.waitFor(`!!document.querySelector('[data-testid=browser-header]')`, 10000);
         const browserHeaders = await b.evaluate(`[...document.querySelectorAll('[data-testid=browser-header]')].map(e => e.textContent)`);
         const cookies = browserHeaders.filter(h => /^cookie:/i.test(h));
-        c.check('the response\'s and the request\'s headers have a tab each; the browser\'s headers too, cookie values hidden',
+        c.check('Stats shows the response\'s headers and Request the request\'s; the browser\'s headers too, cookie values hidden',
             numbers === 0 && received && sentHeaders.some(h => /^accept:/i.test(h)) && browserHeaders.some(h => /^user-agent:/i.test(h))
             && cookies.every(h => !/=(?!…)[^;\s]{8,}/.test(h)),
             { numbers, received, sentHeaders, browserHeaders: browserHeaders.map(h => h.slice(0, 80)) });
@@ -259,11 +259,11 @@ const ODD = 'no such?#%&$&', ODD_ENCODED = 'no%20such%3F%23%25%26%24%26';
             return null;
         };
         await click('[data-testid=download]');
-        const requestFile = await saved('request-headers.txt');
-        await responseTab('Response headers');
+        const requestFile = await saved('request.txt');
+        await responseTab('Stats');
         await click('[data-testid=download]');
-        const headersFile = await saved('response-headers.txt');
-        await responseTab('Pretty');
+        const headersFile = await saved('response-stats.txt');
+        await responseTab('Reply');
         await click('[data-testid=download]');
         const bodyFile = await saved('response.json');
         let formatted = false;
@@ -279,7 +279,7 @@ const ODD = 'no such?#%&$&', ODD_ENCODED = 'no%20such%3F%23%25%26%24%26';
             };
         })()`);
         c.check('Download, in the tab bar, saves what the open tab shows: the formatted body, the response\'s or the request\'s headers',
-            places.download && places.maximize && places.noTabScrollbars && formatted && /^HTTP \d{3}/.test(headersFile || '') && /^GET \//.test(requestFile || '')
+            places.download && places.maximize && places.noTabScrollbars && formatted && /\nHTTP \d{3}/.test(headersFile || '') && /^GET \S+/.test(requestFile || '')
             && /accept: /i.test(requestFile || ''),
             { places, formatted, headers: (headersFile || '').slice(0, 60), request: (requestFile || '').slice(0, 60) });
         fs.rmSync(downloads, { recursive: true, force: true });

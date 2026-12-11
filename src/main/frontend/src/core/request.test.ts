@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildRequest, mediaChoices, setHeader, toCurl, urlParts, type RequestValues } from './request';
+import { buildRequest, mediaChoices, pathParamsOf, setHeader, toCurl, urlParts, type RequestValues } from './request';
 import { checkValue } from './validate';
 import type { Param } from './types';
 import { module, op, summary } from './fixtures';
@@ -8,6 +8,14 @@ const s = summary([module('jira:api2', 'api/2')]);
 const empty: RequestValues = { path: {}, query: {}, header: {}, matrix: {} };
 const vals = (v: Partial<RequestValues>): RequestValues => ({ ...empty, ...v });
 const param = (name: string, where: Param['in'], extra: Partial<Param> = {}): Param => ({ name, in: where, type: 'string', required: false, ...extra });
+
+describe('pathParamsOf', () => {
+  it('names the path templates with their values in URL order, leaving blank ones out', () => {
+    const o = op('jira:api2', 'GET', 'f/{id: [0-9]{3}}/{path: .+}/{empty}');
+    expect(pathParamsOf(o, { ...empty, path: { path: 'a/b c', id: '123', empty: '  ' } })).toEqual([['id', '123'], ['path', 'a/b c']]);
+    expect(pathParamsOf(op('jira:api2', 'GET', 'a/b'), empty)).toEqual([]);
+  });
+});
 
 describe('buildRequest', () => {
   it('builds the URL, encoding each path segment', () => {

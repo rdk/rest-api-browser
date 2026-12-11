@@ -4,7 +4,7 @@ import { changedField, NO_HISTORY, record, redo as redoStep, undo as undoStep, t
 import {
   countFormWarnings, emptyDraft, templateRegexes, tryBuild, withTemplateParams, type Draft,
 } from '../core/operationform';
-import { hasActiveFormValues, type RequestValues } from '../core/request';
+import { hasActiveFormValues, pathParamsOf, type RequestValues } from '../core/request';
 import type { Matcher, RouteMatch } from '../core/routes';
 import type { OpenTabRequest } from '../core/sourcetabs';
 import type { Module, Operation, Summary } from '../core/types';
@@ -119,7 +119,8 @@ export function OperationView({
     if (!request || runner.running) return;
     const run = ++runSeq.current;
     setRunning(true);
-    const result = await runner.run(request);
+    // a system administrator's requests are tagged so the Log tab can find their log lines
+    const result = await runner.run(request, { pathParams: pathParamsOf(op, sent.values), tag: summary.sysadmin });
     if (run !== runSeq.current || !mounted.current) return;
     setRunning(false);
     setDraft({ ...latest.current, result });
@@ -383,6 +384,7 @@ export function OperationView({
           onFollowRestLink={onFollowRestLink}
           maximized={max === 'bottom'}
           onMaximize={() => setMax(max === 'bottom' ? null : 'bottom')}
+          sysadmin={summary.sysadmin}
         />
       </div>
     </div>

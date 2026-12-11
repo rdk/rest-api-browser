@@ -9,6 +9,8 @@ import com.atlassian.labs.restbrowser.catalog.OperationSource;
 import com.atlassian.labs.restbrowser.catalog.ProductAdapter;
 import com.atlassian.labs.restbrowser.inspect.ClusterInfoCollector;
 import com.atlassian.labs.restbrowser.inspect.EnvironmentInspector;
+import com.atlassian.labs.restbrowser.log.LogFiles;
+import com.atlassian.labs.restbrowser.log.RequestLogRegistry;
 import com.atlassian.plugin.Plugin;
 import com.atlassian.plugin.PluginAccessor;
 import com.atlassian.plugin.PluginInformation;
@@ -175,5 +177,16 @@ public class LocalBeans {
     @Bean
     public EnvironmentInspector environmentInspector() {
         return new EnvironmentInspector(ClusterInfoCollector.forOsgi());
+    }
+
+    /** The requests tagged for the Log tab: shared by RequestLogFilter, which records them, and LogResource. */
+    @Bean
+    public RequestLogRegistry requestLogRegistry() {
+        return new RequestLogRegistry();
+    }
+
+    @Bean
+    public LogFiles logFiles(ProductAdapter productAdapter, ApplicationProperties applicationProperties) {
+        return new LogFiles(productAdapter::productId, () -> EnvironmentInspector.runtimePaths(applicationProperties).home());
     }
 }

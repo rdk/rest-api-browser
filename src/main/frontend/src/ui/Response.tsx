@@ -1,16 +1,21 @@
-import { useCallback, useMemo, useState } from 'preact/hooks';
+import { useCallback, useState } from 'preact/hooks';
 import { statusTone } from '../core/explain';
-import { buildLines } from '../lib/json-lines';
 import { PRETTY_MAX, type ResponseViewKind } from '../core/responsetext';
+import { TOOLBAR_VIEWS } from '../core/responseviews';
 import type { Matcher, RouteMatch } from '../core/routes';
 import type { Operation } from '../core/types';
 import { tipProps } from '../core/uitips';
 import { formatBytes, MaximizeButton, RichTip, Tabs, tabId } from './bits';
-import { RequestHeadersView, ResponseHeadersView } from './response/HeadersView';
+import { ExportView } from './response/ExportView';
 import { JsonView, PRETTY_WRAP_MAX_CHARS, PRETTY_WRAP_MAX_LINES } from './response/JsonView';
+import { LogView } from './response/LogView';
+import { RawView } from './response/RawView';
+import { RequestView } from './response/RequestView';
 import { CopyContentButton, DownloadButton, FindBox, StatusTip } from './response/ResponseToolbar';
+import { StatsView } from './response/StatsView';
 import { TextView } from './response/TextView';
 import type { Step } from './response/useFind';
+import { useReplyModel } from './response/useReplyModel';
 import type { RunResult } from './runner';
 
 let resultSeq = 0;
@@ -21,7 +26,17 @@ const idOf = (r: RunResult) => {
   return id;
 };
 
-export function ResponseView({ result, running, onCancel, maximized, onMaximize, baseUrl, matcher, onFollowRestLink }: {
+/** The tab the next answer opens on: the last one chosen in this page, Reply at first. */
+let lastView: ResponseViewKind = 'reply';
+
+/** Forgets the last chosen tab (tests share one page). */
+export function resetResponseTab() {
+  lastView = 'reply';
+}
+
+const LANG_NAMES = { json: 'JSON', xml: 'XML', html: 'HTML' } as const;
+
+export function ResponseView({ result, running, onCancel, maximized, onMaximize, baseUrl, matcher, onFollowRestLink, sysadmin = false }: {
   result: RunResult | null;
   running: boolean;
   onCancel: () => void;
@@ -30,23 +45,25 @@ export function ResponseView({ result, running, onCancel, maximized, onMaximize,
   baseUrl: string;
   matcher?: Matcher;
   onFollowRestLink?: (op: Operation, match: RouteMatch) => void;
+  /** Shows the Log tab for the requests that were tagged for their log lines. */
+  sysadmin?: boolean;
 }) {
-  const [view, setView] = useState<ResponseViewKind>('pretty');
-  const [wrapPretty, setWrapPretty] = useState(false);
+  const [chosen, setChosen] = useState<ResponseViewKind>(lastView);
+  const [wrapReply, setWrapReply] = useState(false);
+  const [wrapRaw, setWrapRaw] = useState(true);
+  const [revealFor, setRevealFor] = useState<RunResult | null>(null);
   const [needle, setNeedle] = useState('');
   const [step, setStep] = useState<Step>({ n: 0, dir: 1 });
   const [found, setFound] = useState({ count: 0, index: 0, forNeedle: '' });
   const onFound = useCallback((count: number, index: number, forNeedle: string) => {
     setFound({ count, index, forNeedle });
   }, []);
+  const reply = useReplyModel(running ? null : result);
+  const choose = (v: ResponseViewKind) => {
+    lastView = v;
+    setChosen(v);
+  };
 
-  const tooLarge = !!result && result.kind === 'json' && !result.truncated && (result.text?.length ?? 0) > PRETTY_MAX;
-  const model = useMemo(
-    () => (result && result.kind === 'json' && !result.truncated && result.text && !tooLarge ? buildLines(result.text) : null),
-    [result, tooLarge],
-  );
-  const canWrap = !!model && (result?.text?.length ?? 0) <= PRETTY_WRAP_MAX_CHARS && model.lines.length <= PRETTY_WRAP_MAX_LINES;
-  const effectiveWrap = wrapPretty && canWrap;
   if (running) {
     return (
       <div class="rab-n-response rab-n-response-state" data-testid="response-running">
@@ -82,8 +99,19 @@ export function ResponseView({ result, running, onCancel, maximized, onMaximize,
       </div>
     );
   }
+
+  const hasLog = sysadmin && !!result.requestId;
+  const view: ResponseViewKind = chosen === 'log' && !hasLog ? 'reply' : chosen;
   const statusClass = statusTone(result.status);
   const id = idOf(result);
+  const reveal = revealFor === result;
+  const { model, lang, progress, failed } = reply;
+  const textBody = result.kind !== 'binary' && result.kind !== 'empty' && result.size > 0;
+  const replyWrapOk = !!model && (result.text?.length ?? 0) <= PRETTY_WRAP_MAX_CHARS && model.lines.length <= PRETTY_WRAP_MAX_LINES;
+  const canWrap = view === 'raw' ? textBody && result.text !== undefined : view === 'reply' && replyWrapOk;
+  const wrapOn = view === 'raw' ? wrapRaw : wrapReply && replyWrapOk;
+  const tooLarge = textBody && !result.truncated && (result.kind === 'json' || result.kind === 'xml') && (result.text?.length ?? 0) > PRETTY_MAX;
+
   return (
     <div class={'rab-n-response tone-' + statusClass} data-testid="response">
       {result.sessionExpired && (
@@ -112,68 +140,84 @@ export function ResponseView({ result, running, onCancel, maximized, onMaximize,
       <div class="rab-n-tabbar rab-n-tabbar-response">
         <Tabs<ResponseViewKind>
           value={view}
-          onChange={setView}
+          onChange={choose}
           label="The response"
           panelId="rab-n-response-pane"
           tabs={[
-            { id: 'pretty', label: 'Pretty', tip: { title: 'Pretty view', body: 'Syntax-highlighted, collapsible view of JSON responses.' } },
-            { id: 'raw', label: 'Raw', tip: { title: 'Raw response', body: 'Exact unformatted response body as returned by the server.' } },
-            { id: 'headers', label: `Response headers (${result.headers.length})`, tip: { title: 'Response headers', body: 'HTTP headers returned by the server (content type, caching, security, node ID, etc.).' } },
-            { id: 'sent', label: 'Request headers', tip: { title: 'Request headers', body: 'Headers set by the app plus headers added by your browser and proxies (secrets redacted).' } },
+            { id: 'stats', label: 'Stats', tip: { title: 'Stats', body: 'The exchange on one screen: status, where the time went, sizes, node, caching, the body\'s shape, then the response\'s headers.' } },
+            { id: 'reply', label: 'Reply', tip: { title: 'Reply', body: 'The body formatted: JSON, XML and HTML indented, colored and foldable; anything else as received.' } },
+            { id: 'raw', label: 'Raw', tip: { title: 'Raw', body: 'The body exactly as received, with its size, charset and line endings; a binary body as hex.' } },
+            { id: 'request', label: 'Request', tip: { title: 'Request', body: 'The request that produced this answer: its URL, parameters, body and every header, secrets hidden.' } },
+            ...(hasLog ? [{ id: 'log' as const, label: 'Log', tip: { title: 'Log', body: 'The application log lines this request wrote on the node that served it (system administrators).' } }] : []),
+            { id: 'export', label: 'Export', tip: { title: 'Export', body: 'The exchange as HAR, an .http file, Markdown or JSON, or the request as curl, HTTPie, PowerShell, Python or fetch.' } },
           ]}
         />
         <span class="rab-n-spacer" />
-        {view === 'pretty' && model && (
+        {canWrap && (
           <button
             type="button"
-            class={'rab-n-pill' + (effectiveWrap ? ' on' : '')}
-            disabled={!canWrap}
-            aria-pressed={effectiveWrap}
+            class={'rab-n-pill' + (wrapOn ? ' on' : '')}
+            aria-pressed={wrapOn}
             data-testid="toggle-wrap"
-            onClick={() => setWrapPretty((w) => !w)}
-            {...tipProps(canWrap
-              ? { title: 'Wrap long lines', body: effectiveWrap ? 'Return Pretty view to virtualized horizontal scrolling.' : 'Wrap long JSON lines at the pane width.' }
-              : { title: 'Wrap unavailable', body: 'This JSON body is too large to wrap inline; use Raw view or View full on individual lines.', tone: 'warn' })}
+            onClick={() => (view === 'raw' ? setWrapRaw((w) => !w) : setWrapReply((w) => !w))}
+            {...tipProps({ title: 'Wrap long lines', body: wrapOn ? 'Scroll long lines sideways instead.' : 'Wrap long lines at the pane width.' })}
           >
             Wrap
           </button>
         )}
-        {(view === 'pretty' || view === 'raw') && result.kind !== 'binary' && result.kind !== 'empty' && (
+        {(view === 'reply' || view === 'raw') && textBody && (
           <FindBox initial={needle} reportedNeedle={found.forNeedle} onFind={setNeedle}
                    onStep={(dir) => setStep((st) => ({ n: st.n + 1, dir }))}
-                   count={found.count} index={found.index} unit={view === 'pretty' && model ? 'line' : 'row'} />
+                   count={found.count} index={found.index} unit={view === 'reply' && model ? 'line' : 'row'} />
         )}
-        <div class="rab-n-form-tools">
-          <CopyContentButton key={view + id} view={view} result={result} baseUrl={baseUrl} formatted={view === 'pretty' && !!model} />
-          <DownloadButton view={view} result={result} baseUrl={baseUrl} formatted={view === 'pretty' && !!model} />
-        </div>
+        {TOOLBAR_VIEWS.has(view) && (
+          <div class="rab-n-form-tools">
+            <CopyContentButton key={view + id + reveal} view={view} result={result} baseUrl={baseUrl} formatted={view === 'reply' && !!model}
+                               options={{ model, reveal }} />
+            <DownloadButton view={view} result={result} baseUrl={baseUrl} formatted={view === 'reply' && !!model} options={{ model, reveal }} />
+          </div>
+        )}
       </div>
-      {result.truncated && (
+      {result.truncated && (view === 'reply' || view === 'raw' || view === 'export') && (
         <div class="rab-n-banner">The response is larger than the limit; only its start was read. Downloading saves that part.</div>
       )}
-      {tooLarge && view === 'pretty' && (
+      {view === 'reply' && tooLarge && (
         <div class="rab-n-banner">The body is too large to format (over {formatBytes(PRETTY_MAX)}): it is shown as received.</div>
       )}
-      {result.kind === 'html' && view === 'pretty' && (
+      {view === 'reply' && failed && lang && (
+        <div class="rab-n-banner" data-testid="reply-failed">The body is not well-formed {LANG_NAMES[lang]}: it is shown as received.</div>
+      )}
+      {view === 'reply' && result.kind === 'html' && model && (
         <div class="rab-n-banner">The server answered with an HTML page; its source is shown.</div>
       )}
       <div class="rab-n-response-pane" id="rab-n-response-pane" role="tabpanel" aria-labelledby={tabId('rab-n-response-pane', view)}>
-        {view === 'headers' ? (
-          <ResponseHeadersView headers={result.headers} />
-        ) : view === 'sent' ? (
-          <RequestHeadersView key={'sent' + id} result={result} baseUrl={baseUrl} />
+        {view === 'stats' ? (
+          <StatsView key={'stats' + id} result={result} />
+        ) : view === 'request' ? (
+          <RequestView key={'request' + id} result={result} baseUrl={baseUrl} reveal={reveal} onReveal={(on) => setRevealFor(on ? result : null)} />
+        ) : view === 'log' ? (
+          <LogView key={'log' + id} result={result} baseUrl={baseUrl} />
+        ) : view === 'export' ? (
+          <ExportView key={'export' + id} result={result} baseUrl={baseUrl} />
+        ) : view === 'raw' ? (
+          <RawView key={'raw' + id} result={result} needle={needle} step={step} onFound={onFound} wrap={wrapRaw} />
         ) : result.kind === 'binary' ? (
-          <div class="rab-n-response-state rab-n-subtle">Binary content ({result.contentType || 'no content type'}). Download it with the button at the right.</div>
-        ) : result.kind === 'empty' ? (
+          <div class="rab-n-response-state rab-n-subtle">Binary content ({result.contentType || 'no content type'}): Raw shows its first bytes; Download saves it.</div>
+        ) : !textBody ? (
           <div class="rab-n-response-state rab-n-subtle">No content.</div>
-        ) : view === 'pretty' && model ? (
+        ) : progress !== null ? (
+          <div class="rab-n-response-state" role="status" data-testid="reply-progress">
+            <span class="rab-n-spinner" aria-hidden="true" /> Formatting {formatBytes(result.text?.length ?? 0)} of {lang ? LANG_NAMES[lang] : 'text'}… {Math.round(progress * 100)}%
+          </div>
+        ) : model ? (
           <JsonView
-            key={'json' + id}
+            key={'lines' + id}
             model={model}
+            lang={lang ?? 'json'}
             needle={needle}
             step={step}
             onFound={onFound}
-            wrap={effectiveWrap}
+            wrap={wrapOn}
             baseUrl={baseUrl}
             matcher={matcher}
             onFollowRestLink={onFollowRestLink}

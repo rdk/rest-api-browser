@@ -16,6 +16,7 @@ import rab  # noqa: E402
 class RecordingHandler(http.server.BaseHTTPRequestHandler):
     requests = []
     next_response = None
+    queued = []
 
     def log_message(self, format, *args):  # noqa: A002
         return
@@ -31,12 +32,15 @@ class RecordingHandler(http.server.BaseHTTPRequestHandler):
                 "body": raw_body.decode("utf-8", "replace"),
             }
         )
-        status, ctype, payload, extra = (
-            RecordingHandler.next_response
-            if RecordingHandler.next_response
-            else (200, "application/json", '{"ok":true}', {})
-        )
-        RecordingHandler.next_response = None
+        if RecordingHandler.queued:
+            status, ctype, payload, extra = RecordingHandler.queued.pop(0)
+        else:
+            status, ctype, payload, extra = (
+                RecordingHandler.next_response
+                if RecordingHandler.next_response
+                else (200, "application/json", '{"ok":true}', {})
+            )
+            RecordingHandler.next_response = None
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         for k, v in extra.items():
@@ -68,6 +72,7 @@ class RabClientTests(unittest.TestCase):
     def setUp(self) -> None:
         RecordingHandler.requests.clear()
         RecordingHandler.next_response = None
+        RecordingHandler.queued = []
 
     def test_pat_auth_and_brief_with_node_header(self) -> None:
         RecordingHandler.next_response = (
@@ -121,6 +126,58 @@ class RabClientTests(unittest.TestCase):
         self.assertEqual(ctx.exception.status, 403)
         self.assertEqual(ctx.exception.code, "system-admin-only")
         self.assertIn("sysadmin PAT", str(ctx.exception))
+
+    def test_traced_get_then_follows_the_request_log_until_done(self) -> None:
+        RecordingHandler.queued = [
+            (200, "application/json", '{"ok":true}', {}),
+            (200, "application/json", json.dumps({"request": "x", "known": True, "running": True, "next": 120, "done": False,
+                                                   "entries": [{"level": "WARN", "time": "t1", "text": "first"}]}), {}),
+            (200, "application/json", json.dumps({"request": "x", "known": True, "running": False, "next": 300, "done": True,
+                                                   "matchedBy": "request-id", "file": "atlassian-jira.log",
+                                                   "entries": [{"level": "ERROR", "time": "t2", "text": "second"}]}), {}),
+        ]
+        client = rab.RabClient(self.base_url, token="t")
+        rid, status = client.traced_get("/rest/api/2/myself")
+        self.assertEqual(status, 200)
+        sent = RecordingHandler.requests[0]
+        self.assertEqual(sent["method"], "GET")
+        self.assertEqual(sent["path"], "/jira/rest/api/2/myself")
+        self.assertEqual(sent["headers"]["x-rab-request-id"], rid)
+        self.assertRegex(rid, r"^[0-9a-f]{32}$")
+
+        slept = []
+        res = client.follow_log(rid, polls=5, sleep=slept.append)
+        self.assertEqual([e["text"] for e in res["entries"]], ["first", "second"])
+        self.assertTrue(res["done"])
+        self.assertEqual(len(slept), 1)
+        self.assertEqual(RecordingHandler.requests[1]["path"], f"/jira/rest/restbrowser/1/log?request={rid}")
+        self.assertEqual(RecordingHandler.requests[2]["path"], f"/jira/rest/restbrowser/1/log?request={rid}&after=120")
+        text = rab.format_log(res, status)
+        self.assertIn("answered 200 · matched by request-id · file atlassian-jira.log", text)
+        self.assertIn("ERROR\tt2\tsecond", text)
+
+        with self.assertRaises(ValueError):
+            client.traced_get("https://elsewhere.example/rest/api/2/myself")
+        with self.assertRaises(ValueError):
+            client.traced_get("rest/api/2/myself")
+
+    def test_log_cli_reads_a_known_request_and_says_when_another_node_served_it(self) -> None:
+        RecordingHandler.next_response = (200, "application/json", json.dumps(
+            {"request": "abcdef12", "known": False, "done": True, "note": "This node did not see this request."}), {})
+        old = dict(os.environ)
+        try:
+            os.environ["RAB_URL"] = self.base_url
+            os.environ["RAB_TOKEN"] = "t"
+            out = io.StringIO()
+            with redirect_stdout(out):
+                code = rab.main(["log", "--request", "abcdef12"])
+            self.assertEqual(code, 0)
+            self.assertEqual(RecordingHandler.requests[0]["path"], "/jira/rest/restbrowser/1/log?request=abcdef12")
+            self.assertIn("Note: This node did not see this request.", out.getvalue())
+            self.assertNotIn("(no log lines)", out.getvalue())
+        finally:
+            os.environ.clear()
+            os.environ.update(old)
 
     def test_rejects_mixed_credentials_and_empty_url(self) -> None:
         with self.assertRaises(ValueError):

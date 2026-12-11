@@ -38,6 +38,14 @@
         <url-pattern>/rest-api-browser/admin</url-pattern>
     </servlet>
 
+    <!-- Notes the thread and log position of requests the new UI tagged for its Log tab; a no-op for all others -->
+    <servlet-filter name="REST API Browser request log" key="rest-browser-request-log-filter"
+                    class="com.atlassian.labs.restbrowser.log.RequestLogFilter" location="before-dispatch" weight="200">
+        <description>Records which thread serves a request tagged with X-RAB-Request-Id (system administrators only), for the Log tab.</description>
+        <url-pattern>/rest/*</url-pattern>
+        <dispatcher>REQUEST</dispatcher>
+    </servlet-filter>
+
     <rest-migration key="rest-migration-key">
         <rest-v2/>
     </rest-migration>

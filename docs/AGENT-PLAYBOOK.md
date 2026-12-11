@@ -55,6 +55,7 @@ the brief, and ask the other node before you conclude that something is missing 
 | How is a plugin wired (modules, components, scheduled jobs, config)? | Read its descriptor and Spring XML | `inspect_plugin view=full`, `read_bundle_resource path=atlassian-plugin.xml` |
 | Which version of a library does a plugin embed? | List the bundle's Maven metadata | `read_bundle_resource prefix=META-INF/maven/`, then the `pom.properties` |
 | Which copy of a shared library does bundle X load? | Inspect the class as seen from that bundle; read section 4 first | `inspect_class class= fromBundle=X` |
+| What did the server log while serving my request? | Send the request with a fresh `X-RAB-Request-Id` (sysadmin), then read the lines that node wrote for it | `rab.py log --get /rest/...`, or `GET /log?request=<id>` (in the UI: the Log tab) |
 | Which line of code is this Live Scalpel frame (`Class.method:42`)? | Decompile the class with its line map, or open the deep link | `decompile_source scope=class format=json` (`lineMap`), or `?class=&method=&line=` in the UI |
 | What surrounds this class? | Typed dependency graph without JDK noise | `traverse_graph preset=domain depth=1` (2 at most) |
 | I only know part of a class name | Class-name search | `search_classes q=` |

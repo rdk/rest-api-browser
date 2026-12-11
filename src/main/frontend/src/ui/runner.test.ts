@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { RequestRunner, downloadBlob, fetchEcho, kindOf } from './runner';
 
 const req = { method: 'GET', url: '/rest/api/2/x', headers: { Accept: 'application/json' } };
@@ -131,6 +131,31 @@ describe('RequestRunner', () => {
   });
 });
 
+describe('RequestRunner timing', () => {
+  it('finds the timing of a redirected request under the URL it asked for', async () => {
+    const asked = 'http://localhost/rest/api/2/x';   // no location here: the runner resolves against localhost
+    const t = performance.now() + 1;   // the entry starts after the send
+    const entry = {
+      startTime: t, redirectStart: t + 1, redirectEnd: t + 21, fetchStart: t + 21, domainLookupStart: 0, domainLookupEnd: 0,
+      connectStart: 0, connectEnd: 0, secureConnectionStart: 0, requestStart: t + 22, responseStart: t + 60, responseEnd: t + 70,
+    };
+    const byName = vi.spyOn(performance, 'getEntriesByName').mockImplementation(
+      ((name: string) => (name === asked ? [entry] : [])) as unknown as Performance['getEntriesByName']);
+    try {
+      const r = await new RequestRunner(fakeFetch(() => {
+        const res = new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } });
+        Object.defineProperty(res, 'url', { value: 'http://localhost/rest/api/2/y' });
+        Object.defineProperty(res, 'redirected', { value: true });
+        return res;
+      })).run(req);
+      expect(r.redirected).toBe(true);
+      expect(r.timing?.redirect).toBe(20);
+    } finally {
+      byName.mockRestore();
+    }
+  });
+});
+
 describe('fetchEcho', () => {
   const result = (method: string) => ({
     method, url: '/jira/rest/x', status: 200, statusText: 'OK', ok: true, headers: [], contentType: '', durationMs: 1, size: 0,
@@ -153,6 +178,17 @@ describe('fetchEcho', () => {
     expect(calls[0].init.headers).toEqual({ 'X-Atlassian-Token': 'no-check', Accept: 'application/json' });
     await fetchEcho('/jira', result('OPTIONS'), f);
     expect(calls[1].init.method).toBe('GET');
+  });
+
+  it('leaves the log tag out of the copy, so it does not replace the tagged request', async () => {
+    const calls: RequestInit[] = [];
+    const f = (async (_url: string, init: RequestInit) => {
+      calls.push(init);
+      return new Response('{"method":"GET","headers":[]}', { status: 200 });
+    }) as unknown as typeof fetch;
+    const r = { ...result('GET'), requestHeaders: [['Accept', 'text/plain'], ['X-RAB-Request-Id', 'abcdef0123456789']] as [string, string][] };
+    await fetchEcho('/jira', r, f);
+    expect(calls[0].headers).toEqual({ Accept: 'application/json' });
   });
 
   it('asks again after a failure', async () => {

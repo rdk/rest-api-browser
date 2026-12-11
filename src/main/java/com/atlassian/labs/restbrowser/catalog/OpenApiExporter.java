@@ -75,6 +75,8 @@ public final class OpenApiExporter {
         if (includeSysadmin) {
             addSelf(paths, "/catalog/refresh", "post", "refreshCatalog", "Rebuild full catalog or a single module", List.of("catalog", "sysadmin"), List.of("module"), true);
             addSelf(paths, "/environment", "get", "getEnvironment", "Instance, cluster topology, JVM, heap, runtime paths, and OSGi bundle summary", List.of("meta", "sysadmin"), List.of("format"), false);
+            addSelf(paths, "/log", "get", "getRequestLog", "Application log lines this node wrote while serving a request sent with X-RAB-Request-Id", List.of("meta", "sysadmin"),
+                    List.of("request", "after"), false);
             addSelf(paths, "/code/operation", "get", "inspectOperationBundle", "Operation reflection details, OSGi provenance, and decompiled source", List.of("code", "sysadmin"),
                     List.of("op", "scope", "decompiler", "view", "startLine", "maxLines", "lineNumbers", "format"), false);
             addSelf(paths, "/code/class", "get", "inspectClass", "Class metadata, fields, enum constants, bytecode outlines, and OSGi provenance", List.of("code", "sysadmin"),

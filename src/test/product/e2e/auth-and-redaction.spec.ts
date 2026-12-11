@@ -34,7 +34,7 @@ test.describe('Authentication boundaries and header redaction', () => {
     }
   });
 
-  test('redacts secret headers in /echo and browser Request headers tab', async ({ rabApi, rabPage, product }) => {
+  test('redacts secret headers in /echo and in the Request tab\'s browser headers', async ({ rabApi, rabPage, product }) => {
     const cfg = getProductConfig();
     const echoRes = await rabApi.get(product.url('/rest/restbrowser/1/echo'), {
       headers: {
@@ -56,8 +56,8 @@ test.describe('Authentication boundaries and header redaction', () => {
     await rabPage.getByTestId('send').click();
     await expect(rabPage.getByTestId('response-status')).toContainText(/^200\b/, { timeout: 25_000 });
 
-    await rabPage.getByRole('tab', { name: 'Request headers' }).click();
-    const reqHeaders = rabPage.getByTestId('request-headers');
+    await rabPage.getByRole('tab', { name: 'Request', exact: true }).click();
+    const reqHeaders = rabPage.getByTestId('browser-headers');
     await expect(reqHeaders).toBeVisible();
     await expect(reqHeaders).not.toContainText('Asking the server what it receives…', { timeout: 20_000 });
 

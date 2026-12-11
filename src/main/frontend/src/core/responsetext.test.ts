@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PROXY, addedHeaders, downloadOf, extractPrettyLineMeta, indexIn, textOf, type ResponseData } from './responsetext';
+import { PROXY, addedHeaders, extractPrettyLineMeta, indexIn, type ResponseData } from './responsetext';
 
 function makeResult(partial: Partial<ResponseData> = {}): ResponseData {
   return {
@@ -49,27 +49,6 @@ describe('responsetext', () => {
     expect(PROXY.test('traceparent')).toBe(true);
     expect(PROXY.test('cf-ray')).toBe(true);
     expect(PROXY.test('User-Agent')).toBe(false);
-  });
-
-  it('formats pretty JSON losslessly without corrupting huge integers and builds downloadable files', async () => {
-    const res = makeResult();
-    const pretty = await textOf('pretty', res, '');
-    expect(pretty).toContain('1234567890123456789');
-    expect(pretty).toContain('\n');
-    expect(await textOf('raw', res, '')).toBe(res.text);
-    expect(await textOf('headers', res, '')).toBe('HTTP 200 OK\nContent-Type: application/json\nX-AUSERNAME: admin\n');
-
-    const sent = await textOf('sent', res, '/jira', async () => [['x-forwarded-host', 'proxy'], ['accept', 'ignored']]);
-    expect(sent).toContain('POST /jira/rest/api/2/issue\nAccept: application/json\nx-forwarded-host: proxy\n');
-
-    const sentErr = await textOf('sent', res, '/jira', async () => {
-      throw new Error('offline');
-    });
-    expect(sentErr).toContain('# The headers the browser added could not be read: offline');
-
-    const dl = await downloadOf('pretty', res, '');
-    expect(dl?.name).toBe('response.json');
-    expect(await downloadOf('pretty', makeResult({ size: 0, text: undefined, blob: undefined, kind: 'empty' }), '')).toBeNull();
   });
 
   it('binary-searches sorted line indices', () => {

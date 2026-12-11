@@ -46,22 +46,31 @@ function useColumns(ref: { current: HTMLElement | null }, digits: number): numbe
   return cols;
 }
 
+/** Unwrapped, a line shows this many characters at most: a 20 MB line in one row would stall the page. */
+export const UNWRAPPED_MAX = 10_000;
+
 const RawLineRow = memo(function RawLineRow({
-  lineLabel, slice, isMatch, isCurrent,
+  lineLabel, slice, isMatch, isCurrent, more,
 }: {
-  lineLabel: string; slice: string; isMatch: boolean; isCurrent: boolean;
+  lineLabel: string; slice: string; isMatch: boolean; isCurrent: boolean; more?: number;
 }) {
   return (
     <div class={'rab-n-line' + (isMatch ? ' match' : '') + (isCurrent ? ' current' : '')}>
       <span class="rab-n-gutter">{lineLabel}</span>
-      <span class="rab-n-code-text rab-n-nowrap">{slice}</span>
+      <span class="rab-n-code-text rab-n-nowrap">
+        {slice}
+        {!!more && <span class="rab-n-folded"> … {more.toLocaleString()} more characters: turn Wrap on to see them</span>}
+      </span>
     </div>
   );
 });
 
-/** Raw text wrapped at the pane's width so long minified payloads stay scrollable without layout stalls. */
-export function TextView({ text, needle, step, onFound }: {
-  text: string; needle: string; step: Step; onFound: (count: number, index: number, forNeedle: string) => void;
+/**
+ * Text as received, wrapped at the pane's width so long minified payloads stay scrollable without layout stalls, or
+ * unwrapped (`wrap` off) with a sideways scroll and the longest lines shortened to UNWRAPPED_MAX characters.
+ */
+export function TextView({ text, needle, step, onFound, wrap: wrapLines = true }: {
+  text: string; needle: string; step: Step; onFound: (count: number, index: number, forNeedle: string) => void; wrap?: boolean;
 }) {
   const wrap = useRef<HTMLDivElement>(null);
   const digits = useMemo(() => {
@@ -70,7 +79,16 @@ export function TextView({ text, needle, step, onFound }: {
     return Math.max(3, String(lines).length);
   }, [text]);
   const cols = useColumns(wrap, digits);
-  const rows = useMemo(() => (cols ? wrapRows(text, cols) : NO_ROWS), [text, cols]);
+  const rows = useMemo(
+    () => (!wrapLines ? wrapRows(text, Number.POSITIVE_INFINITY) : cols ? wrapRows(text, cols) : NO_ROWS),
+    [text, cols, wrapLines],
+  );
+  const widest = useMemo(() => {
+    if (wrapLines) return 0;
+    let max = 0;
+    for (let r = 0; r < rows.count; r++) max = Math.max(max, rowEnd(rows, r, text.length) - rows.starts[r]);
+    return Math.min(max, UNWRAPPED_MAX + 60);
+  }, [rows, text, wrapLines]);
   const { matches, current } = useFind(needle, step, onFound, (n) => findRows(text, rows, n), rows);
   const matchSet = useMemo(() => new Set(matches), [matches]);
   const activeRow = matches.length ? matches[current] : -1;
@@ -83,14 +101,18 @@ export function TextView({ text, needle, step, onFound }: {
         activeIndex={activeRow >= 0 ? activeRow : undefined}
         revealKey={step.n}
         focusable
+        innerMinWidth={wrapLines ? undefined : `calc(${widest}ch + ${digits + 3}ch)`}
         renderRow={(i) => {
           const first = i === 0 || rows.lines[i - 1] !== rows.lines[i];
+          const end = rowEnd(rows, i, text.length);
+          const long = !wrapLines && end - rows.starts[i] > UNWRAPPED_MAX;
           return (
             <RawLineRow
               lineLabel={first ? String(rows.lines[i] + 1) : ''}
-              slice={text.slice(rows.starts[i], rowEnd(rows, i, text.length))}
+              slice={text.slice(rows.starts[i], long ? rows.starts[i] + UNWRAPPED_MAX : end)}
               isMatch={matchSet.has(i)}
               isCurrent={i === activeRow}
+              more={long ? end - rows.starts[i] - UNWRAPPED_MAX : 0}
             />
           );
         }}
