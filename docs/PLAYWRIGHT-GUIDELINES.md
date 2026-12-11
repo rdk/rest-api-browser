@@ -103,7 +103,7 @@ Follow this locator priority strictly:
    - If a new interactive Preact control needs a Playwright test and has no durable `data-testid` or accessible role,
      add a concise `data-testid` in `src/main/frontend/src/ui/` instead of writing a structural CSS selector in the spec.
 2. **Accessible roles and names** (prefer within a clear scope when tab labels repeat):
-   - e.g., `rabPage.getByRole('tab', { name: /^Pretty/ })`, `rabPage.locator('.rab-n-request [role="tab"]', { hasText: 'Java' })`.
+   - e.g., `rabPage.getByRole('tab', { name: 'Reply', exact: true })`, `rabPage.locator('.rab-n-request [role="tab"]', { hasText: 'Java' })`.
 3. **Stable semantic IDs on Classic / server-rendered pages**:
    - e.g., `#rab-admin-intro`, `#rab-open-fullscreen`, `#rab-mcp-config`, `#rab-prompt-stuck`, `#searchField`,
      `#publicOnlyFilter`, `#rab-wadl-fallback`.
@@ -178,7 +178,7 @@ product boot/decompilation takes longer (`openNewUi` waits up to `60_000` / `90_
 - **Debug interactively instead of guessing**:
   - Watch Chrome/Edge live: `npm run test:headed` or `RAB_HEADED=1 npm test`
   - Playwright interactive UI: `npm run test:ui`
-  - Single spec or test: `npx playwright test e2e/catalog-and-request.spec.ts -g "Pretty Wrap"`
+  - Single spec or test: `npx playwright test e2e/catalog-and-request.spec.ts -g "Wrap in the Reply tab"`
   - Inspect failed trace/report: `npx playwright show-trace test-results/<dir>/trace.zip` and `npm run report`
 
 ---

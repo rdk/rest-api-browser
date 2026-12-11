@@ -1,8 +1,8 @@
 import fs from 'node:fs/promises';
-import { expect, openNewUi, openOperation, test } from './fixtures';
+import { expect, getProductConfig, openNewUi, openOperation, test } from './fixtures';
 
 test.describe('Catalog, requests, downloads, and forms', () => {
-  test('sends live GET, toggles Pretty Wrap, and downloads response + OpenAPI 3.1', async ({ rabPage, product }) => {
+  test('sends live GET, toggles Wrap in the Reply tab, and downloads response + OpenAPI 3.1', async ({ rabPage, product }) => {
     await openNewUi(rabPage, product);
 
     await expect(rabPage.locator('#header')).toBeHidden();
@@ -23,8 +23,8 @@ test.describe('Catalog, requests, downloads, and forms', () => {
     await expect(rabPage.getByTestId('response-status')).toContainText(/^200\b/, { timeout: 25_000 });
     await expect(rabPage.getByTestId('response')).toContainText(product.answerRe);
 
-    // Pretty Wrap toggle switches between virtualized view and wrapped container
-    await rabPage.getByRole('tab', { name: /^Pretty/ }).click();
+    // the Reply tab's Wrap switches between the virtualized view and the wrapped one
+    await rabPage.getByRole('tab', { name: 'Reply', exact: true }).click();
     await rabPage.getByTestId('toggle-wrap').click();
     await expect(rabPage.getByTestId('pretty-wrapped')).toBeVisible();
     await rabPage.getByTestId('toggle-wrap').click();
@@ -63,12 +63,16 @@ test.describe('Catalog, requests, downloads, and forms', () => {
     await expect(rabPage.getByTestId('response')).toHaveCount(0);
   });
 
-  test('generates DTO JSON example on Body tab without sending writes', async ({ rabPage, rabApi, product }) => {
-    const catResp = await rabApi.get(product.url('/rest/restbrowser/1/catalog'));
+  test('generates DTO JSON example on Body tab without sending writes', async ({ rabPage, product, workerCookies }) => {
+    // the page's own session picks the operation: a cluster node that started fewer modules lists fewer operations, and
+    // a request without the session's cookie may reach the other node (without a session, Basic auth as the page uses)
+    const viaPage = (path: string) => rabPage.request.get(product.url(path),
+      workerCookies.length > 0 ? {} : { headers: { Authorization: getProductConfig().authHeader } });
+    const catResp = await viaPage('/rest/restbrowser/1/catalog');
     expect(catResp.ok()).toBe(true);
     const cat = (await catResp.json()) as { hash: string };
 
-    const idxResp = await rabApi.get(product.url(`/rest/restbrowser/1/catalog/index/${encodeURIComponent(cat.hash)}`));
+    const idxResp = await viaPage(`/rest/restbrowser/1/catalog/index/${encodeURIComponent(cat.hash)}`);
     expect(idxResp.ok()).toBe(true);
     const idx = (await idxResp.json()) as {
       operations: Array<{

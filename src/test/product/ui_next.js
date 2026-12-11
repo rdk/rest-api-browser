@@ -241,7 +241,9 @@ const ODD = 'no such?#%&$&', ODD_ENCODED = 'no%20such%3F%23%25%26%24%26';
         const received = await b.waitFor(`document.querySelectorAll('[data-testid=response-headers] .rab-n-header-row').length > 0`, 3000);
         await responseTab('Request');
         await b.waitFor(`!!document.querySelector('[data-testid=request-header]')`, 3000);
-        const sentHeaders = await b.evaluate(`[...document.querySelectorAll('[data-testid=request-header]')].map(e => e.textContent)`);
+        // a row's name and value are separate cells (no colon between them in the text)
+        const sentHeaders = await b.evaluate(`[...document.querySelectorAll('[data-testid=request-header]')]
+            .map(e => (e.querySelector('[role=rowheader]') || {}).textContent + ': ' + (e.querySelector('[role=cell]') || {}).textContent)`);
         await b.waitFor(`!!document.querySelector('[data-testid=browser-header]')`, 10000);
         const browserHeaders = await b.evaluate(`[...document.querySelectorAll('[data-testid=browser-header]')].map(e => e.textContent)`);
         const cookies = browserHeaders.filter(h => /^cookie:/i.test(h));
@@ -283,7 +285,7 @@ const ODD = 'no such?#%&$&', ODD_ENCODED = 'no%20such%3F%23%25%26%24%26';
             && /accept: /i.test(requestFile || ''),
             { places, formatted, headers: (headersFile || '').slice(0, 60), request: (requestFile || '').slice(0, 60) });
         fs.rmSync(downloads, { recursive: true, force: true });
-        await b.evaluate(`([...document.querySelectorAll('[data-testid=response] [role=tab]')].find(t => /^Pretty/.test(t.textContent)) || {}).click?.(), true`);
+        await b.evaluate(`([...document.querySelectorAll('[data-testid=response] [role=tab]')].find(t => /^Reply$/.test(t.textContent.trim())) || {}).click?.(), true`);
         await click('[data-testid=toggle-wrap]');
         const wrappedPretty = await b.waitFor(`!!document.querySelector('[data-testid=pretty-wrapped]')`, 3000);
         await click('[data-testid=toggle-wrap]');
