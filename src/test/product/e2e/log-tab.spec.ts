@@ -34,10 +34,22 @@ test.describe('Log tab', () => {
     const lightType = await colourOf('.rab-n-jc-type');
     expect(lightType).not.toBe(await entry.evaluate((el) => getComputedStyle(el).color));
 
+    // Entries off screen are skipped by the browser's rendering.
+    expect(await entry.evaluate((el) => getComputedStyle(el).contentVisibility)).toBe('auto');
+
+    // Hovering a frame shows the class card with what the instance knows of the class; moving off hides it.
+    const frame = entry.locator('[data-log-link]', { hasText: 'CodeResource.decompileSource' });
+    const card = rabPage.getByTestId('class-hover-card');
+    await frame.hover();
+    await expect(card.locator('.rab-n-class-tip-fqcn')).toHaveText(`${PKG}.rest.CodeResource`);
+    await expect(card.locator('.rab-n-class-kind')).toBeVisible({ timeout: 20_000 });
+    await rabPage.getByTestId('log-status').hover();
+    await expect(card).toHaveCount(0);
+
     // A frame opens its class at the frame's line
     const dlg = rabPage.getByTestId('source-dialog');
     const tab = (name: string) => dlg.getByRole('tab', { name, exact: true });
-    await entry.locator('[data-log-link]', { hasText: 'CodeResource.decompileSource' }).click();
+    await frame.click();
     await expect(tab('CodeResource')).toHaveAttribute('aria-selected', 'true', { timeout: 25_000 });
     await expect(dlg.locator('[data-testid="dialog-source-code"] [data-focus-line="true"]')).toContainText('decompile', { timeout: 25_000 });
     await expect(dlg.getByTestId('source-dialog-pos')).toContainText(/orig :\d+/);
