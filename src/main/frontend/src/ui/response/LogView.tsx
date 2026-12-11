@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { memo } from 'preact/compat';
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { fetchClassSearch } from '../../core/codeintel';
 import { findQueryOf, findTextOf, logSpans, pickLogClass, type LogSpan, type LogSpanKind } from '../../core/logjava';
 import {
@@ -181,8 +181,9 @@ export function LogView({ result, baseUrl, fetchFn = browserFetch, onOpenClass, 
   const finding = useRef(new Set<string>());
   const links = !!onOpenClass;
 
-  // One tab stop among the links: the one last focused while it is shown, else the first.
-  useEffect(() => {
+  // One tab stop among the links: the one last focused while it is shown, else the first. Set before the paint, so
+  // drawn links always have one.
+  useLayoutEffect(() => {
     const all = entriesRef.current?.querySelectorAll<HTMLElement>(LINK);
     if (!all?.length) return;
     const keep = rovingRef.current && rovingRef.current.isConnected && entriesRef.current!.contains(rovingRef.current)
