@@ -227,7 +227,8 @@ public class ClassOriginTest {
         Bundle copy = carrier(42, "other.app");
         Class<?> c = Sample.class;
         ResolvedClassInfo r = new ResolvedClassInfo(NAME, c, c.getClassLoader(), 7, 1, sampleBytes());
-        Fake osgi = new Fake(Map.of(c, owner), new Bundle[]{owner, copy}, Map.of(c, "bundle://7.0:1/" + PATH));
+        // Felix: port 1 is the bundle's root ("."), port 2 the jar
+        Fake osgi = new Fake(Map.of(c, owner), new Bundle[]{owner, copy}, Map.of(c, "bundle://7.0:2/" + PATH));
         ClassOrigin.Origin o = ClassOrigin.of(r, osgi, () -> 0);
         assertEquals("bundle", o.servedBy());
         assertEquals(7, o.bundle().id());
@@ -238,7 +239,7 @@ public class ClassOriginTest {
 
         // in the bundle's root: its own pom.properties, else its headers
         ClassOrigin.clearCache();
-        Fake root = new Fake(Map.of(c, owner), new Bundle[]{owner}, Map.of(c, "bundle://7.0:0/" + PATH));
+        Fake root = new Fake(Map.of(c, owner), new Bundle[]{owner}, Map.of(c, "bundle://7.0:1/" + PATH));
         ClassOrigin.Origin inRoot = ClassOrigin.of(r, root, () -> 0);
         assertEquals("file:/plugins/my.plugin.jar", inRoot.location());
         assertEquals(new ClassOrigin.Library(null, "my.plugin", "1.2.0", "bundle"), inRoot.library());
@@ -288,16 +289,23 @@ public class ClassOriginTest {
     }
 
     @Test
-    public void parsesBundleClassPathAndBundleUrls() {
+    public void parsesBundleClassPathAndBundleUrls() throws Exception {
         assertEquals(List.of("."), ClassOrigin.bundleClassPath(null));
         assertEquals(List.of(".", "META-INF/lib/a-1.0.jar", "lib/b.jar"),
                 ClassOrigin.bundleClassPath(".,/META-INF/lib/a-1.0.jar;optional:=true, lib/b.jar"));
-        Bundle b = bundle(1, "x", ".,META-INF/lib/a-1.0.jar");
-        assertEquals("META-INF/lib/a-1.0.jar", ClassOrigin.embeddedJar(b, "bundle://1.0:1/a/B.class"));
-        assertEquals("META-INF/lib/a-1.0.jar", ClassOrigin.embeddedJar(b, "bundleresource://1.fwk123:1/a/B.class"));
+        // Felix: port 0 is getEntry, port n the n-th class path entry that exists; Equinox counts from 0
+        Bundle b = bundle(1, "x", ".,META-INF/lib/missing.jar,META-INF/lib/a-1.0.jar");
+        when(b.getEntry("META-INF/lib/a-1.0.jar")).thenReturn(new URL("file:/x/a-1.0.jar"));
+        assertEquals("META-INF/lib/a-1.0.jar", ClassOrigin.embeddedJar(b, "bundle://1.0:2/a/B.class"));
+        assertNull(ClassOrigin.embeddedJar(b, "bundle://1.0:1/a/B.class"));
+        assertEquals("META-INF/lib/a-1.0.jar", ClassOrigin.embeddedJar(b, "bundleresource://1.fwk123:2/a/B.class"));
         assertNull(ClassOrigin.embeddedJar(b, "bundle://1.0:0/a/B.class"));
         assertNull(ClassOrigin.embeddedJar(b, "bundle://1.0:5/a/B.class"));
         assertNull(ClassOrigin.embeddedJar(b, "file:/x/a/B.class"));
+        // no "." in the class path: the jar is the first entry
+        Bundle jarOnly = bundle(2, "y", "lib/b.jar");
+        when(jarOnly.getEntry("lib/b.jar")).thenReturn(new URL("file:/x/b.jar"));
+        assertEquals("lib/b.jar", ClassOrigin.embeddedJar(jarOnly, "bundle://2.0:1/a/B.class"));
     }
 
     @Test

@@ -267,7 +267,12 @@ public final class ClassOrigin {
         }
     }
 
-    /** The Bundle-ClassPath jar a class was read from, from its bundle URL ({@code bundle://42.0:2/a/B.class}). */
+    /**
+     * The Bundle-ClassPath jar a class was read from, from its bundle URL ({@code bundle://42.0:2/a/B.class}). Felix
+     * ({@code bundle:}) numbers its content path from 1, port 0 being the bundle's own entries ({@code getEntry}), and
+     * leaves out the class path entries that do not exist (its {@code BundleRevisionImpl}); Equinox
+     * ({@code bundleresource:}) counts the class path from 0.
+     */
     static String embeddedJar(Bundle b, String resourceUrl) {
         if (resourceUrl == null) {
             return null;
@@ -278,11 +283,27 @@ public final class ClassOrigin {
         }
         List<String> classPath = bundleClassPath(header(b, "Bundle-ClassPath"));
         int index = Integer.parseInt(m.group(1));
+        if (resourceUrl.startsWith("bundle:")) {
+            classPath = existing(b, classPath);
+            index--;
+        }
         if (index < 0 || index >= classPath.size()) {
             return null;
         }
         String entry = classPath.get(index);
         return entry.equals(".") || entry.equals("/") || !entry.toLowerCase(Locale.ROOT).endsWith(".jar") ? null : entry;
+    }
+
+    /** The class path entries the bundle holds ("." always): the ones Felix puts in its content path. */
+    private static List<String> existing(Bundle b, List<String> classPath) {
+        List<String> out = new ArrayList<>();
+        for (String entry : classPath) {
+            if (entry.equals(".") || entry.equals("/") || safe(() -> b.getEntry(entry)) != null
+                    || (!entry.endsWith("/") && safe(() -> b.getEntry(entry + "/")) != null)) {
+                out.add(entry);
+            }
+        }
+        return out;
     }
 
     /** The entries of a Bundle-ClassPath header, attributes dropped; "." when there is none. */
