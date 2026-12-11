@@ -1,4 +1,5 @@
-import { cleanRequestBody, cleanUrlSecrets, isCredentialHeader, isSecretMember } from '../../lib/http-redact';
+import { cleanRequestBody, cleanUrlSecrets, isCredentialHeader, isSecretAny, isSecretMember } from '../../lib/http-redact';
+import { maskJson } from '../../lib/json-lines';
 import { HIDDEN } from '../requestview';
 import { REQUEST_ID_HEADER, type RequestSnapshot, type RunResult, type TimingFacts } from '../responsetext';
 
@@ -27,6 +28,8 @@ export interface Exchange {
   status: number;
   statusText: string;
   responseHeaders: [string, string][];
+  /** The answer's text as exported: secret members of a JSON or form answer hidden unless credentials are kept. */
+  responseText?: string;
   contentType: string;
   size: number;
   truncated: boolean;
@@ -49,14 +52,16 @@ export function absoluteUrl(url: string, origin: string): string {
 /**
  * The exchange of a result, ready to write. Without `credentials`: credential headers are left out of the request
  * and the answer (Set-Cookie among them), credential parameters out of the URL, and secret members of a JSON or form
- * body hidden (a text body that looks secret is left out), the same rules as Copy link and the history. The log tag
- * header is always left out: it only means something to this page.
+ * body hidden (a text body that looks secret is left out), the same rules as Copy link and the history. Secret
+ * members of a JSON or form answer are hidden too (a token just created, say); other answers go as received. The
+ * log tag header is always left out: it only means something to this page.
  */
 export function exchangeOf(result: RunResult, options: ExportOptions): Exchange {
   const notes: string[] = [];
   let url = absoluteUrl(result.url, options.origin);
   let requestHeaders = result.requestHeaders.filter(([k]) => k.toLowerCase() !== REQUEST_ID_HEADER.toLowerCase());
   let responseHeaders = result.headers;
+  let responseText = result.text;
   let request: RequestSnapshot = result.request ?? { pathParams: [], bodyKind: 'none' };
   if (!options.credentials) {
     const clean = cleanUrlSecrets(url);
@@ -79,6 +84,15 @@ export function exchangeOf(result: RunResult, options: ExportOptions): Exchange 
         request = { ...request, parts: request.parts.map((p) => (secret(p) ? { ...p, value: HIDDEN } : p)) };
       }
     }
+    if (responseText !== undefined) {
+      const answer = cleanAnswer(responseText, result.contentType);
+      if (answer.redacted) {
+        bodyCut = true;
+        responseText = answer.text;
+      } else if (answer.unchecked) {
+        notes.push(`The answer's body is over ${DATA_CAP / 1024 / 1024} MB and was not searched for secrets: it goes as received.`);
+      }
+    }
     if (clean.redacted || bodyCut || requestHeaders.length + responseHeaders.length < before) {
       notes.push('Credentials were left out (switch on "Include credentials" to keep them).');
     }
@@ -94,6 +108,7 @@ export function exchangeOf(result: RunResult, options: ExportOptions): Exchange 
     status: result.status,
     statusText: result.statusText,
     responseHeaders,
+    responseText,
     contentType: result.contentType,
     size: result.size,
     truncated: result.truncated,
@@ -105,6 +120,21 @@ export function exchangeOf(result: RunResult, options: ExportOptions): Exchange 
     requestId: header(result.headers, 'x-arequestid'),
     notes,
   };
+}
+
+/** An answer's text with the secret members of a JSON or form body hidden; any other text as it is. */
+function cleanAnswer(text: string, contentType: string): { text: string; redacted: boolean; unchecked: boolean } {
+  const start = text.trimStart()[0];
+  const form = /x-www-form-urlencoded/i.test(contentType);
+  if (!form && start !== '{' && start !== '[') return { text, redacted: false, unchecked: false };
+  if (text.length > DATA_CAP) return { text, redacted: false, unchecked: true };
+  if (form) {
+    const clean = cleanRequestBody(text, contentType);
+    return clean.redacted && clean.body !== undefined
+      ? { text: clean.body, redacted: true, unchecked: false } : { text, redacted: false, unchecked: false };
+  }
+  const masked = maskJson(text, isSecretMember, JSON.stringify(HIDDEN), isSecretAny);
+  return masked && masked.masked ? { text: masked.text, redacted: true, unchecked: false } : { text, redacted: false, unchecked: false };
 }
 
 /** A code fence that no run of backticks in `text` can close. */

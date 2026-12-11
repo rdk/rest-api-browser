@@ -115,6 +115,26 @@ describe('export', () => {
     expect(await text('har', multi, { ...options, credentials: true })).toContain('hunter2');
   });
 
+  it('hides secret members of a JSON or form answer unless credentials are asked for', async () => {
+    const created = runResult({
+      method: 'POST', contentType: 'application/json', status: 201,
+      text: '{"name":"ci","rawToken":"NjQ5ODk5MDc5","createdAt":"2026-12-11"}',
+    });
+    const ex = exchangeOf(created, options);
+    expect(ex.responseText).toBe('{"name":"ci","rawToken":"(hidden)","createdAt":"2026-12-11"}');
+    expect(ex.notes.join(' ')).toContain('Credentials were left out');
+    for (const id of ['har', 'http', 'markdown', 'json'] as const) expect(await text(id, created)).not.toContain('NjQ5ODk5MDc5');
+    expect(await text('markdown', created, { ...options, credentials: true })).toContain('NjQ5ODk5MDc5');
+    const form = runResult({ contentType: 'application/x-www-form-urlencoded', text: 'oauth_token=abc123&name=x' });
+    expect(exchangeOf(form, options).responseText).toBe('oauth_token=(hidden)&name=x');
+    // other answers go as received, and a JSON answer without secrets is left as it is
+    const html = runResult({ contentType: 'text/html', text: '<p>password: x</p>' });
+    expect(exchangeOf(html, options).responseText).toBe('<p>password: x</p>');
+    const plain = runResult({ contentType: 'application/json', text: '{ "a": 1 }' });
+    expect(exchangeOf(plain, options).responseText).toBe('{ "a": 1 }');
+    expect(exchangeOf(plain, options).notes.join(' ')).not.toContain('Credentials were left out');
+  });
+
   it('carries a binary body as base64 in HAR and leaves it out of text formats', async () => {
     const png = runResult({ kind: 'binary', text: undefined, contentType: 'image/png', size: 3, blob: new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' }) });
     const har = JSON.parse(await text('har', png));

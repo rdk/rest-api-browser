@@ -43,18 +43,19 @@ interface Body {
 }
 
 /** The answer's body for a format: text up to `cap` characters; binary as base64 up to `cap` bytes when allowed. */
-async function bodyOf(result: RunResult, cap: number, binary: boolean): Promise<Body> {
+async function bodyOf(ex: Exchange, result: RunResult, cap: number, binary: boolean): Promise<Body> {
   if (result.size === 0) return { cut: false, omitted: false };
-  if (result.text !== undefined) {
-    return { text: result.text.length > cap ? result.text.slice(0, cap) : result.text, cut: result.text.length > cap, omitted: false };
+  const text = ex.responseText;
+  if (text !== undefined) {
+    return { text: text.length > cap ? text.slice(0, cap) : text, cut: text.length > cap, omitted: false };
   }
   if (binary && result.blob && result.size <= cap) return { base64: await base64Of(result.blob, cap), cut: false, omitted: false };
   return { cut: false, omitted: true };
 }
 
-function bodyNotes(body: Body, result: RunResult, cap: number): string[] {
+function bodyNotes(body: Body, ex: Exchange, result: RunResult, cap: number): string[] {
   const notes: string[] = [];
-  if (body.cut) notes.push(`The answer's body is cut at ${formatBytes(cap)} here (it has ${result.text!.length.toLocaleString()} characters).`);
+  if (body.cut) notes.push(`The answer's body is cut at ${formatBytes(cap)} here (it has ${ex.responseText!.length.toLocaleString()} characters).`);
   if (body.omitted) notes.push(`The answer's binary body (${formatBytes(result.size)}) is left out${result.size > cap ? ': too big for this format' : ': this format holds text only'}.`);
   return notes;
 }
@@ -85,8 +86,8 @@ function queryOf(url: string): { name: string; value: string }[] {
 const httpVersion = (ex: Exchange) => ({ h2: 'HTTP/2', h3: 'HTTP/3', 'http/1.0': 'HTTP/1.0' } as Record<string, string>)[ex.timing?.protocol?.toLowerCase() ?? ''] ?? 'HTTP/1.1';
 
 async function har(ex: Exchange, result: RunResult): Promise<ExportOutput> {
-  const body = await bodyOf(result, DATA_CAP, true);
-  const notes = [...ex.notes, ...bodyNotes(body, result, DATA_CAP)];
+  const body = await bodyOf(ex, result, DATA_CAP, true);
+  const notes = [...ex.notes, ...bodyNotes(body, ex, result, DATA_CAP)];
   const r = ex.request;
   const t = ex.timing;
   const postData = r.bodyKind === 'multipart'
@@ -155,8 +156,8 @@ function requestBodyText(ex: Exchange): string | undefined {
 }
 
 async function httpMessage(ex: Exchange, result: RunResult): Promise<ExportOutput> {
-  const body = await bodyOf(result, TEXT_CAP, false);
-  const notes = [...ex.notes, ...bodyNotes(body, result, TEXT_CAP)];
+  const body = await bodyOf(ex, result, TEXT_CAP, false);
+  const notes = [...ex.notes, ...bodyNotes(body, ex, result, TEXT_CAP)];
   const u = new URL(ex.url);
   const parts = [
     notes.map((n) => `# ${n}\n`).join(''),
@@ -179,8 +180,8 @@ const langOf = (contentType: string) => {
 };
 
 async function markdown(ex: Exchange, result: RunResult): Promise<ExportOutput> {
-  const body = await bodyOf(result, TEXT_CAP, false);
-  const notes = [...ex.notes, ...bodyNotes(body, result, TEXT_CAP)];
+  const body = await bodyOf(ex, result, TEXT_CAP, false);
+  const notes = [...ex.notes, ...bodyNotes(body, ex, result, TEXT_CAP)];
   const u = new URL(ex.url);
   const lines = [`## ${ex.method} ${u.pathname}${u.search} → ${ex.status} ${ex.statusText}`.trimEnd(), ''];
   lines.push(`- URL: \`${ex.url}\``);
@@ -208,8 +209,8 @@ async function markdown(ex: Exchange, result: RunResult): Promise<ExportOutput> 
 }
 
 async function jsonBundle(ex: Exchange, result: RunResult): Promise<ExportOutput> {
-  const body = await bodyOf(result, DATA_CAP, true);
-  const notes = [...ex.notes, ...bodyNotes(body, result, DATA_CAP)];
+  const body = await bodyOf(ex, result, DATA_CAP, true);
+  const notes = [...ex.notes, ...bodyNotes(body, ex, result, DATA_CAP)];
   const r = ex.request;
   const doc = {
     request: {
