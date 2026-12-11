@@ -12,6 +12,25 @@ const BROWSERS = [
 const EXTRA_ARGS = (process.env.RAB_BROWSER_ARGS || '').split(/\s+/).filter(Boolean);
 const HEADED = /^(1|true|yes)$/i.test(process.env.RAB_HEADED || '');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+const PORT_WAIT_MS = 60000; // a CI runner's first browser start has taken close to 20 s
+
+/**
+ * Ends the browser and waits for it: asks it to end, kills it if it still runs after askMs, and stops waiting for it
+ * killMs later. On Linux a browser that hangs while it shuts down ignores the first SIGTERM, and a child process that
+ * never ends keeps Node running for good.
+ */
+async function stop(proc, askMs = 5000, killMs = 2000) {
+    if (proc.exitCode !== null || proc.signalCode !== null) return;
+    const exited = new Promise(r => proc.once('exit', r));
+    const within = ms => new Promise(r => {
+        const timer = setTimeout(() => r(false), ms);
+        exited.then(() => { clearTimeout(timer); r(true); });
+    });
+    proc.kill();
+    if (await within(askMs)) return;
+    proc.kill('SIGKILL');
+    if (!await within(killMs)) proc.unref();
+}
 
 /**
  * Starts a headless (or headed when RAB_HEADED=1) browser that sends Basic credentials with the page and its
@@ -29,22 +48,20 @@ async function launch({ user, password, width = 1500, height = 1000 }) {
     ];
     const proc = spawn(exe, spawnArgs, { stdio: 'ignore' });
     let target;
-    for (let i = 0; i < 80 && !target; i++) {
+    for (const end = Date.now() + PORT_WAIT_MS; !target && Date.now() < end;) {
         try { target = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(t => t.type === 'page'); } catch (e) { /* starting */ }
         if (!target) await sleep(250);
     }
     if (!target) {
-        proc.kill();
-        await sleep(200);
+        await stop(proc);
         try { fs.rmSync(profile, { recursive: true, force: true }); } catch (e) { /* best effort */ }
-        throw new Error('the browser did not open its DevTools port');
+        throw new Error(`the browser did not open its DevTools port within ${PORT_WAIT_MS / 1000} s`);
     }
     const ws = new WebSocket(target.webSocketDebuggerUrl);
     try {
         await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
     } catch (err) {
-        proc.kill();
-        await sleep(200);
+        await stop(proc);
         try { fs.rmSync(profile, { recursive: true, force: true }); } catch (e) { /* best effort */ }
         throw err;
     }
@@ -163,7 +180,7 @@ async function launch({ user, password, width = 1500, height = 1000 }) {
     };
     b.close = async () => {
         try { ws.close(); } catch (e) { /* closed */ }
-        proc.kill();
+        await stop(proc);
         await sleep(500);
         try { fs.rmSync(profile, { recursive: true, force: true }); } catch (e) { /* the browser may still hold it */ }
     };
@@ -189,4 +206,4 @@ function checker() {
     };
 }
 
-module.exports = { launch, checker, sleep };
+module.exports = { launch, stop, checker, sleep };

@@ -42,8 +42,9 @@ runs:
         node --check src/test/product/cdp.js
         node --check src/test/product/ui.js
         node --check src/test/product/ui_next.js
-        # GitHub's Ubuntu runners may refuse Chrome's sandbox (Playwright turns it off by default too)
-        RAB_BROWSER_ARGS=--no-sandbox node --test src/test/product/cdp.test.js
+        # GitHub's Ubuntu runners may refuse Chrome's sandbox (Playwright turns it off by default too); --test-force-exit:
+        # a browser or server left running must not keep the job waiting
+        RAB_BROWSER_ARGS=--no-sandbox node --test --test-force-exit src/test/product/cdp.test.js
         python3 -B -m py_compile src/test/product/smoke.py src/test/product/mcp_pat_check.py client/rab.py client/test_rab.py
         python3 -B -m unittest discover -s client -v
 

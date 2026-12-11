@@ -18,6 +18,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 20 # a hung step would otherwise hold the runner for 6 hours
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
