@@ -20,6 +20,33 @@ final class McpProtocolCatalog {
     static final String PROTOCOL_VERSION = "2025-03-26";
     static final int MAX_RPC_BODY_BYTES = 65_536;
 
+    /**
+     * What every MCP client shows the model before its first call: which tool answers which question, and how to keep
+     * answers small. Kept under about 1,500 characters; the full recipes are in docs/AGENT-PLAYBOOK.md section 2.
+     */
+    static final String SYSADMIN_INSTRUCTIONS = String.join("\n",
+            "Read-only REST catalog and JVM inspection of this Atlassian node. Which tool answers which question:",
+            "- Endpoint for a URL: resolve_url. Endpoints by keyword, path or module: search_operations.",
+            "- What an endpoint accepts, returns and who may call it: investigate_operation_context (one call).",
+            "- What deployed code does: decompile_source scope=method method=M maxLines=150, not whole classes.",
+            "- Where a message or log text comes from: grep_bytecode, then inspect_class outline=true, then find_callers.",
+            "- Callers and implementations: find_callers, find_implementations.",
+            "- Plugin wiring and filters: inspect_plugin view=full, read_bundle_resource, find_servlet_filters.",
+            "- Library versions: inspect_class class=C fromBundle=B; its loadedFrom names the copy that bundle runs, its jar and version.",
+            "- This node (version, cluster, heap): get_environment format=brief.",
+            "Keep answers small: scope=method, maxLines, maxChars, format=brief.",
+            "Several bundles can carry their own copy of a class: trust loadedFrom.servedBy, not the bundle the bytes came from.",
+            "More recipes and errors: resource rab://llms-full.txt.");
+
+    /** The licensed-user version: the catalog tools only. */
+    static final String LICENSED_INSTRUCTIONS = String.join("\n",
+            "Read-only REST catalog of this Atlassian node. Which tool answers which question:",
+            "- Endpoint for a URL: resolve_url. Endpoints by keyword, path or module: search_operations.",
+            "- Catalog state and modules: get_catalog_summary format=brief.",
+            "- One module as an OpenAPI 3.1 document: export_module_openapi.",
+            "Java bytecode and source tools need the system administrator role.",
+            "More: resource rab://llms-full.txt.");
+
     private McpProtocolCatalog() {
     }
 
@@ -35,9 +62,7 @@ final class McpProtocolCatalog {
                 .field("name", "rest-api-browser")
                 .field("version", pluginVersion == null || pluginVersion.isEmpty() ? "unknown" : pluginVersion)
                 .endObject()
-                .field("instructions", sysadmin
-                        ? "Read-only Atlassian REST & JVM inspection tools, resources, and prompts enabled. Start with search_operations, resolve_url, or investigate_operation_context."
-                        : "Read-only Atlassian REST catalog tools, resources, and prompts enabled (system administrator role unlocks Java bytecode and source tools).")
+                .field("instructions", sysadmin ? SYSADMIN_INSTRUCTIONS : LICENSED_INSTRUCTIONS)
                 .endObject().toString();
     }
 
@@ -214,80 +239,80 @@ final class McpProtocolCatalog {
 
     static String buildToolsList(boolean sysadmin) {
         Json j = new Json().beginObject().name("tools").beginArray();
-        tool(j, "search_operations", "Search indexed REST operations by query tokens, HTTP method, path, module, plugin, access, or DTO class.",
+        tool(j, "search_operations", "Use when you need endpoints by keyword, HTTP method, path, module, plugin, access or DTO class (usesClass); not for a concrete URL (resolve_url). Returns operation keys with method, path and access.",
                 Map.ofEntries(
                         Map.entry("q", "string"), Map.entry("method", "string"), Map.entry("path", "string"),
                         Map.entry("module", "string"), Map.entry("plugin", "string"), Map.entry("access", "string"),
                         Map.entry("deprecated", "boolean"), Map.entry("usesClass", "string"),
                         Map.entry("limit", "integer"), Map.entry("offset", "integer"), Map.entry("format", "string")),
                 List.of());
-        tool(j, "resolve_url", "Resolve a concrete endpoint URL (full or /rest/...) to matching JAX-RS operation key(s) and extracted pathParams.",
+        tool(j, "resolve_url", "Use when you have a concrete URL (full or /rest/...) and need the operation that serves it; not for keyword search (search_operations). Returns matching operation keys and the extracted pathParams.",
                 Map.of("url", "string", "method", "string", "limit", "integer", "format", "string"),
                 List.of("url"));
-        tool(j, "get_catalog_summary", "Fetch current catalog hash, completeness progress, and REST modules (supports format='brief').",
+        tool(j, "get_catalog_summary", "Use first to see the catalog's state: hash, completeness and REST modules (format='brief' is about 200 tokens); not for single endpoints. Returns modules and progress.",
                 Map.of("format", "string", "top", "integer"), List.of());
-        tool(j, "export_module_openapi", "Generate an OpenAPI 3.1.0 specification for a single catalog REST module.",
+        tool(j, "export_module_openapi", "Use when a client or reviewer needs one REST module as an OpenAPI 3.1.0 document; not for one operation (get_dto_schema). Returns the spec; big modules are large, so set includeSchemas=false or a low schemaDepth.",
                 Map.of("module", "string", "includeSchemas", "boolean", "schemaDepth", "integer"),
                 List.of("module"));
 
         if (sysadmin) {
-            tool(j, "investigate_operation_context", "One-shot context bundle: operation metadata, DTO schemas, decompiled handler source, and OSGi implementations for injected fields.",
+            tool(j, "investigate_operation_context", "Use when you need to understand one endpoint in a single call (op or url): metadata, access, DTO schemas, decompiled handler source and the live implementations of its injected services; not for other classes (decompile_source). Costs a decompile: keep maxLines small.",
                     Map.of("op", "string", "url", "string", "method", "string", "maxLines", "integer",
                             "schemaDepth", "integer", "includeSchemas", "boolean", "includeImplementations", "boolean",
                             "includeSource", "boolean", "lineNumbers", "boolean", "decompiler", "string"),
                     List.of());
-            tool(j, "inspect_operation", "Fetch operation reflection details, OSGi provenance, and decompiled handler source.",
+            tool(j, "inspect_operation", "Use when you need one operation's reflection details, bundle provenance and handler source (view, scope=method, maxLines); investigate_operation_context gives more in one call. Returns JSON or Markdown.",
                     Map.of("op", "string", "scope", "string", "decompiler", "string", "view", "string",
                             "startLine", "integer", "maxLines", "integer", "lineNumbers", "boolean"),
                     List.of("op"));
-            tool(j, "get_dto_schema", "Generate Draft 2020-12 JSON Schema + example payload for a DTO class or operation request/response.",
+            tool(j, "get_dto_schema", "Use when you need to build a valid request body or read a response shape: Draft 2020-12 JSON Schema plus an example payload for a DTO class or an operation's request/response; not for behaviour (decompile_source).",
                     Map.of("class", "string", "op", "string", "fromBundle", "integer", "depth", "integer", "includeExample", "boolean"),
                     List.of());
-            tool(j, "inspect_class", "Inspect Java class fields, enum constants, bytecode line-number outlines, and OSGi/plugin provenance without decompiling.",
+            tool(j, "inspect_class", "Use when you need a class's fields, methods, enum constants, line-number outline (outline=true) and provenance without decompiling; with fromBundle=B its loadedFrom names the copy bundle B runs, its jar and library version. Not for method bodies (decompile_source scope=method).",
                     Map.of("class", "string", "op", "string", "fromBundle", "integer", "view", "string",
                             "outline", "boolean", "includeImplementations", "boolean"),
                     List.of());
-            tool(j, "find_implementations", "Find live OSGi registered service providers and concrete bytecode subtypes of an interface/abstract class.",
+            tool(j, "find_implementations", "Use when you need who implements an interface or abstract class: live OSGi service providers and concrete subtypes; not for callers (find_callers). Returns providers with their bundles.",
                     Map.of("class", "string", "op", "string", "fromBundle", "integer", "bundleId", "integer",
                             "plugin", "string", "includeAbstract", "boolean", "limit", "integer"),
                     List.of());
-            tool(j, "find_callers", "Find classes in wired OSGi bundles whose bytecode constant pools invoke methods on the target class.",
+            tool(j, "find_callers", "Use when you need who calls a class or method (method=, narrowed by packagePrefix or plugin): scans wired bundles' constant pools, no decompiling; not for text search (grep_bytecode). Returns calling classes.",
                     Map.of("class", "string", "method", "string", "op", "string", "fromBundle", "integer",
                             "bundleId", "integer", "plugin", "string", "packagePrefix", "string", "limit", "integer"),
                     List.of());
-            tool(j, "grep_bytecode", "Grep string and UTF-8 constants across active OSGi bundles (fast, no decompilation).",
+            tool(j, "grep_bytecode", "Use when you need where a log line, error message or other text comes from: searches string constants (includeUtf8=true adds UTF-8 names) across active bundles without decompiling; then inspect_class outline=true and find_callers. Returns matching classes.",
                     Map.of("q", "string", "bundleId", "integer", "plugin", "string", "packagePrefix", "string",
                             "caseSensitive", "boolean", "includeUtf8", "boolean", "limit", "integer"),
                     List.of("q"));
-            tool(j, "decompile_source", "Decompile a Java class or method via Vineflower or CFR with optional 1-based line slicing and numbering.",
+            tool(j, "decompile_source", "Use when you need what deployed code does: decompile one method (scope=method, method=, maxLines=150) rather than a whole class; not for fields or signatures (inspect_class). Returns source and loadedFrom; costs seconds and many tokens on big classes.",
                     Map.of("class", "string", "op", "string", "method", "string", "scope", "string", "decompiler", "string",
                             "fromBundle", "integer", "startLine", "integer", "maxLines", "integer",
                             "includeMeta", "boolean", "lineNumbers", "boolean"),
                     List.of());
-            tool(j, "traverse_graph", "Typed BFS traversal of class references across OSGi bundle wires (supports preset='domain' and edgeKinds).",
+            tool(j, "traverse_graph", "Use when you need what surrounds a class: typed references across bundle wires (preset='domain', depth 1, 2 at most); not for callers (find_callers). Deeper graphs are slow and large.",
                     Map.ofEntries(
                             Map.entry("class", "string"), Map.entry("op", "string"), Map.entry("fromBundle", "integer"),
                             Map.entry("depth", "integer"), Map.entry("maxNodes", "integer"), Map.entry("includeJdk", "boolean"),
                             Map.entry("excludeLibraries", "boolean"), Map.entry("preset", "string"), Map.entry("edgeKinds", "string"),
                             Map.entry("packagePrefix", "string"), Map.entry("includeSources", "boolean"), Map.entry("decompiler", "string")),
                     List.of());
-            tool(j, "search_classes", "Search Java class names across active OSGi bundles.",
+            tool(j, "search_classes", "Use when you know part of a class name: searches class names across active bundles; not for text inside classes (grep_bytecode). Returns fully qualified names and bundles.",
                     Map.of("q", "string", "limit", "integer", "bundleId", "integer"),
                     List.of("q"));
-            tool(j, "inspect_plugin", "Inspect an Atlassian plugin, its dependencies, modules, and OSGi bundle.",
+            tool(j, "inspect_plugin", "Use when you need a plugin's modules, dependencies, bundle, version and enabled time (view='full'); not for its files (read_bundle_resource).",
                     Map.of("key", "string", "view", "string"),
                     List.of("key"));
-            tool(j, "list_plugins", "List installed/bundled Atlassian plugins filtered by query, origin (user|product|bundled), or enabled state.",
+            tool(j, "list_plugins", "Use when you need installed plugins by name, origin (user|product|bundled) or enabled state. Returns keys, names and versions.",
                     Map.of("q", "string", "origin", "string", "enabled", "boolean", "limit", "integer", "format", "string"),
                     List.of());
-            tool(j, "find_servlet_filters", "List enabled servlet filters (with optional URL match and execution order) intercepting HTTP/REST requests.",
+            tool(j, "find_servlet_filters", "Use when you need which servlet filters run for a URL and in which order (url=), or a plugin's filters. Returns filters with their plugin and order.",
                     Map.of("url", "string", "plugin", "string", "q", "string", "includeRest", "boolean",
                             "limit", "integer", "format", "string"),
                     List.of());
-            tool(j, "get_environment", "Inspect running instance, Data Center cluster nodes, JVM/heap stats, safe paths, and plugin/bundle counts.",
+            tool(j, "get_environment", "Use when you need what this node is: product version, Data Center cluster nodes, JVM and heap, safe paths, plugin and bundle counts (format='brief').",
                     Map.of("format", "string"),
                     List.of());
-            tool(j, "read_bundle_resource", "List or read non-binary text resources (atlassian-plugin.xml, Spring XML, .vm, .properties) inside an OSGi bundle.",
+            tool(j, "read_bundle_resource", "Use when you need a bundle's text files: atlassian-plugin.xml, Spring XML, templates, properties, META-INF/maven/ pom.properties (prefix= lists, path= reads, maxLines slices); not for classes (decompile_source).",
                     Map.of("bundleId", "integer", "plugin", "string", "path", "string", "prefix", "string",
                             "startLine", "integer", "maxLines", "integer", "lineNumbers", "boolean", "limit", "integer"),
                     List.of());

@@ -15,6 +15,7 @@ import argparse
 import base64
 import json
 import os
+import re
 import ssl
 import sys
 import time
@@ -132,6 +133,21 @@ def main():
         tools = ((tl or {}).get('result') or {}).get('tools') if isinstance(tl, dict) else None
         check('PAT tools/list returns at least 4 tools', s_tl == 200 and isinstance(tools, list) and len(tools) >= 4,
               (s_tl, len(tools) if isinstance(tools, list) else tools))
+
+        instructions = init_res.get('instructions') or '' if isinstance(init_res, dict) else ''
+        named = set(re.findall(r'\b[a-z]+(?:_[a-z]+)+\b', instructions))
+        tool_names = {t.get('name') for t in (tools or []) if isinstance(t, dict)}
+        catalog_tools = {'search_operations', 'resolve_url', 'get_catalog_summary', 'export_module_openapi'}
+        if isinstance(tools, list) and len(tools) >= 19:
+            key_tools = {'resolve_url', 'investigate_operation_context', 'decompile_source', 'grep_bytecode',
+                         'find_callers', 'inspect_class', 'get_environment'}
+            check('PAT initialize instructions route sysadmin questions to the key tools, all of them listed',
+                  len(instructions) <= 1500 and key_tools <= named and named <= tool_names,
+                  (len(instructions), sorted(key_tools - named), sorted(named - tool_names)))
+        else:
+            check('PAT initialize instructions name only catalog tools for a licensed user',
+                  len(instructions) <= 1500 and bool(named) and named <= catalog_tools,
+                  (len(instructions), sorted(named - catalog_tools)))
 
         s_tc, tc = rpc(4, 'tools/call', {'name': 'search_operations', 'arguments': {'limit': 2}})
         tc_res = (tc or {}).get('result') or {} if isinstance(tc, dict) else {}

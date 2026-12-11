@@ -67,7 +67,7 @@ All `/code/*` endpoints require a **system administrator** (`@SystemAdminOnly`).
 
 ## Built-in Read-Only MCP Server (`POST /rest/restbrowser/1/mcp`)
 
-[`McpResource.java`](../src/main/java/com/atlassian/labs/restbrowser/rest/McpResource.java) implements MCP Streamable HTTP JSON-RPC 2.0 (`protocolVersion`: `"2025-03-26"`), advertising `tools`, `resources`, and `prompts` capabilities and handling `initialize`, `notifications/*`, `ping`, `tools/list`, `tools/call`, `resources/list`, `resources/templates/list`, `resources/read`, `prompts/list`, and `prompts/get` (`GET /mcp` returns `405` with `Allow: POST`). Every tool sets `readOnlyHint: true`, `destructiveHint: false`, and `idempotentHint: true`.
+[`McpResource.java`](../src/main/java/com/atlassian/labs/restbrowser/rest/McpResource.java) implements MCP Streamable HTTP JSON-RPC 2.0 (`protocolVersion`: `"2025-03-26"`), advertising `tools`, `resources`, and `prompts` capabilities and handling `initialize`, `notifications/*`, `ping`, `tools/list`, `tools/call`, `resources/list`, `resources/templates/list`, `resources/read`, `prompts/list`, and `prompts/get` (`GET /mcp` returns `405` with `Allow: POST`). Every tool sets `readOnlyHint: true`, `destructiveHint: false`, and `idempotentHint: true`. The `initialize` result's `instructions` (under 1,500 characters) route each question family to its tool for system administrators, and name only the 4 catalog tools for licensed users; each tool description reads "Use when …; not for …; returns …".
 
 ### MCP Client Configuration
 

@@ -155,8 +155,8 @@ How to write them:
 Layered, from the instance outwards:
 
 1. **On the instance.** `llms.txt`, the MCP `initialize` instructions and prompts, the admin intro page. The
-   instructions are a single sentence today; a short "question → tool" routing table there would reach every MCP
-   client. Tracked in [todo/mcp-routing-instructions.md](todo/mcp-routing-instructions.md).
+   instructions carry a short "question → tool" routing table (from section 2) that reaches every MCP client; keep
+   them under 1,500 characters and in step with that section.
 2. **In repositories whose code runs on an instance with RAB.** Add one line to `AGENTS.md` (or to an untracked
    `AGENTS.local.md` when the instance name is private): "To read the deployed code or plugin wiring, use REST API
    Browser; see its docs/AGENT-PLAYBOOK.md".
