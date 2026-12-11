@@ -14,4 +14,7 @@ Preact + TypeScript UI in `src/main/frontend`.
   - In real products: [src/test/product/README.md](src/test/product/README.md) (`smoke.py`, `mcp_pat_check.py`, Playwright `e2e/*.spec.ts`, and frozen fallback `ui.js` / `ui_next.js`). For feature iteration, prefer targeted `npx playwright test -g "..."` instead of the full suite.
 - Read [docs/GUIDELINES.md](docs/GUIDELINES.md) before changing code, [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for module layout, and [docs/PLAYWRIGHT-GUIDELINES.md](docs/PLAYWRIGHT-GUIDELINES.md) before adding or editing Playwright tests. Logic goes in `core/` with a unit test, and
   every fix comes with a test.
+- Agents that *use* the plugin to investigate an instance: [docs/AGENT-PLAYBOOK.md](docs/AGENT-PLAYBOOK.md) (with
+  [docs/AGENT-API.md](docs/AGENT-API.md) as the reference). A change to an endpoint or MCP tool also updates the
+  playbook, `llms.txt`, the MCP instructions and descriptions, and `client/rab.py` (playbook section 7).
 - Public repository: no private host names, accounts, customer names or screenshots in code, docs or commits.

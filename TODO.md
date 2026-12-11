@@ -12,3 +12,7 @@ The short list: one line per item, the details in [`docs/todo/`](docs/todo/). Ho
 - [ ] [Export tab for the whole exchange](docs/todo/response-export-tab.md) — hand the full request and response to a ticket, an agent or another tool, safely with huge answers.
 - [ ] [Log tab with the request's own log lines](docs/todo/response-log-tab.md) — the reason for a 500 is in the node's log, mixed with everything else and out of reach today.
 
+## Later
+
+- [ ] [Report where a class really comes from](docs/todo/class-origin.md) — `code/source` and `code/class` can name the wrong bundle for shared libraries, which misleads "which version runs" questions.
+- [ ] [Routing table in the MCP instructions](docs/todo/mcp-routing-instructions.md) — MCP clients get one sentence today; a short question → tool table steers agents to cheap, precise calls.
