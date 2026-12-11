@@ -78,6 +78,42 @@ describe('ui/source/SourceDialog', () => {
     expect(onMinimize).toHaveBeenCalledTimes(1);
   });
 
+  it('opens the class search with the text it is asked for, its suggestions listed at once', async () => {
+    const fetchMock = vi.fn(async (_url: string) => new Response(JSON.stringify({
+      format: 1, query: 'com.example.web.', truncated: false,
+      results: [{ class: 'com.example.web.FooResource', simpleName: 'FooResource', bundleId: 4 }],
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    vi.stubGlobal('fetch', fetchMock);
+    const onOpenClass = vi.fn();
+    const dialog = (state: typeof EMPTY_SOURCE_TABS, search?: { text: string; seq: number }) => (
+      <div class="rab-n">
+        <SourceDialog baseUrl="/jira" state={state} decompiler="vineflower" onDecompiler={() => undefined}
+                      onSelectTab={() => undefined} onCloseTab={() => undefined} onCloseAll={() => undefined}
+                      onUndo={() => undefined} onOpenClass={onOpenClass} onResolveTab={() => undefined}
+                      onMinimize={() => undefined} search={search} />
+      </div>
+    );
+    const waitUntil = async (fn: () => boolean, ms = 800) => {
+      const end = Date.now() + ms;
+      while (Date.now() < end && !fn()) await new Promise((r) => setTimeout(r, 15));
+      return fn();
+    };
+
+    // No tab open: the empty window's search box takes the text.
+    render(dialog({ ...EMPTY_SOURCE_TABS, open: true }, { text: 'com.example.web.', seq: 1 }), document.body);
+    expect(await waitUntil(() => !!document.querySelector('[data-testid=quickopen-suggestion]'))).toBe(true);
+    const box = document.querySelector('[data-testid=source-dialog-empty] input') as HTMLInputElement;
+    expect(box.value).toBe('com.example.web.');
+    expect(document.activeElement).toBe(box);
+    expect(fetchMock).toHaveBeenCalledWith('/jira/rest/restbrowser/1/code/search?q=com.example.web.&limit=12', expect.anything());
+
+    // A tab open: the quick-open bar opens with the next text.
+    const state = openSourceTab(EMPTY_SOURCE_TABS, { target: 'com.example.DemoResource' });
+    render(dialog(state, { text: 'FooResource', seq: 2 }), document.body);
+    expect(await waitUntil(() => (document.querySelector('[data-testid=source-dialog-quickopen] input') as HTMLInputElement | null)?.value === 'FooResource')).toBe(true);
+    expect(await waitUntil(() => fetchMock.mock.calls.some((c) => String(c[0]).includes('q=FooResource')))).toBe(true);
+  });
+
   it('supports /code/search quick-open autocomplete, bytecode lineMap jumps, orig line status, and Copy link', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.assign(navigator, { clipboard: { writeText } });

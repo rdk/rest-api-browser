@@ -380,8 +380,14 @@
         next: 2048,
         matchedBy: 'request-id',
         entries: [
-          { level: 'INFO', time: Date.now() - 20, text: '2026-12-10 12:00:00,000+0000 http-nio-8080-exec-1 INFO admin 720x1x1 - /rest/api/2/serverInfo [c.e.mock.ServerInfoResource] Mock server info read' },
-          { level: 'WARN', time: Date.now() - 10, text: '2026-12-10 12:00:00,010+0000 http-nio-8080-exec-1 WARN admin 720x1x1 - /rest/api/2/serverInfo [c.e.mock.Cache] Cache miss\n\tat com.example.mock.Cache.get(Cache.java:42)' },
+          { level: 'INFO', time: Date.now() - 20, text: '2026-12-10 12:00:00,000+0000 http-nio-8080-exec-1 INFO admin 720x1x1 - /rest/api/2/serverInfo [c.e.ServerInfoService] Mock server info read' },
+          { level: 'WARN', time: Date.now() - 10, text: '2026-12-10 12:00:00,010+0000 http-nio-8080-exec-1 WARN admin 720x1x1 - /rest/api/2/serverInfo [c.e.mock.Cache] Cache miss in com.example.mock\n'
+            + 'java.lang.IllegalStateException: stale entry\n'
+            + '\tat com.example.mock.Cache.get(Cache.java:12) ~[mock-plugin-1.0.jar:?]\n'
+            + '\tat com.example.ServerInfoResource.lambda$getServerInfo$0(ServerInfoResource.java:42)\n'
+            + '\tat java.base/java.lang.Thread.run(Thread.java:1583)\n'
+            + 'Caused by: com.example.mock.CacheException: expired\n'
+            + '\t... 3 more' },
         ],
       });
     }

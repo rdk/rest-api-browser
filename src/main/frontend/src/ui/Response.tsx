@@ -3,6 +3,7 @@ import { statusTone } from '../core/explain';
 import { PRETTY_MAX, type ResponseViewKind } from '../core/responsetext';
 import { TOOLBAR_VIEWS } from '../core/responseviews';
 import type { Matcher, RouteMatch } from '../core/routes';
+import type { OpenTabRequest } from '../core/sourcetabs';
 import type { Operation } from '../core/types';
 import { tipProps } from '../core/uitips';
 import { formatBytes, MaximizeButton, RichTip, Tabs, tabId } from './bits';
@@ -36,7 +37,9 @@ export function resetResponseTab() {
 
 const LANG_NAMES = { json: 'JSON', xml: 'XML', html: 'HTML' } as const;
 
-export function ResponseView({ result, running, onCancel, maximized, onMaximize, baseUrl, matcher, onFollowRestLink, sysadmin = false }: {
+export function ResponseView({
+  result, running, onCancel, maximized, onMaximize, baseUrl, matcher, onFollowRestLink, sysadmin = false, onOpenClass, onSearchClass,
+}: {
   result: RunResult | null;
   running: boolean;
   onCancel: () => void;
@@ -47,6 +50,9 @@ export function ResponseView({ result, running, onCancel, maximized, onMaximize,
   onFollowRestLink?: (op: Operation, match: RouteMatch) => void;
   /** Shows the Log tab for the requests that were tagged for their log lines. */
   sysadmin?: boolean;
+  /** Open the classes, stack frames and packages the log names in the decompiler window. */
+  onOpenClass?: (req: OpenTabRequest) => void;
+  onSearchClass?: (text: string) => void;
 }) {
   const [chosen, setChosen] = useState<ResponseViewKind>(lastView);
   const [wrapReply, setWrapReply] = useState(false);
@@ -196,7 +202,7 @@ export function ResponseView({ result, running, onCancel, maximized, onMaximize,
         ) : view === 'request' ? (
           <RequestView key={'request' + id} result={result} baseUrl={baseUrl} reveal={reveal} onReveal={(on) => setRevealFor(on ? result : null)} />
         ) : view === 'log' ? (
-          <LogView key={'log' + id} result={result} baseUrl={baseUrl} />
+          <LogView key={'log' + id} result={result} baseUrl={baseUrl} onOpenClass={onOpenClass} onSearchClass={onSearchClass} />
         ) : view === 'export' ? (
           <ExportView key={'export' + id} result={result} baseUrl={baseUrl} />
         ) : view === 'raw' ? (

@@ -39,6 +39,8 @@ interface Props {
   matcher?: Matcher;
   onFollowRestLink?: (op: Operation, match: RouteMatch) => void;
   onOpenClass?: (req: OpenTabRequest) => void;
+  /** Opens the decompiler window's class search with this text typed in. */
+  onSearchClass?: (text: string) => void;
   decompiler?: DecompilerId;
   onDecompiler?: (d: DecompilerId) => void;
   prettySource?: boolean;
@@ -53,7 +55,7 @@ const formOf = (d: FormState): FormState => ({ values: d.values, custom: d.custo
 
 export function OperationView({
   summary, op, module, initialDraft, getInitialDraft, onDraft, runner, userStore, split, onSplit,
-  matcher, onFollowRestLink, onOpenClass,
+  matcher, onFollowRestLink, onOpenClass, onSearchClass,
   decompiler, onDecompiler, prettySource, onTogglePrettySource, javaPage, onJavaPage,
   tab: controlledTab, onTab,
 }: Props) {
@@ -385,6 +387,8 @@ export function OperationView({
           maximized={max === 'bottom'}
           onMaximize={() => setMax(max === 'bottom' ? null : 'bottom')}
           sysadmin={summary.sysadmin}
+          onOpenClass={onOpenClass}
+          onSearchClass={onSearchClass}
         />
       </div>
     </div>

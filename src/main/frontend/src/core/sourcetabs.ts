@@ -69,6 +69,12 @@ const MAX_NAV = 60;
 let seq = 1;
 let uidSeq = 1;
 
+/** A request to open the decompiler window's class search with `text` typed in; `seq` tells two requests apart. */
+export interface ClassSearchRequest {
+  text: string;
+  seq: number;
+}
+
 export interface OpenTabRequest {
   target: string;
   candidates?: string[];

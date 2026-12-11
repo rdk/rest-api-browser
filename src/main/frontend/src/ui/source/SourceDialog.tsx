@@ -3,7 +3,7 @@ import { memo } from 'preact/compat';
 import { fetchClassInfo, fetchSource, type ClassInfo, type DecompilerId } from '../../core/details';
 import { describeDetailsError } from '../../core/detailserror';
 import { buildSourceArchive, buildSourceExportItem, type ExportClassMeta, type ExportErrorMeta } from '../../core/sourceexport';
-import type { OpenTabRequest, SourceNavEntry, SourceTabsState } from '../../core/sourcetabs';
+import type { ClassSearchRequest, OpenTabRequest, SourceNavEntry, SourceTabsState } from '../../core/sourcetabs';
 import { clampBounds, DEFAULT_OUTLINE_W, defaultBounds, resizeBounds, type ResizeDir, type WindowBounds } from '../../core/sourcewindow';
 import type { Module, Operation } from '../../core/types';
 import { acquireInert, ESCAPE_PRIORITY, isInsideInert, useEscape, usePointerDrag } from '../../lib/overlay';
@@ -20,7 +20,7 @@ export const SourceDialog = memo(function SourceDialog({
   baseUrl, state, decompiler, onDecompiler, pretty, onPretty, outlineWidth, onOutlineWidth,
   operations, modulesById,
   onSelectTab, onCloseTab, onCloseAll, onUndo, onOpenClass, onResolveTab, onMinimize,
-  canBack, canForward, onBack, onForward, onRecordLocation, onSelectOperation,
+  canBack, canForward, onBack, onForward, onRecordLocation, onSelectOperation, search,
 }: {
   baseUrl: string;
   state: SourceTabsState;
@@ -45,6 +45,8 @@ export const SourceDialog = memo(function SourceDialog({
   onForward?: () => void;
   onRecordLocation?: (entry: SourceNavEntry) => void;
   onSelectOperation?: (op: Operation) => void;
+  /** Opens the class search with this text typed in, its suggestions shown (a package or a name from the log). */
+  search?: ClassSearchRequest | null;
 }) {
   const [bounds, setBounds] = useState<WindowBounds>(defaultBounds);
   const [maximized, setMaximized] = useState(false);
@@ -88,6 +90,17 @@ export const SourceDialog = memo(function SourceDialog({
       mountedRef.current = false;
     };
   }, []);
+
+  // With no tab open, the empty window's own search box takes the text; else the quick-open bar opens with it.
+  const hasTabsRef = useRef(false);
+  hasTabsRef.current = state.tabs.length > 0;
+  useEffect(() => {
+    if (!search) return;
+    setQuickClass(search.text);
+    if (hasTabsRef.current) setShowOpenInput(true);
+  }, [search]);
+  // The search's text is still what the box holds: it lists its suggestions without waiting for a key.
+  const seeded = search && quickClass === search.text ? search.seq : undefined;
 
   useEffect(() => {
     if (!showOpenInput) return;
@@ -415,6 +428,7 @@ export const SourceDialog = memo(function SourceDialog({
               baseUrl={baseUrl}
               inputRef={quickInputRef}
               value={quickClass}
+              seedSeq={seeded}
               onChange={setQuickClass}
               onPickSuggestion={pickSuggestedClass}
               onSubmit={submitQuickClass}
@@ -452,6 +466,7 @@ export const SourceDialog = memo(function SourceDialog({
               <SourceDialogEmpty
                 baseUrl={baseUrl}
                 value={quickClass}
+                seedSeq={seeded}
                 lastUndo={lastUndo}
                 onChange={setQuickClass}
                 onPickSuggestion={pickSuggestedClass}

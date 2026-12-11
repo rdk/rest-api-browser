@@ -105,7 +105,8 @@ URL mismatch** detection), and alongside [Live Scalpel](https://github.com/rdk/l
 prefilled **Trace in Scalpel** (`?path=...&method=...#traces`). System administrators
 also get clickable Java input/output/parameter types with rich hover cards (OSGi bundle wiring, plugin ownership and
 timestamps, classloader, bytecode info), a **Java** tab per operation (including lazy matching **Filters** discovery in
-execution order), and a draggable/resizable/maximizable persistent tabbed decompiler window (persisting open tabs and
+execution order), a **Log** tab on each answer with the application log lines the request wrote (stack frames,
+exceptions, class and package names coloured, and opening in the decompiler, a frame at its line), and a draggable/resizable/maximizable persistent tabbed decompiler window (persisting open tabs and
 decompiler settings across reloads) with `/code/search` class quick-open autocomplete, CFR 0.152 / Vineflower 1.12.0
 switching, bytecode original-line mapping (`orig :N`) and line deep-links, in-dialog **Impls**, **Callers**, **Grep**,
 and **Files** bundle intelligence panels with inline text/XML preview, and undoable tab closing (disable decompilation

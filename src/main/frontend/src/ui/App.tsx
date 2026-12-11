@@ -13,7 +13,7 @@ import {
   canNavigateSourceBack, canNavigateSourceForward, closeAllSourceTabs, closeSourceTab,
   hydrateSourceTabs, minimizeSourceDialog, navigateSourceBack, navigateSourceForward, openSourceTab, recordSourceLocation,
   resolveSourceTab, selectSourceTab, serializeSourceTabs, showSourceDialog, undoCloseSourceTabs,
-  type OpenTabRequest, type SourceNavEntry, type SourceTabsState,
+  type ClassSearchRequest, type OpenTabRequest, type SourceNavEntry, type SourceTabsState,
 } from '../core/sourcetabs';
 import { applyMode, isMode, skinOf, type Mode } from '../core/theme';
 import type { Index, Module, Operation, Summary } from '../core/types';
@@ -183,6 +183,11 @@ export function App({ baseUrl, classicUrl, product, version, siteUrl, user }: Pr
     save({ sourceTabs: serialized });
   }, [sourceTabs, save]);
   const onOpenClass = useCallback((req: OpenTabRequest) => setSourceTabs((s) => openSourceTab(s, req)), []);
+  const [classSearch, setClassSearch] = useState<ClassSearchRequest | null>(null);
+  const onSearchClass = useCallback((text: string) => {
+    setSourceTabs((s) => showSourceDialog(s));
+    setClassSearch((prev) => ({ text, seq: (prev?.seq ?? 0) + 1 }));
+  }, []);
   const onSelectSourceTab = useCallback((id: string) => setSourceTabs((s) => selectSourceTab(s, id)), []);
   const onCloseSourceTab = useCallback((id: string) => setSourceTabs((s) => closeSourceTab(s, id)), []);
   const onCloseAllSourceTabs = useCallback(() => setSourceTabs((s) => closeAllSourceTabs(s)), []);
@@ -469,6 +474,7 @@ export function App({ baseUrl, classicUrl, product, version, siteUrl, user }: Pr
               matcher={matcher}
               onFollowRestLink={select}
               onOpenClass={summary.sysadmin ? onOpenClass : undefined}
+              onSearchClass={summary.sysadmin ? onSearchClass : undefined}
               decompiler={decompiler}
               onDecompiler={onDecompiler}
               prettySource={prettySource}
@@ -518,6 +524,7 @@ export function App({ baseUrl, classicUrl, product, version, siteUrl, user }: Pr
           onForward={onSourceForward}
           onRecordLocation={onRecordSourceLoc}
           onSelectOperation={selectFromSourceDialog}
+          search={classSearch}
         />
       )}
       <ClassHoverCard

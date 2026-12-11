@@ -498,3 +498,9 @@
 .rab-n-log-entry.level-error { border-left-color: var(--rab-danger); background: color-mix(in srgb, var(--rab-bg-danger) 45%, transparent); }
 .rab-n-log-entry.level-warn { border-left-color: var(--rab-warning); }
 .rab-n-log-entry.level-debug { color: var(--rab-subtle); }
+/* The Java in an entry: the decompiler's token colours (`.rab-n-jc-*`), with quieter packages and frame suffixes. */
+.rab-n-log-pkg { color: var(--rab-subtle); }
+.rab-n-log-dim { color: var(--rab-subtlest); }
+.rab-n-log-exc { font-weight: 700; }
+.rab-n-log-ref.rab-n-jc-link { white-space: inherit; }
+.rab-n-log-ref[aria-busy=true] { cursor: progress; opacity: 0.6; }

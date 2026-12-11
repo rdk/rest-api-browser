@@ -273,6 +273,83 @@ describe('ui/ResponseView', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);   // done: no more polling
   });
 
+  it('colours the Java in the Log tab and opens it in the decompiler window', async () => {
+    const trace = '2026-12-10 12:00:00,100+0000 exec-1 ERROR admin [c.a.j.rest.FooResource] Boom in package com.example.web\n'
+      + 'java.lang.IllegalStateException: no\n'
+      + '\tat com.example.web.FooResource$Inner.get(FooResource.java:42) ~[foo-plugin-1.0.jar:?]\n'
+      + '\tat com.example.web.Other.run(Unknown Source)\n'
+      + '\t... 7 more';
+    const fetchMock = vi.fn(async (url: string) => {
+      if (String(url).includes('/rest/restbrowser/1/log')) {
+        return new Response(JSON.stringify({
+          request: 'abcdef0123456789', known: true, running: false, done: true, entries: [{ level: 'ERROR', time: 2, text: trace }],
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (String(url).includes('/rest/restbrowser/1/code/search')) {
+        return new Response(JSON.stringify({
+          format: 1, query: '.FooResource', truncated: false,
+          results: [
+            { class: 'com.other.FooResource', simpleName: 'FooResource', bundleId: 3 },
+            { class: 'com.atlassian.jira.rest.FooResource', simpleName: 'FooResource', bundleId: 12 },
+          ],
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      return new Response('{}', { status: 404 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const onOpenClass = vi.fn();
+    const onSearchClass = vi.fn();
+    const props = { running: false, onCancel: vi.fn(), maximized: false, onMaximize: vi.fn(), baseUrl: '/jira', sysadmin: true };
+    render(<div class="rab-n"><ResponseView result={jsonResult({ requestId: 'abcdef0123456789' })} {...props}
+                                            onOpenClass={onOpenClass} onSearchClass={onSearchClass} /></div>, document.body);
+    ([...document.querySelectorAll('[role=tab]')].find((t) => t.textContent === 'Log') as HTMLButtonElement).click();
+    await waitUntil(() => document.querySelectorAll('[data-log-link]').length > 0);
+    const entry = document.querySelector('.rab-n-log-entry') as HTMLElement;
+    expect(entry.textContent).toBe(trace);
+    const links = [...entry.querySelectorAll<HTMLElement>('[data-log-link]')];
+    expect(links.map((l) => l.textContent)).toEqual([
+      'c.a.j.rest.FooResource', 'com.example.web', 'java.lang.IllegalStateException',
+      'com.example.web.FooResource$Inner.get(FooResource.java:42)', 'com.example.web.Other.run(Unknown Source)',
+    ]);
+    expect(links.map((l) => l.tabIndex)).toEqual([0, -1, -1, -1, -1]);
+    expect(entry.querySelector('.rab-n-log-exc')?.textContent).toBe('IllegalStateException');
+    expect(links[3].getAttribute('data-class-ref')).toBe('com.example.web.FooResource');
+
+    links[3].click();
+    expect(onOpenClass).toHaveBeenLastCalledWith({
+      target: 'com.example.web.FooResource', candidates: ['com.example.web.FooResource'], focusMethod: 'get', focusLine: 42, focusLineOrigin: 'bytecode',
+    });
+    links[3].focus();
+    links[3].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    expect(document.activeElement).toBe(links[4]);
+    expect(links.map((l) => l.tabIndex)).toEqual([-1, -1, -1, -1, 0]);
+    links[4].dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(onOpenClass).toHaveBeenLastCalledWith({ target: 'com.example.web.Other', candidates: ['com.example.web.Other'], focusMethod: 'run' });
+
+    links[1].click();
+    expect(onSearchClass).toHaveBeenLastCalledWith('com.example.web.');
+
+    links[0].click();
+    expect(links[0].getAttribute('aria-busy')).toBe('true');
+    await waitUntil(() => onOpenClass.mock.calls.length === 3);
+    expect(fetchMock).toHaveBeenCalledWith('/jira/rest/restbrowser/1/code/search?q=.FooResource&limit=100', expect.anything());
+    expect(onOpenClass).toHaveBeenLastCalledWith({ target: 'com.atlassian.jira.rest.FooResource', candidates: ['com.atlassian.jira.rest.FooResource'], fromBundle: 12 });
+    expect(links[0].hasAttribute('aria-busy')).toBe(false);
+  });
+
+  it('colours the Java in the Log tab without links when nothing can open it', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      request: 'abcdef0123456789', known: true, running: false, done: true,
+      entries: [{ level: 'ERROR', time: 2, text: 'boom\n\tat com.example.Foo.get(Foo.java:1)' }],
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } })));
+    const props = { running: false, onCancel: vi.fn(), maximized: false, onMaximize: vi.fn(), baseUrl: '/jira', sysadmin: true };
+    render(<div class="rab-n"><ResponseView result={jsonResult({ requestId: 'abcdef0123456789' })} {...props} /></div>, document.body);
+    ([...document.querySelectorAll('[role=tab]')].find((t) => t.textContent === 'Log') as HTMLButtonElement).click();
+    await waitUntil(() => !!document.querySelector('.rab-n-log-name'));
+    expect(document.querySelector('.rab-n-log-name')?.textContent).toBe('com.example.Foo.get(Foo.java:1)');
+    expect(document.querySelector('[data-log-link], [data-class-ref]')).toBeNull();
+  });
+
   it('formats XML with colors, and says when it is not well-formed', async () => {
     const props = { running: false, onCancel: vi.fn(), maximized: false, onMaximize: vi.fn(), baseUrl: '/jira' };
     const xml = '<a x="1"><b>t</b></a>';

@@ -1,9 +1,14 @@
+import type { ComponentChildren } from 'preact';
+import { memo } from 'preact/compat';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { fetchClassSearch } from '../../core/codeintel';
+import { findQueryOf, findTextOf, logSpans, pickLogClass, type LogSpan, type LogSpanKind } from '../../core/logjava';
 import {
   EMPTY_LOG, filterLog, LOG_LEVELS, LOG_POLL_MS, levelCounts, levelOf, logText, logUrl, matchedByText, mergeLog, nodeMismatch,
-  parseLogPage,  type LogLevel, type LogState,
+  parseLogPage, type LogEntry, type LogLevel, type LogState,
 } from '../../core/requestlog';
 import type { RunResult } from '../../core/responsetext';
+import type { OpenTabRequest } from '../../core/sourcetabs';
 import { tipProps } from '../../core/uitips';
 import { CopyButton, download, plural } from '../bits';
 
@@ -22,14 +27,90 @@ const LEVEL_LABELS: Record<LogLevel, string> = {
   DEBUG: 'All levels',
 };
 
+/** The colours of the Java in a log entry: the decompiler's, plus quieter ones for packages and what a frame adds. */
+const KIND_CLASS: Record<LogSpanKind, string> = {
+  kw: 'rab-n-jc-kw',
+  pkg: 'rab-n-log-pkg',
+  type: 'rab-n-jc-type',
+  exc: 'rab-n-jc-type rab-n-log-exc',
+  method: 'rab-n-jc-member',
+  punct: 'rab-n-jc-punct',
+  file: 'rab-n-log-dim',
+  num: 'rab-n-jc-num',
+  dim: 'rab-n-log-dim',
+};
+
+/** Each entry's spans, made once: the tab draws the same entries again on every page the log endpoint adds. */
+const spansOf = new WeakMap<LogEntry, LogSpan[]>();
+function spansFor(entry: LogEntry): LogSpan[] {
+  let spans = spansOf.get(entry);
+  if (!spans) spansOf.set(entry, spans = logSpans(entry.text));
+  return spans;
+}
+
+const LINK = '[data-log-link]';
+
+function piece(s: LogSpan, key?: number) {
+  return s.kind ? <span key={key} class={KIND_CLASS[s.kind]}>{s.text}</span> : s.text;
+}
+
+/**
+ * One span of an entry. A link is a `role=button` span, as in the decompiled source: the entries keep one tab stop
+ * among their links (`LogView` moves it), and the clicks and keys are handled by the entries' box. A class named in
+ * full carries `data-class-ref`, so it gets the class card on hover like every other class name.
+ */
+function LogSpanView({ span, links }: { span: LogSpan; links: boolean }) {
+  if (!span.parts) return <>{piece(span)}</>;
+  const inner = span.parts.map((p, i) => piece(p, i));
+  const l = span.link;
+  if (!l || !links) return <span class="rab-n-log-name">{inner}</span>;
+  if (l.kind === 'class') {
+    return (
+      <LinkSpan attrs={{ 'data-class-ref': l.fqcn, 'data-class-candidates': l.fqcn, 'data-log-line': l.line, 'data-log-method': l.method }}>
+        {inner}
+      </LinkSpan>
+    );
+  }
+  if (l.kind === 'find') {
+    return (
+      <LinkSpan attrs={{
+        'data-log-find': l.written,
+        ...tipProps({ title: 'Find the class', body: `The log shortened this name. Click to look up ${l.written} and open it in the decompiler.` }),
+      }}>
+        {inner}
+      </LinkSpan>
+    );
+  }
+  return (
+    <LinkSpan attrs={{
+      'data-log-package': l.name,
+      ...tipProps({ title: 'Classes in this package', body: 'Opens the decompiler window\'s class search with this package typed in.' }),
+    }}>
+      {inner}
+    </LinkSpan>
+  );
+}
+
+function LinkSpan({ attrs, children }: { attrs: Record<string, string | number | undefined>; children: ComponentChildren }) {
+  return <span role="button" tabIndex={-1} class="rab-n-jc-link rab-n-log-ref" data-log-link="" {...attrs}>{children}</span>;
+}
+
+const LogEntryText = memo(function LogEntryText({ entry, links }: { entry: LogEntry; links: boolean }) {
+  return <>{spansFor(entry).map((s, i) => <LogSpanView key={i} span={s} links={links} />)}</>;
+});
+
 /**
  * The Log tab (system administrators): the application log lines this request wrote on the node that served it, read
  * by the plugin's log endpoint from where the log ended when the request started, while lines can still come. The
  * request was tagged with a random id when it was sent; the lines are those its thread wrote while it ran, or those
  * carrying the product's own id of it.
  */
-export function LogView({ result, baseUrl, fetchFn = browserFetch }: {
+export function LogView({ result, baseUrl, fetchFn = browserFetch, onOpenClass, onSearchClass }: {
   result: RunResult; baseUrl: string; fetchFn?: typeof fetch;
+  /** Opens a class the log names in the decompiler window; without it the Java is coloured but not linked. */
+  onOpenClass?: (req: OpenTabRequest) => void;
+  /** Opens the decompiler window's class search with this text typed in (a package, a name it cannot find alone). */
+  onSearchClass?: (text: string) => void;
 }) {
   const [state, setState] = useState<LogState>(() => kept.get(result) ?? EMPTY_LOG);
   const [error, setError] = useState<string | null>(null);
@@ -88,6 +169,103 @@ export function LogView({ result, baseUrl, fetchFn = browserFetch }: {
   }, [state.entries, min, filter]);
   const mismatch = nodeMismatch(result, state);
 
+  const entriesRef = useRef<HTMLDivElement>(null);
+  const rovingRef = useRef<HTMLElement | null>(null);
+  const liveRef = useRef(true);
+  useEffect(() => {
+    liveRef.current = true;
+    return () => {
+      liveRef.current = false;
+    };
+  }, []);
+  const finding = useRef(new Set<string>());
+  const links = !!onOpenClass;
+
+  // One tab stop among the links: the one last focused while it is shown, else the first.
+  useEffect(() => {
+    const all = entriesRef.current?.querySelectorAll<HTMLElement>(LINK);
+    if (!all?.length) return;
+    const keep = rovingRef.current && rovingRef.current.isConnected && entriesRef.current!.contains(rovingRef.current)
+      ? rovingRef.current : all[0];
+    all.forEach((el) => {
+      el.tabIndex = el === keep ? 0 : -1;
+    });
+    rovingRef.current = keep;
+  }, [shown, links]);
+
+  // A name the log shortened: the class search finds it, and when it finds no single class the user picks.
+  const find = async (el: HTMLElement, written: string) => {
+    if (finding.current.has(written)) return;
+    finding.current.add(written);
+    el.setAttribute('aria-busy', 'true');
+    let picked: ReturnType<typeof pickLogClass> = null;
+    try {
+      const res = await fetchClassSearch(baseUrl, { query: findQueryOf(written), limit: 100 }, fetchFn);
+      picked = pickLogClass(written, res.results ?? []);
+    } catch {
+      picked = null;
+    } finally {
+      finding.current.delete(written);
+      el.removeAttribute('aria-busy');
+    }
+    if (!liveRef.current) return;
+    if (picked) onOpenClass?.({ target: picked.fqcn, candidates: [picked.fqcn], fromBundle: picked.bundleId });
+    else onSearchClass?.(findTextOf(written));
+  };
+
+  const activate = (el: HTMLElement) => {
+    const fqcn = el.getAttribute('data-class-ref');
+    if (fqcn) {
+      const line = Number(el.getAttribute('data-log-line')) || undefined;
+      onOpenClass?.({
+        target: fqcn,
+        candidates: [fqcn],
+        focusMethod: el.getAttribute('data-log-method') || undefined,
+        ...(line ? { focusLine: line, focusLineOrigin: 'bytecode' as const } : {}),
+      });
+      return;
+    }
+    const pkg = el.getAttribute('data-log-package');
+    if (pkg) {
+      onSearchClass?.(pkg + '.');
+      return;
+    }
+    const written = el.getAttribute('data-log-find');
+    if (written) void find(el, written);
+  };
+
+  const linkOf = (e: Event) => (e.target as HTMLElement | null)?.closest?.(LINK) as HTMLElement | null;
+  const onEntriesClick = (e: MouseEvent) => {
+    const link = linkOf(e);
+    // A drag that selects text ends with a click: copying a frame must not open it.
+    if (!link || !(window.getSelection()?.isCollapsed ?? true)) return;
+    activate(link);
+  };
+  const onEntriesKeyDown = (e: KeyboardEvent) => {
+    const link = linkOf(e);
+    if (!link || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      activate(link);
+      return;
+    }
+    const dir = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+    if (!dir) return;
+    const all = [...(entriesRef.current?.querySelectorAll<HTMLElement>(LINK) ?? [])];
+    const next = all[all.indexOf(link) + dir];
+    if (next) {
+      e.preventDefault();
+      next.focus();
+    }
+  };
+  const onEntriesFocusIn = (e: FocusEvent) => {
+    const link = linkOf(e);
+    if (!link || link === rovingRef.current) return;
+    if (rovingRef.current) rovingRef.current.tabIndex = -1;
+    link.tabIndex = 0;
+    rovingRef.current = link;
+  };
+
   if (!id) {
     return <div class="rab-n-response-state rab-n-subtle">This request was not tagged for its log lines (only a system administrator's requests are).</div>;
   }
@@ -139,9 +317,11 @@ export function LogView({ result, baseUrl, fetchFn = browserFetch }: {
         <div class="rab-n-response-state rab-n-subtle" data-testid="log-empty">The request wrote no log lines.</div>
       )}
       {shown.length > 0 && (
-        <div class="rab-n-log-entries" tabIndex={0} aria-label="Log entries" data-testid="log-entries">
+        <div ref={entriesRef} class="rab-n-log-entries" tabIndex={0} aria-label="Log entries" data-testid="log-entries"
+             onClick={links ? onEntriesClick : undefined} onKeyDown={links ? onEntriesKeyDown : undefined}
+             onFocusIn={links ? onEntriesFocusIn : undefined}>
           {shown.slice(0, LOG_SHOWN_MAX).map((e, i) => (
-            <pre key={i} class={'rab-n-log-entry level-' + levelOf(e.level).toLowerCase()}>{e.text}</pre>
+            <pre key={i} class={'rab-n-log-entry level-' + levelOf(e.level).toLowerCase()}><LogEntryText entry={e} links={links} /></pre>
           ))}
           {shown.length > LOG_SHOWN_MAX && (
             <div class="rab-n-headers-note">The first {LOG_SHOWN_MAX} of {shown.length} entries are shown; Copy and Download take them all.</div>

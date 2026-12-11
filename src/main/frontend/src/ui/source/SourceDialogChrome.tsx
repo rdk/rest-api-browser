@@ -267,6 +267,7 @@ function ClassSearchInput({
   baseUrl,
   inputRef,
   value,
+  seedSeq,
   placeholder,
   onChange,
   onPickSuggestion,
@@ -274,6 +275,8 @@ function ClassSearchInput({
   baseUrl?: string;
   inputRef?: RefObject<HTMLInputElement | null>;
   value: string;
+  /** Changes when the value was typed in for the user: the box takes the focus and lists its suggestions. */
+  seedSeq?: number;
   placeholder: string;
   onChange: (value: string) => void;
   onPickSuggestion?: (fqcn: string, bundleId: number | undefined, line?: number) => void;
@@ -286,6 +289,15 @@ function ClassSearchInput({
   const [touched, setTouched] = useState(false);
   const seqRef = useRef(0);
   const parsed = parseClassInput(value);
+  const ownInputRef = useRef<HTMLInputElement>(null);
+  const boxRef = inputRef ?? ownInputRef;
+
+  useEffect(() => {
+    if (!seedSeq) return;
+    setTouched(true);
+    const frame = requestAnimationFrame(() => boxRef.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [seedSeq, boxRef]);
 
   useEffect(() => {
     const req = ++seqRef.current;
@@ -361,7 +373,7 @@ function ClassSearchInput({
       }}
     >
       <input
-        ref={inputRef}
+        ref={boxRef}
         type="text"
         class="rab-n-input"
         placeholder={placeholder}
@@ -411,6 +423,7 @@ export function SourceDialogQuickOpen({
   baseUrl,
   inputRef,
   value,
+  seedSeq,
   onChange,
   onPickSuggestion,
   onSubmit,
@@ -418,6 +431,7 @@ export function SourceDialogQuickOpen({
   baseUrl?: string;
   inputRef: RefObject<HTMLInputElement | null>;
   value: string;
+  seedSeq?: number;
   onChange: (value: string) => void;
   onPickSuggestion?: (fqcn: string, bundleId: number | undefined, line?: number) => void;
   onSubmit: (e: Event) => void;
@@ -428,6 +442,7 @@ export function SourceDialogQuickOpen({
         baseUrl={baseUrl}
         inputRef={inputRef}
         value={value}
+        seedSeq={seedSeq}
         placeholder="Fully qualified class name, search prefix, or Class:line"
         onChange={onChange}
         onPickSuggestion={onPickSuggestion}
@@ -440,6 +455,7 @@ export function SourceDialogQuickOpen({
 export function SourceDialogEmpty({
   baseUrl,
   value,
+  seedSeq,
   lastUndo,
   onChange,
   onPickSuggestion,
@@ -448,6 +464,7 @@ export function SourceDialogEmpty({
 }: {
   baseUrl?: string;
   value: string;
+  seedSeq?: number;
   lastUndo: ClosedSnapshot | undefined;
   onChange: (value: string) => void;
   onPickSuggestion?: (fqcn: string, bundleId: number | undefined, line?: number) => void;
@@ -461,6 +478,7 @@ export function SourceDialogEmpty({
         <ClassSearchInput
           baseUrl={baseUrl}
           value={value}
+          seedSeq={seedSeq}
           placeholder="Search class name or enter FQCN / Class:line"
           onChange={onChange}
           onPickSuggestion={onPickSuggestion}

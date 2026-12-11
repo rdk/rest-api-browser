@@ -149,6 +149,17 @@ test.describe('Offline mock harness UI & code intelligence', () => {
     await responseTab('Log').click();
     await expect(page.locator('.rab-n-log-entry')).toHaveCount(2);
     await expect(page.getByTestId('log-status')).toContainText('2 entries from atlassian-jira.log');
+    // The Java in the log opens in the decompiler window: a frame at its line, a shortened logger name once found
+    const sourceTab = (label: string) => page.getByTestId('source-dialog').getByRole('tab', { name: label, exact: true });
+    await page.locator('.rab-n-log-entry [data-log-link]', { hasText: 'ServerInfoResource.java:42' }).click();
+    await expect(sourceTab('ServerInfoResource')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByTestId('source-dialog-pos')).toContainText('orig :42');
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('source-dialog')).toHaveCount(0);
+    await page.locator('.rab-n-log-entry [data-log-find="c.e.ServerInfoService"]').click();
+    await expect(sourceTab('ServerInfoService')).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('source-dialog')).toHaveCount(0);
     await responseTab('Export').click();
     await expect(page.getByTestId('export-preview')).toContainText('GET /ctx/rest/api/2/serverInfo');
     await page.getByTestId('export-format-har').check();
