@@ -79,6 +79,12 @@ public class CatalogService implements InitializingBean, DisposableBean {
     private final ServletContextHolder contextHolder;
 
     private final AtomicReference<CatalogSnapshot> current = new AtomicReference<>();
+    /**
+     * Guards the first snapshot only. Never this object's monitor: discovery asks the plugin framework, which may be
+     * disabling a plugin at that moment and calling into this service ({@link #destroy()}, an event that schedules
+     * a build) with its own locks held.
+     */
+    private final Object firstSnapshotLock = new Object();
     private volatile boolean started;
     /** Results per module id; only touched by the build thread. Pre-serialized ops prevent O(N^2) rebuild churn. */
     private final Map<String, Built> built = new LinkedHashMap<>();
@@ -157,8 +163,12 @@ public class CatalogService implements InitializingBean, DisposableBean {
         }
     }
 
+    /**
+     * Not synchronized: the plugin framework calls it while it disables this plugin, with its own locks held, and a
+     * thread of this service may be waiting for those locks (discovery) while holding a lock of ours.
+     */
     @Override
-    public synchronized void destroy() {
+    public void destroy() {
         if (eventPublisher != null) {
             eventPublisher.unregister(this);
         }
@@ -197,7 +207,7 @@ public class CatalogService implements InitializingBean, DisposableBean {
         if (snapshot != null) {
             return expireNotStartable(snapshot);
         }
-        synchronized (this) {
+        synchronized (firstSnapshotLock) {
             snapshot = current.get();
             if (snapshot == null) {
                 List<RestModule> modules = discovery.discover();

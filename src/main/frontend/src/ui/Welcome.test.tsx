@@ -3,9 +3,10 @@ import { render } from 'preact';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { module, op, summary } from '../core/fixtures';
 import { Welcome } from './Welcome';
+import { unmountAll } from './testing';
 
 afterEach(() => {
-  render(null, document.body);
+  unmountAll();
   document.body.innerHTML = '';
 });
 

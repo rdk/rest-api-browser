@@ -2,9 +2,10 @@
 import { h, render } from 'preact';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { acquireInert, clearEscapeStack, ESCAPE_PRIORITY, isInsideInert, pushEscape, SplitHandle, startPointerDrag } from './index';
+import { unmountAll } from '../../ui/testing';
 
 afterEach(() => {
-  render(null, document.body);
+  unmountAll();
   clearEscapeStack();
   document.body.innerHTML = '';
 });

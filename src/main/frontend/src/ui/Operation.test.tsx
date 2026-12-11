@@ -6,9 +6,10 @@ import { clearEscapeStack } from '../lib/overlay';
 import { OperationView, type Draft } from './Operation';
 import type { RequestRunner } from './runner';
 import { UserStore } from './userstore';
+import { unmountAll } from './testing';
 
 afterEach(() => {
-  render(null, document.body);
+  unmountAll();
   clearEscapeStack();
   document.body.innerHTML = '';
   vi.restoreAllMocks();

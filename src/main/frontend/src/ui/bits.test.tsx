@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import { render } from 'preact';
+import { useEffect } from 'preact/hooks';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { clearEscapeStack } from '../lib/overlay';
 import { CheckMark, CopyButton, MaximizeButton, MethodBadge, PathText, RichTip, Tabs } from './bits';
+import { unmountAll } from './testing';
 
 afterEach(() => {
-  render(null, document.body);
+  unmountAll();
   clearEscapeStack();
   document.body.innerHTML = '';
 });
@@ -110,5 +112,21 @@ describe('ui/bits components', () => {
     while (Date.now() < end && btn.dataset.state !== 'done') await new Promise((r) => setTimeout(r, 15));
     expect(writeText).toHaveBeenCalledWith('https://example.test');
     expect(btn.dataset.state).toBe('done');
+  });
+});
+
+describe('unmountAll', () => {
+  it('runs the effect cleanups of what it unmounts before it returns', async () => {
+    let removed = false;
+    function Listens() {
+      useEffect(() => () => {
+        removed = true;
+      }, []);
+      return <span>x</span>;
+    }
+    render(<Listens />, document.body);
+    await new Promise((r) => setTimeout(r, 150));
+    unmountAll();
+    expect(removed).toBe(true);
   });
 });

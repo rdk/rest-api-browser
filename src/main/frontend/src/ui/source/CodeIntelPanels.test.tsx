@@ -5,9 +5,10 @@ import { forgetSource } from '../../core/details';
 import { module, op } from '../../core/fixtures';
 import { clearEscapeStack } from '../../lib/overlay';
 import { createLineTracker, SourceTabPane } from './SourceTabPane';
+import { unmountAll } from '../testing';
 
 afterEach(() => {
-  render(null, document.body);
+  unmountAll();
   clearEscapeStack();
   document.body.innerHTML = '';
   vi.restoreAllMocks();

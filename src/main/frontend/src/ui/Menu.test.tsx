@@ -3,9 +3,10 @@ import { render } from 'preact';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { clearEscapeStack } from '../lib/overlay';
 import { Menu } from './Menu';
+import { unmountAll } from './testing';
 
 afterEach(() => {
-  render(null, document.body);
+  unmountAll();
   clearEscapeStack();
   document.body.innerHTML = '';
 });

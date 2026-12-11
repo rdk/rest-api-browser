@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildLines } from '../../lib/json-lines';
 import { clearEscapeStack } from '../../lib/overlay';
 import { JsonView, PRETTY_LINE } from './JsonView';
+import { unmountAll } from '../testing';
 
 const waitUntil = async (fn: () => boolean, ms = 500) => {
   const end = Date.now() + ms;
@@ -15,7 +16,7 @@ const waitUntil = async (fn: () => boolean, ms = 500) => {
 };
 
 afterEach(() => {
-  render(null, document.body);
+  unmountAll();
   clearEscapeStack();
   document.body.innerHTML = '';
 });

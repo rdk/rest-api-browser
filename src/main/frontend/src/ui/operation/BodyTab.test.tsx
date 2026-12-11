@@ -6,6 +6,7 @@ import { op } from '../../core/fixtures';
 import type { RequestValues } from '../../core/request';
 import { clearEscapeStack } from '../../lib/overlay';
 import { BodyTab } from './BodyTab';
+import { unmountAll } from '../testing';
 
 const waitUntil = async (fn: () => boolean, ms = 500) => {
   const end = Date.now() + ms;
@@ -16,7 +17,7 @@ const waitUntil = async (fn: () => boolean, ms = 500) => {
 };
 
 afterEach(() => {
-  render(null, document.body);
+  unmountAll();
   clearDetails();
   clearEscapeStack();
   document.body.innerHTML = '';

@@ -3,9 +3,10 @@ import { render } from 'preact';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { clearDetails } from '../core/details';
 import { JavaTab } from './JavaTab';
+import { unmountAll } from './testing';
 
 afterEach(() => {
-  render(null, document.body);
+  unmountAll();
   clearDetails();
   document.body.innerHTML = '';
   vi.restoreAllMocks();

@@ -777,4 +777,51 @@ public class CatalogServiceTest {
         assertEquals(State.ok, b.state());
         assertEquals(2, b.opCount());
     }
+
+    /**
+     * The plugin framework disables a plugin with its own locks held and calls into the service (an event, then
+     * destroy when the plugin is this one), while a request's first discovery may be waiting for those locks.
+     * Neither call may wait for the first snapshot.
+     */
+    @Test
+    public void eventsAndDestroyDoNotWaitForTheFirstDiscovery() throws Exception {
+        service.destroy();
+        CountDownLatch inDiscovery = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        FakeDiscovery blocking = new FakeDiscovery() {
+            @Override
+            public List<RestModule> discover() {
+                inDiscovery.countDown();
+                try {
+                    release.await(10, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                return super.discover();
+            }
+        };
+        blocking.modules = List.of(module("a", "plugin.a"));
+        service = new CatalogService(blocking, List.of(source), new ProductAdapter("jira", () -> null), null,
+                () -> "1.0.0");
+        service.setTimingForTests(50, 0);
+        service.afterPropertiesSet();
+        Thread request = new Thread(() -> service.current(null), "first-request");
+        request.setDaemon(true);
+        request.start();
+        try {
+            assertTrue(inDiscovery.await(5, TimeUnit.SECONDS));
+            CountDownLatch done = new CountDownLatch(1);
+            Thread framework = new Thread(() -> {
+                service.onPluginDisabled(disabledEvent("plugin.x"));
+                service.destroy();
+                done.countDown();
+            }, "plugin-framework");
+            framework.setDaemon(true);
+            framework.start();
+            assertTrue("an event and destroy waited for the first discovery", done.await(2, TimeUnit.SECONDS));
+        } finally {
+            release.countDown();
+            request.join(5_000);
+        }
+    }
 }

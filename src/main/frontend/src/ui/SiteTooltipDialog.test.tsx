@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Summary } from '../core/types';
 import { clearEscapeStack } from '../lib/overlay';
 import { SiteTooltipDialog } from './SiteTooltipDialog';
+import { unmountAll } from './testing';
 
 const originalFetch = globalThis.fetch;
 
@@ -80,7 +81,7 @@ describe('ui/SiteTooltipDialog', () => {
   });
 
   afterEach(() => {
-    render(null, document.body);
+    unmountAll();
     clearEscapeStack();
     document.body.innerHTML = '';
     globalThis.fetch = originalFetch;

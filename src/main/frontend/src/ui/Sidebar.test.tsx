@@ -6,9 +6,10 @@ import { createMatcher } from '../core/routes';
 import { buildRows } from '../core/search';
 import { clearEscapeStack } from '../lib/overlay';
 import { Sidebar } from './Sidebar';
+import { unmountAll } from './testing';
 
 afterEach(() => {
-  render(null, document.body);
+  unmountAll();
   clearEscapeStack();
   document.body.innerHTML = '';
 });

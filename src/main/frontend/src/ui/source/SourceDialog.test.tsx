@@ -6,9 +6,10 @@ import { openSourceTab, EMPTY_SOURCE_TABS } from '../../core/sourcetabs';
 import { clearEscapeStack } from '../../lib/overlay';
 import { SourceCode } from './SourceCodeView';
 import { SourceDialog } from './SourceDialog';
+import { unmountAll } from '../testing';
 
 afterEach(() => {
-  render(null, document.body);
+  unmountAll();
   clearEscapeStack();
   clearDetails();
   document.body.innerHTML = '';
