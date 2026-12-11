@@ -54,7 +54,7 @@ the brief, and ask the other node before you conclude that something is missing 
 | Which plugin owns this class, filter or URL? | The class gives its bundle and plugin; filters can be matched to a URL | `inspect_class`, `find_servlet_filters url=` |
 | How is a plugin wired (modules, components, scheduled jobs, config)? | Read its descriptor and Spring XML | `inspect_plugin view=full`, `read_bundle_resource path=atlassian-plugin.xml` |
 | Which version of a library does a plugin embed? | List the bundle's Maven metadata | `read_bundle_resource prefix=META-INF/maven/`, then the `pom.properties` |
-| Which copy of a shared library does bundle X load? | Inspect the class as seen from that bundle; read section 4 first | `inspect_class class= fromBundle=X` |
+| Which copy of a shared library does bundle X load, and which version? | Inspect one of the library's classes as seen from that bundle: `loadedFrom` names the loader that serves it (bundle, host or JDK), its jar and library version, and the other bundles that carry their own copy | `inspect_class class= fromBundle=X` (`loadedFrom`) |
 | What did the server log while serving my request? | Send the request with a fresh `X-RAB-Request-Id` (sysadmin), then read the lines that node wrote for it | `rab.py log --get /rest/...`, or `GET /log?request=<id>` (in the UI: the Log tab) |
 | Which line of code is this Live Scalpel frame (`Class.method:42`)? | Decompile the class with its line map, or open the deep link | `decompile_source scope=class format=json` (`lineMap`), or `?class=&method=&line=` in the UI |
 | What surrounds this class? | Typed dependency graph without JDK noise | `traverse_graph preset=domain depth=1` (2 at most) |
@@ -81,12 +81,12 @@ A typical investigation needs 3 to 6 calls: brief → resolve → context → on
 
 ## 4. What can mislead you (verified)
 
-- **Where a shared library's class comes from.** `inspect_class` without `fromBundle`, and `decompile_source` *even
-  with* `fromBundle`, report the first bundle that carries the class bytes, not the class loader that serves the
-  class to the bundle you asked about. Seen in 2026-12: an app embedded a private copy of a parser library that the
-  host also provides, and the private copy was reported. For wiring, use `inspect_class fromBundle=<id>`: if it names
-  no bundle, the class comes from the host application. Never infer OSGi wiring from `decompile_source`'s
-  `bundleId`. Tracked in [todo/class-origin.md](todo/class-origin.md).
+- **Where a shared library's class comes from.** `bundleId` and `bundle` name the bundle whose bytes were read,
+  which is not always the loader that serves the class. Seen in 2026-12, before `loadedFrom` existed: an app
+  embedded a private copy of a parser library that the host also provides, and the private copy was reported. Now
+  `inspect_class` and `decompile_source` answer `loadedFrom` as seen from `fromBundle`: trust
+  `loadedFrom.servedBy` and its `library` version; `bytesFrom` and `note` appear when the bytes shown come from
+  another copy. Without `fromBundle`, the class is seen from the operation's or the first bundle's loader.
 - **The same version is not the same build.** A snapshot reinstalled under the same version is a different jar.
   Check the manifest (`Bnd-LastModified`, and `Atlassian-Build-Date` when the build sets it) and the plugin's
   `enabled` time.

@@ -37,7 +37,7 @@ public final class AgentMarkdown {
         if (m == null || m.containsKey("error")) {
             return renderErrorJson(sourceJson);
         }
-        return renderSource(
+        String md = renderSource(
                 str(m, "class"),
                 str(m, "scope"),
                 str(m, "method"),
@@ -49,6 +49,48 @@ public final class AgentMarkdown {
                 str(m, "source"),
                 m.get("lineNumbers") == Boolean.TRUE,
                 false);
+        String loaded = loadedFromLines(m);
+        int head = md.indexOf("\n\n");
+        return loaded.isEmpty() || head < 0 ? md : md.substring(0, head + 1) + loaded + md.substring(head + 1);
+    }
+
+    /** The {@code loadedFrom} object as Markdown lines: who serves the class, its jar and library, other copies. */
+    @SuppressWarnings("unchecked")
+    static String loadedFromLines(Map<String, Object> m) {
+        if (!(m.get("loadedFrom") instanceof Map<?, ?> raw)) {
+            return "";
+        }
+        Map<String, Object> o = (Map<String, Object>) raw;
+        StringBuilder md = new StringBuilder("- **Served by**: ");
+        String servedBy = str(o, "servedBy");
+        if ("bundle".equals(servedBy) && o.get("bundle") instanceof Map<?, ?> b) {
+            md.append("bundle #").append(b.get("id")).append(" `").append(b.get("symbolicName")).append('`');
+        } else {
+            md.append("host".equals(servedBy) ? "the host application" : "jdk".equals(servedBy) ? "the JDK" : nonEmpty(servedBy, "unknown"));
+        }
+        if (o.get("library") instanceof Map<?, ?> lib) {
+            String coords = java.util.stream.Stream.of(lib.get("groupId"), lib.get("artifactId"), lib.get("version"))
+                    .filter(java.util.Objects::nonNull).map(String::valueOf).collect(java.util.stream.Collectors.joining(":"));
+            md.append(" · **Library**: `").append(coords).append("` (from ").append(lib.get("from")).append(')');
+        }
+        md.append('\n');
+        if (!str(o, "location").isEmpty()) {
+            md.append("- **Location**: `").append(str(o, "location")).append("`\n");
+        }
+        if (o.get("alsoCarriedBy") instanceof Map<?, ?> carriers && carriers.get("count") instanceof Number n && n.intValue() > 0) {
+            md.append("- **Other copies**: ").append(n).append(" bundle").append(n.intValue() == 1 ? "" : "s").append(" carry their own");
+            if (carriers.get("bundles") instanceof List<?> list && !list.isEmpty()) {
+                md.append(" (").append(list.stream().filter(x -> x instanceof Map<?, ?>).map(x -> {
+                    Map<?, ?> b = (Map<?, ?>) x;
+                    return "#" + b.get("id") + " `" + b.get("symbolicName") + "`";
+                }).collect(java.util.stream.Collectors.joining(", "))).append(n.intValue() > list.size() ? ", …" : "").append(')');
+            }
+            md.append('\n');
+        }
+        if (!str(o, "note").isEmpty()) {
+            md.append("- **Note**: ").append(str(o, "note")).append('\n');
+        }
+        return md.toString();
     }
 
     public static String renderSource(String className, String scope, String methodName, String decompiler,
@@ -673,6 +715,7 @@ public final class AgentMarkdown {
             md.append("- **Plugin**: `").append(p.get("key")).append("` (")
                     .append(p.get("name")).append(", ").append(p.get("origin")).append(")\n");
         }
+        md.append(loadedFromLines(m));
     }
 
     private static String toSimpleJson(Object value) {

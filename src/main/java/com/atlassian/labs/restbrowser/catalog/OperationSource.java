@@ -17,6 +17,7 @@ import com.atlassian.labs.restbrowser.inspect.ClassFileInspector;
 import com.atlassian.labs.restbrowser.inspect.ClassGraphTraverser.ResolvedClassInfo;
 import com.atlassian.labs.restbrowser.inspect.SingleFlightLruCache;
 import com.atlassian.labs.restbrowser.inspect.TypeProxyUnwrapper;
+import com.atlassian.labs.restbrowser.inspect.osgi.ClassOrigin;
 import com.atlassian.labs.restbrowser.inspect.osgi.OsgiClassResolver;
 import com.atlassian.labs.restbrowser.inspect.osgi.OsgiImplementationFinder;
 import com.atlassian.labs.restbrowser.inspect.osgi.OsgiImplementationFinder.ImplementationResult;
@@ -315,8 +316,9 @@ public class OperationSource {
                 .field("scope", scope)
                 .field("decompilerId", engine.id)
                 .field("decompiler", engine.label)
-                .field("bundleId", resolved.bundleId())
-                .field("totalLines", cached.totalLines())
+                .field("bundleId", resolved.bundleId());
+        ClassOrigin.write(j, ClassOrigin.of(resolved));
+        j.field("totalLines", cached.totalLines())
                 .field("startLine", slice.startLine())
                 .field("endLine", slice.endLine())
                 .field("truncated", slice.truncated());

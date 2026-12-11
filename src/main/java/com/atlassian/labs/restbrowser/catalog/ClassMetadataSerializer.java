@@ -7,6 +7,7 @@ import com.atlassian.labs.restbrowser.inspect.ClassGraphTraverser.ResolvedClassI
 import com.atlassian.labs.restbrowser.inspect.DtoSchemaInspector;
 import com.atlassian.labs.restbrowser.inspect.DtoSchemaInspector.SchemaResult;
 import com.atlassian.labs.restbrowser.inspect.TypeProxyUnwrapper;
+import com.atlassian.labs.restbrowser.inspect.osgi.ClassOrigin;
 import com.atlassian.labs.restbrowser.inspect.osgi.OsgiBundleInspector;
 import com.atlassian.labs.restbrowser.inspect.osgi.OsgiClassResolver;
 import com.atlassian.labs.restbrowser.inspect.osgi.OsgiImplementationFinder.ImplHit;
@@ -149,6 +150,7 @@ final class ClassMetadataSerializer {
         }
         j.field("bytecodeBytes", resolved.bytes() == null ? 0 : resolved.bytes().length);
         j.field("bundleId", resolved.bundleId());
+        ClassOrigin.write(j, ClassOrigin.of(resolved));
 
         Bundle bundle = OsgiClassResolver.bundleByIdOrClass(resolved.bundleId(), c);
         if (bundle != null) {

@@ -70,6 +70,46 @@ public final class BytecodeReader {
         }
     }
 
+    /**
+     * Reads a loaded class's bytes from the jar or directory its code source names, for a defining loader that does
+     * not serve its classes as resources (some host class loaders). Local files only: a code source on another
+     * protocol is not opened.
+     */
+    public static byte[] readFromCodeSource(Class<?> c) {
+        if (c == null) {
+            return null;
+        }
+        String path = c.getName().replace('.', '/') + ".class";
+        try {
+            java.security.CodeSource cs = c.getProtectionDomain().getCodeSource();
+            URL location = cs == null ? null : cs.getLocation();
+            if (location == null || !"file".equalsIgnoreCase(location.getProtocol())) {
+                return null;
+            }
+            java.nio.file.Path where = java.nio.file.Path.of(location.toURI());
+            if (java.nio.file.Files.isDirectory(where)) {
+                java.nio.file.Path file = where.resolve(path);
+                if (!java.nio.file.Files.isRegularFile(file)) {
+                    return null;
+                }
+                try (InputStream in = java.nio.file.Files.newInputStream(file)) {
+                    return readCapped(in, MAX_CLASS_BYTES);
+                }
+            }
+            try (java.util.jar.JarFile jar = new java.util.jar.JarFile(where.toFile())) {
+                java.util.jar.JarEntry entry = jar.getJarEntry(path);
+                if (entry == null) {
+                    return null;
+                }
+                try (InputStream in = jar.getInputStream(entry)) {
+                    return readCapped(in, MAX_CLASS_BYTES);
+                }
+            }
+        } catch (IOException | java.net.URISyntaxException | RuntimeException e) {
+            return null;
+        }
+    }
+
     /** Reads bytes strictly from system/JDK bootstrap classloaders. */
     public static byte[] readSystemOrJdk(String resourcePath) {
         if (resourcePath == null) {

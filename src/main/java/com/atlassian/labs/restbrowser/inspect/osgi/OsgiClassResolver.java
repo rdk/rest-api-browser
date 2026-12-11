@@ -178,6 +178,10 @@ public final class OsgiClassResolver {
         byte[] bytes = b != null || loader != null
                 ? readFromLoaderOrBundle(loader, b, path)
                 : BytecodeReader.readSystemOrJdk(path);
+        if (bytes == null) {
+            // a defining loader that does not serve its classes as resources: the jar it read the class from
+            bytes = BytecodeReader.readFromCodeSource(target);
+        }
         if (bytes == null && b == null) {
             bytes = BytecodeReader.readSystemOrJdk(path);
         }
@@ -187,18 +191,44 @@ public final class OsgiClassResolver {
         return new ResolvedClassInfo(target.getName(), target, loader, bundleId, modified, bytes);
     }
 
+    /**
+     * Resolves the first candidate class through {@code loaders} (the requesting bundle's first): the class those
+     * loaders serve, with its own bytes. When its bytes cannot be read, the later steps look for a copy elsewhere;
+     * the answer then still names the class that is served (its {@code loaded}), so its origin is not that copy's.
+     */
     public static ResolvedClassInfo resolveFromCandidates(List<String> candidates, List<ClassLoader> loaders) {
+        Class<?> served = null;
         // 1. Try loading through context classloaders (follows OSGi package wires cleanly)
         for (String cand : candidates) {
             for (String variant : nestedVariants(cand)) {
                 for (ClassLoader loader : loaders) {
-                    ResolvedClassInfo r = tryLoad(loader, variant);
+                    Class<?> c = tryLoadClass(loader, variant);
+                    if (c == null) {
+                        continue;
+                    }
+                    c = TypeProxyUnwrapper.targetClass(c);
+                    ResolvedClassInfo r = resolveLoaded(c);
                     if (r != null) {
                         return r;
+                    }
+                    if (served == null) {
+                        served = c;
                     }
                 }
             }
         }
+        return keepServed(resolveElsewhere(candidates, loaders), served);
+    }
+
+    /** A copy found elsewhere, marked as the bytes of the class that is served when one loaded but had no bytes. */
+    static ResolvedClassInfo keepServed(ResolvedClassInfo copy, Class<?> served) {
+        if (copy == null || served == null || copy.loaded() == served || !copy.name().equals(served.getName())) {
+            return copy;
+        }
+        return new ResolvedClassInfo(copy.name(), served, served.getClassLoader(), copy.bundleId(), copy.bundleModified(), copy.bytes());
+    }
+
+    private static ResolvedClassInfo resolveElsewhere(List<String> candidates, List<ClassLoader> loaders) {
         // 2. Try direct resource lookup strictly scoped to each loader (skip system/JDK until step 4!)
         for (String cand : candidates) {
             for (String variant : nestedVariants(cand)) {
@@ -309,12 +339,4 @@ public final class OsgiClassResolver {
         }
     }
 
-    private static ResolvedClassInfo tryLoad(ClassLoader loader, String name) {
-        try {
-            Class<?> c = Class.forName(name, false, loader);
-            return resolveLoaded(TypeProxyUnwrapper.targetClass(c));
-        } catch (ClassNotFoundException | LinkageError | RuntimeException e) {
-            return null;
-        }
-    }
 }

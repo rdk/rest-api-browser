@@ -79,7 +79,7 @@ public final class OpenApiExporter {
                     List.of("request", "after"), false);
             addSelf(paths, "/code/operation", "get", "inspectOperationBundle", "Operation reflection details, OSGi provenance, and decompiled source", List.of("code", "sysadmin"),
                     List.of("op", "scope", "decompiler", "view", "startLine", "maxLines", "lineNumbers", "format"), false);
-            addSelf(paths, "/code/class", "get", "inspectClass", "Class metadata, fields, enum constants, bytecode outlines, and OSGi provenance", List.of("code", "sysadmin"),
+            addSelf(paths, "/code/class", "get", "inspectClass", "Class metadata, fields, enum constants, bytecode outlines, OSGi provenance, and loadedFrom (the copy that runs)", List.of("code", "sysadmin"),
                     List.of("class", "op", "fromBundle", "view", "outline", "includeImplementations", "format"), false);
             addSelf(paths, "/code/plugin", "get", "inspectPlugin", "Plugin dependencies, modules, and owning OSGi bundle", List.of("code", "sysadmin"),
                     List.of("key", "view"), false);
