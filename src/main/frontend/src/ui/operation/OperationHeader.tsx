@@ -60,7 +60,7 @@ const CURL_CHOICES: { mode: CurlAuthMode; label: string; testId: string; title: 
     label: 'curl PAT',
     testId: 'copy-curl',
     title: 'Copy as cURL with a Personal Access Token',
-    body: "Copy this request as a runnable curl command with -H 'Authorization: Bearer $PAT'.",
+    body: 'Copy this request as a runnable curl command with -H "Authorization: Bearer $PAT".',
   },
   {
     mode: 'basic',

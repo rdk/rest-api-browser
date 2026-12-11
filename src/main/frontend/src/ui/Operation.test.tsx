@@ -349,7 +349,7 @@ describe('ui/OperationView', () => {
 
     copyCurl.click();
     await waitUntil(() => writeText.mock.calls.length === 1);
-    expect(writeText.mock.calls[0][0]).toContain("-H 'Authorization: Bearer $PAT'");
+    expect(writeText.mock.calls[0][0]).toContain('-H "Authorization: Bearer $PAT"');
     expect(writeText.mock.calls[0][0]).not.toContain('$USER:$PASSWORD');
 
     setInput(document.querySelector('input[name=Authorization]') as HTMLInputElement, 'Bearer secret-hdr');

@@ -232,7 +232,8 @@ export function toCurl(req: BuiltRequest, authMode: CurlAuthMode = 'basic'): str
     parts.push('-X', /^[A-Za-z][A-Za-z0-9-]*$/.test(req.method) ? req.method : quote(req.method));
   }
   if (!hasHeader(req.headers, 'Authorization')) {
-    if (authMode === 'pat') parts.push('-H', quote('Authorization: Bearer $PAT'));
+    // double quotes: the shell expands $PAT (in single quotes it would send the text "$PAT")
+    if (authMode === 'pat') parts.push('-H', '"Authorization: Bearer $PAT"');
     else parts.push('-u', '"$USER:$PASSWORD"');
   }
   for (const [name, value] of Object.entries(req.headers)) parts.push('-H', quote(`${name}: ${value}`));
