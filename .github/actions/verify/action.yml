@@ -21,6 +21,21 @@ runs:
         key: ${{ runner.os }}-npm-${{ hashFiles('src/main/frontend/package-lock.json', 'src/test/product/package-lock.json') }}
         restore-keys: ${{ runner.os }}-npm-
 
+    # A fresh runner's first browser start takes about 20 s: its files are not cached yet (every later start takes
+    # 0.3 s, with or without start-up options). Start it once in the background while Maven runs, so cdp.test.js does
+    # not wait for it. The same browser as cdp.js picks on Linux.
+    - name: Warm up the headless browser
+      shell: bash
+      run: |
+        for b in "${RAB_BROWSER:-}" /usr/bin/microsoft-edge /usr/bin/google-chrome /usr/bin/chromium; do
+          if [ -n "$b" ] && [ -x "$b" ]; then
+            (timeout 120 "$b" --headless=new --disable-gpu --no-sandbox --no-first-run \
+              --user-data-dir="$RUNNER_TEMP/browser-warm-up" --dump-dom about:blank > /dev/null 2>&1 &)
+            echo "warming up $b"
+            break
+          fi
+        done
+
     # unit tests: the Java ones and the new UI's (npm test through frontend-maven-plugin)
     - name: Maven package (full)
       if: ${{ inputs.mode == 'full' }}
