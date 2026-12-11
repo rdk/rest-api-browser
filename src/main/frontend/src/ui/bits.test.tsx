@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { render } from 'preact';
-import { useEffect } from 'preact/hooks';
+import { useEffect, useRef } from 'preact/hooks';
+import { act } from 'preact/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { clearEscapeStack } from '../lib/overlay';
-import { CheckMark, CopyButton, MaximizeButton, MethodBadge, PathText, RichTip, Tabs } from './bits';
+import { CheckMark, CopyButton, MaximizeButton, MethodBadge, PathText, pinnedKind, RichTip, Tabs, usePin, type PinKind } from './bits';
 import { unmountAll } from './testing';
 
 afterEach(() => {
@@ -100,6 +101,34 @@ describe('ui/bits components', () => {
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     await waitUntil(() => !wraps[1].classList.contains('pinned'));
     expect(wraps[1].classList.contains('pinned')).toBe(false);
+  });
+
+  it('tells what is pinned while its box is in the page', () => {
+    function Pinnable({ show, kind }: { show: boolean; kind: PinKind }) {
+      const box = useRef<HTMLDivElement>(null);
+      const [, setPin] = usePin(() => true, box, undefined, undefined, kind);
+      return (
+        <div>
+          {show && <div ref={box}>Card</div>}
+          <button type="button" data-testid="pin" onClick={() => setPin(true)}>Pin</button>
+        </div>
+      );
+    }
+    act(() => render(<Pinnable show kind="dialog" />, document.body));
+    expect(pinnedKind()).toBeNull();
+    act(() => (document.querySelector('[data-testid=pin]') as HTMLButtonElement).click());
+    expect(pinnedKind()).toBe('dialog');
+    // Its card hidden while pinned: nothing in the page holds the pin, so hover cards and tips may show again.
+    act(() => render(<Pinnable show={false} kind="dialog" />, document.body));
+    expect(pinnedKind()).toBeNull();
+    act(() => render(<Pinnable show kind="dialog" />, document.body));
+    expect(pinnedKind()).toBe('dialog');
+    unmountAll();
+    expect(pinnedKind()).toBeNull();
+
+    act(() => render(<Pinnable show kind="tip" />, document.body));
+    act(() => (document.querySelector('[data-testid=pin]') as HTMLButtonElement).click());
+    expect(pinnedKind()).toBe('tip');
   });
 
   it('flashes CopyButton state after copying text', async () => {

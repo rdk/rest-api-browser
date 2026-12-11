@@ -7,9 +7,7 @@ import type { OpenTabRequest } from '../../core/sourcetabs';
 import type { Module } from '../../core/types';
 import { originLabel } from '../../core/facts';
 import { ESCAPE_PRIORITY, isInsideInert, onInertChange, useEscape } from '../../lib/overlay';
-import { formatBytes, PinHint, plural, usePin } from '../bits';
-
-const PINNED_TIP_SELECTOR = '[data-testid=ui-tip].pinned, .rab-n-tip-wrap.pinned, .rab-n-brand-wrap.pinned, #rab-n-row-card.pinned';
+import { formatBytes, PinHint, pinnedKind, plural, usePin } from '../bits';
 
 interface HoverTarget {
   el: HTMLElement;
@@ -20,6 +18,13 @@ interface HoverTarget {
 }
 
 const HOVER_DELAY_MS = 260;
+
+let cardShown = false;
+
+/** Whether a class card is on screen: the tooltip layer yields to it without searching the page for it. */
+export function isClassCardShown(): boolean {
+  return cardShown;
+}
 
 /**
  * Shared floating rich tooltip for any `[data-class-ref]` element anywhere in the app (REST params, input/output
@@ -40,6 +45,13 @@ export function ClassHoverCard({ baseUrl, enabled, rootRef, onOpenClass }: {
   const targetRef = useRef<HoverTarget | null>(null);
   targetRef.current = target;
   const pinnedRef = useRef(false);
+
+  useLayoutEffect(() => {
+    cardShown = !!target;
+    return () => {
+      cardShown = false;
+    };
+  }, [!!target]);
 
   const [pinned, setPinned] = usePin(
     () => !!targetRef.current && !isInsideInert(targetRef.current.el),
@@ -90,7 +102,8 @@ export function ClassHoverCard({ baseUrl, enabled, rootRef, onOpenClass }: {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let hideTimer: ReturnType<typeof setTimeout> | undefined;
 
-    const readEl = (el: HTMLElement): HoverTarget | null => {
+    // Runs on every mouseover of a class name, so it reads attributes only: the box is measured when the card shows.
+    const readEl = (el: HTMLElement): Omit<HoverTarget, 'rect'> | null => {
       const fqcn = el.getAttribute('data-class-ref')?.trim();
       if (!fqcn) return null;
       const rawCands = el.getAttribute('data-class-candidates');
@@ -103,22 +116,22 @@ export function ClassHoverCard({ baseUrl, enabled, rootRef, onOpenClass }: {
         fqcn,
         alreadyOpen: el.getAttribute('data-class-open') === 'true',
         query: { classCandidates, fromBundle, op },
-        rect: el.getBoundingClientRect(),
       };
     };
 
     const scheduleShow = (el: HTMLElement, delay: number) => {
       clearTimeout(hideTimer);
       clearTimeout(timer);
-      if (pinnedRef.current || root.querySelector(PINNED_TIP_SELECTOR)) return;
+      // A pinned tooltip keeps the card away; a pinned dialog (the site dialog) does not.
+      if (pinnedRef.current || pinnedKind() === 'tip') return;
       const next = readEl(el);
       if (!next) return;
       if (delay <= 0) {
-        setTarget(next);
+        setTarget({ ...next, rect: el.getBoundingClientRect() });
         return;
       }
       timer = setTimeout(() => {
-        if (!pinnedRef.current && el.isConnected && !isInsideInert(el) && !root.querySelector(PINNED_TIP_SELECTOR)) {
+        if (!pinnedRef.current && el.isConnected && !isInsideInert(el) && pinnedKind() !== 'tip') {
           setTarget({ ...next, rect: el.getBoundingClientRect() });
         }
       }, delay);

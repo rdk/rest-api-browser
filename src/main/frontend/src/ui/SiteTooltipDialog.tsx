@@ -123,7 +123,7 @@ export function SiteTooltipDialog({
   const [pinned, setPinned] = usePin(shownForPin, wrapRef, () => {
     setDismissed(true);
     setHovered(false);
-  });
+  }, undefined, 'dialog');
 
   useEscape(!dismissed && !pinned, () => {
     const el = wrapRef.current;

@@ -265,11 +265,16 @@ describe('ui/ResponseView', () => {
     expect(document.querySelector('[data-testid=log-status]')?.textContent).toContain('2 entries from atlassian-jira.log, matched by its thread and time');
     expect(document.querySelector('.rab-n-log-entry.level-error')?.textContent).toContain('\tat a.B(B.java:1)');
 
+    const errorEntry = document.querySelector('.rab-n-log-entry.level-error') as HTMLElement;
+    expect(errorEntry.style.getPropertyValue('--rab-log-lines')).toBe('2');
+
     const level = document.querySelector('[data-testid=log-level]') as HTMLSelectElement;
     level.value = 'ERROR';
     level.dispatchEvent(new Event('change', { bubbles: true }));
     await waitUntil(() => document.querySelectorAll('.rab-n-log-entry').length === 1);
     expect(document.querySelectorAll('.rab-n-log-entry')).toHaveLength(1);
+    // Each entry keeps its own element, so the height the browser remembers for it off screen stays its own.
+    expect(document.querySelector('.rab-n-log-entry')).toBe(errorEntry);
     expect(fetchMock).toHaveBeenCalledTimes(1);   // done: no more polling
   });
 
@@ -306,6 +311,7 @@ describe('ui/ResponseView', () => {
     await waitUntil(() => document.querySelectorAll('[data-log-link]').length > 0);
     const entry = document.querySelector('.rab-n-log-entry') as HTMLElement;
     expect(entry.textContent).toBe(trace);
+    expect(entry.style.getPropertyValue('--rab-log-lines')).toBe('5');   // its height until it is first drawn
     const links = [...entry.querySelectorAll<HTMLElement>('[data-log-link]')];
     expect(links.map((l) => l.textContent)).toEqual([
       'c.a.j.rest.FooResource', 'com.example.web', 'java.lang.IllegalStateException',

@@ -97,6 +97,13 @@ export function logText(entries: LogEntry[]): string {
   return entries.map((e) => e.text).join('\n') + (entries.length ? '\n' : '');
 }
 
+/** How many lines an entry has as written, before any wrapping: the height the Log tab gives it until it is drawn. */
+export function logLineCount(text: string): number {
+  let n = 1;
+  for (let i = text.indexOf('\n'); i >= 0 && i < text.length - 1; i = text.indexOf('\n', i + 1)) n++;
+  return n;
+}
+
 /** The cluster node that answered the request, from its response headers (Jira, Confluence), or undefined. */
 export function answeringNode(r: Pick<ResponseData, 'headers'>): string | undefined {
   for (const [k, v] of r.headers) {

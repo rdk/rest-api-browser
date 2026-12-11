@@ -74,7 +74,20 @@ export function MaximizeButton({ on, onToggle, what, testId, shortcut, tip }: {
 /** The key that pins a rich tooltip: Alt+P (by key position, so Option+P on a Mac works too). */
 export const isPinKey = (e: KeyboardEvent) => e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyP';
 
+/** What a pin holds: a rich tooltip or card, or a dialog (the site dialog's Pin button). */
+export type PinKind = 'tip' | 'dialog';
+
 let releaseActivePin: (() => void) | null = null;
+let activePin: { box: { current: HTMLElement | null }; kind: PinKind } | null = null;
+
+/**
+ * What is pinned (only one thing can be) while its box is in the page, else null: hover cards and tips stay away
+ * from it. Read on every pointer move over links, so it asks this module, never the page (a search of a big page
+ * costs milliseconds). A pin whose box is gone (its card hidden while pinned) counts as none, as it did in the page.
+ */
+export function pinnedKind(): PinKind | null {
+  return activePin?.box.current?.isConnected ? activePin.kind : null;
+}
 
 /**
  * Pinning of a rich tooltip (the list's hover card, the header's about): Alt+P while it shows pins it, so it stays
@@ -86,6 +99,7 @@ export function usePin(
   box: { current: HTMLElement | null },
   onRelease?: () => void,
   isInert?: () => boolean,
+  kind: PinKind = 'tip',
 ): [boolean, (next: boolean) => void] {
   const [pinned, setPinned] = useState(false);
   const latest = useRef({ shown, onRelease, isInert });
@@ -99,15 +113,23 @@ export function usePin(
     pinTokenRef.current = () => releaseRef.current();
   }
 
-  const setPin = (next: boolean) => {
+  // Takes the one pin: the previous holder lets go (its own setPin(false) then finds the pin taken, and leaves it).
+  const claim = () => {
     const token = pinTokenRef.current!;
-    if (next) {
-      const prev = releaseActivePin;
-      releaseActivePin = token;
-      if (prev && prev !== token) prev();
-    } else if (releaseActivePin === token) {
-      releaseActivePin = null;
-    }
+    const prev = releaseActivePin;
+    releaseActivePin = token;
+    activePin = { box, kind };
+    if (prev && prev !== token) prev();
+  };
+  const letGo = () => {
+    if (releaseActivePin !== pinTokenRef.current) return;
+    releaseActivePin = null;
+    activePin = null;
+  };
+
+  const setPin = (next: boolean) => {
+    if (next) claim();
+    else letGo();
     setPinned(next);
   };
 
@@ -117,9 +139,7 @@ export function usePin(
   };
   releaseRef.current = release;
 
-  useEffect(() => () => {
-    if (releaseActivePin === pinTokenRef.current) releaseActivePin = null;
-  }, []);
+  useEffect(() => letGo, []);
 
   useEscape(pinned, () => {
     if (inert()) {
@@ -131,12 +151,7 @@ export function usePin(
   }, ESCAPE_PRIORITY.TOOLTIP);
 
   useEffect(() => {
-    const token = pinTokenRef.current!;
-    if (pinned) {
-      const prev = releaseActivePin;
-      releaseActivePin = token;
-      if (prev && prev !== token) prev();
-    }
+    if (pinned) claim();
     const onKey = (e: KeyboardEvent) => {
       if (inert()) {
         if (pinned) release();

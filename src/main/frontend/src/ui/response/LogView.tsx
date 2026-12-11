@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/ho
 import { fetchClassSearch } from '../../core/codeintel';
 import { findQueryOf, findTextOf, logSpans, pickLogClass, type LogSpan, type LogSpanKind } from '../../core/logjava';
 import {
-  EMPTY_LOG, filterLog, LOG_LEVELS, LOG_POLL_MS, levelCounts, levelOf, logText, logUrl, matchedByText, mergeLog, nodeMismatch,
+  EMPTY_LOG, filterLog, LOG_LEVELS, LOG_POLL_MS, levelCounts, levelOf, logLineCount, logText, logUrl, matchedByText, mergeLog, nodeMismatch,
   parseLogPage, type LogEntry, type LogLevel, type LogState,
 } from '../../core/requestlog';
 import type { RunResult } from '../../core/responsetext';
@@ -46,6 +46,18 @@ function spansFor(entry: LogEntry): LogSpan[] {
   let spans = spansOf.get(entry);
   if (!spans) spansOf.set(entry, spans = logSpans(entry.text));
   return spans;
+}
+
+/**
+ * Each entry's key and line count. The key keeps an entry on its own element when the filter changes, so the height
+ * the browser remembers for an element off screen is that entry's; the line count is the height of one never drawn.
+ */
+const metaOf = new WeakMap<LogEntry, { key: number; lines: number }>();
+let nextKey = 0;
+function metaFor(entry: LogEntry): { key: number; lines: number } {
+  let m = metaOf.get(entry);
+  if (!m) metaOf.set(entry, m = { key: nextKey++, lines: logLineCount(entry.text) });
+  return m;
 }
 
 const LINK = '[data-log-link]';
@@ -321,9 +333,13 @@ export function LogView({ result, baseUrl, fetchFn = browserFetch, onOpenClass, 
         <div ref={entriesRef} class="rab-n-log-entries" tabIndex={0} aria-label="Log entries" data-testid="log-entries"
              onClick={links ? onEntriesClick : undefined} onKeyDown={links ? onEntriesKeyDown : undefined}
              onFocusIn={links ? onEntriesFocusIn : undefined}>
-          {shown.slice(0, LOG_SHOWN_MAX).map((e, i) => (
-            <pre key={i} class={'rab-n-log-entry level-' + levelOf(e.level).toLowerCase()}><LogEntryText entry={e} links={links} /></pre>
-          ))}
+          {shown.slice(0, LOG_SHOWN_MAX).map((e) => {
+            const m = metaFor(e);
+            return (
+              <pre key={m.key} class={'rab-n-log-entry level-' + levelOf(e.level).toLowerCase()}
+                   style={{ '--rab-log-lines': m.lines } as Record<string, number>}><LogEntryText entry={e} links={links} /></pre>
+            );
+          })}
           {shown.length > LOG_SHOWN_MAX && (
             <div class="rab-n-headers-note">The first {LOG_SHOWN_MAX} of {shown.length} entries are shown; Copy and Download take them all.</div>
           )}

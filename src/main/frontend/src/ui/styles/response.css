@@ -494,6 +494,11 @@
   font: 12px/18px var(--rab-mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  /* Entries off screen are not styled, laid out or painted, so a log of long stack traces stays quick under the
+     pointer. Until one is drawn, its content's height comes from its line count (LogView's --rab-log-lines; the
+     padding and border come on top); then it keeps the height it had. Only the height: the width is the list's. */
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto calc(var(--rab-log-lines, 1) * 18px);
 }
 .rab-n-log-entry.level-error { border-left-color: var(--rab-danger); background: color-mix(in srgb, var(--rab-bg-danger) 45%, transparent); }
 .rab-n-log-entry.level-warn { border-left-color: var(--rab-warning); }

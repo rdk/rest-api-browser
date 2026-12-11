@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  EMPTY_LOG, filterLog, levelCounts, levelOf, LOG_MAX_ENTRIES, logText, logUrl, matchedByText, mergeLog, nodeMismatch,
+  EMPTY_LOG, filterLog, levelCounts, levelOf, LOG_MAX_ENTRIES, logLineCount, logText, logUrl, matchedByText, mergeLog, nodeMismatch,
   parseLogPage,
   type LogEntry,
 } from './requestlog';
@@ -49,6 +49,14 @@ describe('requestlog', () => {
     expect(levelCounts(entries)).toEqual({ ERROR: 2, WARN: 1, INFO: 2, DEBUG: 1 });
     expect(logText([entry('INFO', 'a\n\tat x'), entry('INFO', 'b')])).toBe('a\n\tat x\nb\n');
     expect(logText([])).toBe('');
+  });
+
+  it('counts the lines of an entry as written', () => {
+    expect(logLineCount('')).toBe(1);
+    expect(logLineCount('one line')).toBe(1);
+    expect(logLineCount('a\n\tat x\n\tat y')).toBe(3);
+    expect(logLineCount('a\r\n\tat x\r\n')).toBe(2);
+    expect(logLineCount('a\n\n')).toBe(2);
   });
 
   it('names a node mismatch only when both nodes are known and differ', () => {

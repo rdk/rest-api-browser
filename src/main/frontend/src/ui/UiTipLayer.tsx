@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { placeFloatingTip, readTipAttrs, splitShortcutKeys, type UiTipSpec } from '../core/uitips';
 import { ESCAPE_PRIORITY, isInsideInert, onInertChange, useEscape } from '../lib/overlay';
-import { usePin } from './bits';
+import { pinnedKind, usePin } from './bits';
+import { isClassCardShown } from './java/ClassHoverCard';
 
 interface ActiveTip {
   el: HTMLElement;
@@ -87,7 +88,7 @@ export function UiTipLayer({ rootRef }: { rootRef: { current: HTMLElement | null
       lastEl = el;
       const commit = () => {
         if (pinnedRef.current || !el.isConnected || isInsideInert(el)) return;
-        if (root.querySelector('[data-testid=class-hover-card], .rab-n-tip-wrap.pinned, .rab-n-brand-wrap.pinned, .rab-n-site-wrap.pinned, #rab-n-row-card.pinned')) return;
+        if (isClassCardShown() || pinnedKind()) return;
         const fresh = readTipAttrs(el);
         if (!fresh) return;
         setActive({ el, spec: fresh, rect: el.getBoundingClientRect() });

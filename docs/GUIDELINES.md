@@ -44,6 +44,10 @@ helper or a CSS token behind it; use those rather than solving the same problem 
   click), never inside a live region. A list has one tab stop (roving `tabIndex`, kept rendered while the list scrolls), the
   keyboard's position follows the focus, and rows have stable keys (`keyOf`), so the focus stays on its row when
   rows are added above it.
+- What runs as the pointer moves (`mouseover`, `mousemove`) reads its own target and module state only (`pinnedKind`,
+  `isClassCardShown`): no search of the page, which costs milliseconds on a long log, and no measuring until something
+  shows. A long list is virtualized (`VirtualList`) or lets the browser skip what is off screen
+  (`content-visibility: auto`, like the Log tab's entries).
 - Every control has an accessible name: `aria-label` when its label is in another cell. Tabs point to their panel
   (`Tabs` with `panelId`), separators have `aria-valuemin` and `aria-valuemax`, outcomes are in a live region.
 
