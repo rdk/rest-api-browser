@@ -20,6 +20,7 @@ import jakarta.ws.rs.core.Response;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
 
@@ -89,44 +90,53 @@ public class LogResource {
         long from = after == null ? tagged.startOffset() : after;
         LogTail.Chunk chunk;
         try {
-            chunk = LogTail.read(file, tagged.logIdentity(), from, MAX_BYTES);
+            chunk = LogTail.read(file, tagged.logIdentity(), tagged.replacement(), from, MAX_BYTES);
         } catch (IOException e) {
             return ok(json.field("done", true).field("note", "The application log could not be read: " + e.getMessage()).endObject());
         }
+        if (chunk.rotated() && !chunk.rolledAgain()) {
+            tagged.replacement(LogTail.Identity.of(file));   // the file that replaced the original, to tell the next
+        }
+        // the file that replaced the original rolled over too: it was read where it went, and reading ends with it
+        boolean rolledAgain = chunk.rolledAgain() && chunk.caughtUp();
         boolean ended = !tagged.running() && now - tagged.endMillis() > GRACE_MS;
         List<LogLines.Entry> entries = LogLines.group(chunk.lines(), chunk.starts(), ZoneId.systemDefault());
         // done when the file was read to its end, or once the log is past the request's end (a Log tab opened late on
         // a busy node would otherwise read through everything written since)
         long pastEnd = tagged.endMillis() + GRACE_MS + LogLines.SLACK_MS;
         boolean past = ended && entries.stream().anyMatch(e -> e.time() > pastEnd);
-        boolean last = ended && (chunk.caughtUp() || past);
+        boolean last = rolledAgain || ended && (chunk.caughtUp() || past);
         long next = chunk.next();
         // the last entry may go on in the next piece (a stack trace being written, or cut by the piece's size): read it
         // again then. Not when it is the whole piece (it would never move on), nor once the request has ended and the
         // file was read to its end (the product writes a request's lines before it answers).
         boolean holdLast = !last && (tagged.running() || !chunk.caughtUp());
         if (holdLast && !entries.isEmpty() && !(entries.size() == 1 && !chunk.caughtUp())) {
-            next = entries.get(entries.size() - 1).offset();
+            next = LogTail.resumeAt(chunk, entries.get(entries.size() - 1).offset());
             entries = entries.subList(0, entries.size() - 1);
         }
         LogLines.Criteria criteria = new LogLines.Criteria(tagged.thread(), tagged.productRequestId(), tagged.threadTag(),
                 tagged.path(), tagged.startMillis(), tagged.endMillis());
-        json.field("next", next).field("done", last).name("entries").beginArray();
-        int kept = 0;
-        boolean more = false;
+        List<LogLines.Entry> kept = new ArrayList<>();
         for (LogLines.Entry e : entries) {
             if (!LogLines.matches(e, criteria, now)) {
                 continue;
             }
-            if (kept++ >= MAX_ENTRIES) {
-                more = true;
+            if (kept.size() == MAX_ENTRIES) {
+                next = LogTail.resumeAt(chunk, e.offset());   // the rest on the next call, from this entry
+                last = false;
                 break;
             }
+            kept.add(e);
+        }
+        json.field("next", next).field("done", last).name("entries").beginArray();
+        for (LogLines.Entry e : kept) {
             json.beginObject().field("level", e.level()).field("time", e.time()).field("text", LogLines.redact(e.text())).endObject();
         }
         json.endArray();
-        if (more) {
-            json.field("note", "More than " + MAX_ENTRIES + " lines in this piece: only the first are shown.");
+        if (rolledAgain && last) {
+            json.field("note", "The log rolled over twice while this request's lines were read: lines written after the second "
+                    + "rollover are not read.");
         }
         return ok(json.endObject());
     }

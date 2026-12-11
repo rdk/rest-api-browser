@@ -18,7 +18,8 @@ import java.util.List;
  * The file a request started in is known by its {@link Identity}. When the file at the log's path is another one
  * (rolled over), the rest of the original is read from the sibling that still is it ({@code <name>.1} … {@code .9}),
  * then the new file from its start. An offset in the new file is passed back negative ({@code -(offset + 1)}), so the
- * next call knows which file it is in without any state kept here.
+ * next call knows which file it is in without any state kept here. When the caller also knows the new file's
+ * identity, a second rollover is told too: the new file is then read to its end where it moved, and reading stops.
  */
 public final class LogTail {
 
@@ -29,9 +30,21 @@ public final class LogTail {
 
     /**
      * Lines read, each with the offset where it starts; {@code next} is where to read on (negative: in the file that
-     * replaced the original); {@code caughtUp} when the current file was read to its end.
+     * replaced the original); {@code caughtUp} when the current file was read to its end. {@code startsInNew}: the
+     * starts are offsets in the file that replaced the original (pass them back with {@link #resumeAt}).
+     * {@code rolledAgain}: that file was replaced too, and was read where it moved to.
      */
-    public record Chunk(List<String> lines, long[] starts, long next, boolean caughtUp, boolean rotated) {
+    public record Chunk(List<String> lines, long[] starts, long next, boolean caughtUp, boolean rotated,
+                        boolean startsInNew, boolean rolledAgain) {
+
+        Chunk(List<String> lines, long[] starts, long next, boolean caughtUp, boolean rotated) {
+            this(lines, starts, next, caughtUp, rotated, false, false);
+        }
+    }
+
+    /** The {@code after} that reads on from a line of this chunk that starts at {@code start}. */
+    public static long resumeAt(Chunk chunk, long start) {
+        return chunk.startsInNew() ? inNew(start) : start;
     }
 
     /**
@@ -52,6 +65,11 @@ public final class LogTail {
             } catch (IOException | RuntimeException e) {
                 return null;
             }
+        }
+
+        /** Whether this can tell one file from another: a file key, or some of its first bytes. */
+        public boolean known() {
+            return fileKey != null || headLength > 0;
         }
 
         /** Whether {@code file} is this file; true when that cannot be told. */
@@ -89,22 +107,38 @@ public final class LogTail {
 
     /** As {@link #read(Path, Identity, long, int)}, telling a rollover only by the file being shorter. */
     public static Chunk read(Path file, long after, int maxBytes) throws IOException {
-        return read(file, null, after, maxBytes);
+        return read(file, null, null, after, maxBytes);
+    }
+
+    /** As {@link #read(Path, Identity, Identity, long, int)}, without the new file's identity. */
+    public static Chunk read(Path file, Identity original, long after, int maxBytes) throws IOException {
+        return read(file, original, null, after, maxBytes);
     }
 
     /**
      * The next piece of the log a request started in. {@code after} is an offset in the original file, or negative
-     * ({@code -(offset + 1)}) in the file that replaced it.
+     * ({@code -(offset + 1)}) in the file that replaced it, whose identity is {@code replacement} (null: unknown).
      */
-    public static Chunk read(Path file, Identity original, long after, int maxBytes) throws IOException {
+    public static Chunk read(Path file, Identity original, Identity replacement, long after, int maxBytes)
+            throws IOException {
         long size = Files.size(file);
         if (after < 0) {
             long from = -after - 1;
+            if (replacement != null && replacement.known() && !replacement.sameAs(file)) {
+                // rolled over again: the file that replaced the original is a sibling now; read it to its end there
+                Path moved = sibling(file, replacement);
+                long movedSize = moved == null ? -1 : Files.size(moved);
+                if (from > movedSize) {
+                    return new Chunk(List.of(), new long[0], after, true, true, true, true);
+                }
+                Chunk c = range(moved, from, movedSize, maxBytes, true);
+                return new Chunk(c.lines(), c.starts(), inNew(c.next()), c.next() >= movedSize, true, true, true);
+            }
             if (from > size) {
-                from = 0;   // rolled over again: the newest file from its start
+                from = 0;   // rolled over again (the new file's identity unknown): the newest file from its start
             }
             Chunk c = range(file, from, size, maxBytes, false);
-            return new Chunk(c.lines(), c.starts(), inNew(c.next()), c.next() >= size, true);
+            return new Chunk(c.lines(), c.starts(), inNew(c.next()), c.next() >= size, true, true, false);
         }
         boolean same = after <= size && (original == null || original.sameAs(file));
         if (same) {
@@ -121,7 +155,18 @@ public final class LogTail {
         }
         // the original is gone: the current file from its start
         Chunk c = range(file, 0, size, maxBytes, false);
-        return new Chunk(c.lines(), c.starts(), inNew(c.next()), c.next() >= size, true);
+        return new Chunk(c.lines(), c.starts(), inNew(c.next()), c.next() >= size, true, true, false);
+    }
+
+    /** The rolled-over sibling ({@code .1} to {@code .N}) that is {@code identity}, or null. */
+    private static Path sibling(Path file, Identity identity) {
+        for (int i = 1; i <= MAX_ROLLED; i++) {
+            Path sibling = file.resolveSibling(file.getFileName() + "." + i);
+            if (Files.isRegularFile(sibling) && identity.sameAs(sibling)) {
+                return sibling;
+            }
+        }
+        return null;
     }
 
     private static long inNew(long offset) {

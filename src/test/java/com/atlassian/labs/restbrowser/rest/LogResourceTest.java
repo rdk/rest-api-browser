@@ -2,6 +2,7 @@ package com.atlassian.labs.restbrowser.rest;
 
 import com.atlassian.annotations.security.SystemAdminOnly;
 import com.atlassian.labs.restbrowser.json.JsonParser;
+import com.atlassian.labs.restbrowser.log.LogTail;
 import com.atlassian.labs.restbrowser.log.RequestLogRegistry;
 import com.atlassian.sal.api.user.UserKey;
 import com.atlassian.sal.api.user.UserManager;
@@ -168,6 +169,74 @@ public class LogResourceTest {
         assertEquals(true, body.get("done"));
         assertEquals(List.of("WARN"), entries(body).stream().map(m -> m.get("level")).toList());
         assertTrue(((Number) body.get("next")).longValue() < Files.size(log));
+    }
+
+    @Test
+    public void readsAHeldLineAgainFromTheNewFileAfterARollover() throws Exception {
+        long startOffset = Files.size(log);
+        RequestLogRegistry.Tagged t = registry.start(ID, THREAD, "/p", log.toString(), startOffset, LogTail.Identity.of(log));
+        long start = now;
+        Files.move(log, log.resolveSibling("atlassian-jira.log.1"));
+        Files.writeString(log, line(start + 10, THREAD, "WARN", "one") + line(start + 20, THREAD, "INFO", "two"));
+        Map<String, Object> rest = get(null);   // the rest of the original: nothing after the request's start
+        assertTrue(entries(rest).isEmpty());
+        Map<String, Object> first = get(((Number) rest.get("next")).longValue());
+        assertEquals(List.of("WARN"), entries(first).stream().map(m -> m.get("level")).toList());
+        long next = ((Number) first.get("next")).longValue();
+        assertTrue("an offset in the new file is negative: " + next, next < 0);
+        assertTrue(t.replacement() != null);
+        now += 100;
+        registry.end(t, null);
+        now += LogResource.GRACE_MS + 1;
+        Map<String, Object> second = get(next);
+        assertEquals(List.of("INFO"), entries(second).stream().map(m -> m.get("level")).toList());
+        assertEquals(true, second.get("done"));
+    }
+
+    @Test
+    public void stopsWithANoteWhenTheLogRollsOverASecondTime() throws Exception {
+        long startOffset = Files.size(log);
+        RequestLogRegistry.Tagged t = registry.start(ID, THREAD, "/p", log.toString(), startOffset, LogTail.Identity.of(log));
+        long start = now;
+        java.nio.file.Path one = log.resolveSibling("atlassian-jira.log.1");
+        Files.move(log, one);
+        Files.writeString(log, line(start + 10, THREAD, "WARN", "in the second file"));
+        long next = ((Number) get(null).get("next")).longValue();
+        next = ((Number) get(next).get("next")).longValue();
+        Files.writeString(log, line(start + 20, THREAD, "WARN", "later in the second file"), StandardOpenOption.APPEND);
+        Files.move(one, log.resolveSibling("atlassian-jira.log.2"));
+        Files.move(log, one);
+        Files.writeString(log, line(start + 30, THREAD, "ERROR", "in the third file, which is longer than the offset in the second"));
+        Map<String, Object> body = get(next);
+        // the first line was held back while the request ran: both come now, from where the second file went
+        assertEquals(List.of("in the second file", "later in the second file"), entries(body).stream()
+                .map(m -> ((String) m.get("text")).replaceAll(".*\\] ", "")).toList());
+        assertEquals(true, body.get("done"));
+        assertTrue(String.valueOf(body.get("note")), String.valueOf(body.get("note")).contains("rolled over twice"));
+        registry.end(t, null);
+    }
+
+    @Test
+    public void pagesPastFiveHundredLinesInsteadOfDroppingThem() throws Exception {
+        long startOffset = Files.size(log);
+        RequestLogRegistry.Tagged t = registry.start(ID, THREAD, "/p", log.toString(), startOffset);
+        long start = now;
+        StringBuilder lines = new StringBuilder();
+        int total = LogResource.MAX_ENTRIES + 100;
+        for (int i = 0; i < total; i++) {
+            lines.append(line(start + 10, THREAD, "INFO", "line " + i));
+        }
+        Files.writeString(log, lines, StandardOpenOption.APPEND);
+        now += 100;
+        registry.end(t, null);
+        now += LogResource.GRACE_MS + 1;
+        Map<String, Object> first = get(null);
+        assertEquals(LogResource.MAX_ENTRIES, entries(first).size());
+        assertEquals(false, first.get("done"));
+        Map<String, Object> second = get(((Number) first.get("next")).longValue());
+        assertEquals(100, entries(second).size());
+        assertTrue(((String) entries(second).get(0).get("text")).endsWith("line " + LogResource.MAX_ENTRIES));
+        assertEquals(true, second.get("done"));
     }
 
     @Test

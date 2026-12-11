@@ -30,6 +30,7 @@ public final class RequestLogRegistry {
         private volatile long endMillis;
         private volatile String productRequestId;
         private volatile String threadTag;
+        private volatile LogTail.Identity replacement;
 
         Tagged(String id, String thread, String path, String logFile, long startMillis, long startOffset,
                LogTail.Identity logIdentity) {
@@ -99,6 +100,18 @@ public final class RequestLogRegistry {
         /** Set by the filter once it renamed the request's thread. */
         public void threadTag(String tag) {
             this.threadTag = tag;
+        }
+
+        /** The file that replaced the log after it rolled over, to tell a second rollover; null until then. */
+        public LogTail.Identity replacement() {
+            return replacement;
+        }
+
+        /** Keeps the first known identity of the file that replaced the log; later calls change nothing. */
+        public synchronized void replacement(LogTail.Identity identity) {
+            if (replacement == null && identity != null && identity.known()) {
+                replacement = identity;
+            }
         }
     }
 

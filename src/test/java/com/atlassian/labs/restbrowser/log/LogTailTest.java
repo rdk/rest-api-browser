@@ -119,6 +119,50 @@ public class LogTailTest {
     }
 
     @Test
+    public void saysWhichFileItsLinesStartInSoThatAHeldLineIsReadAgainFromTheRightFile() throws Exception {
+        write("app.log.1", "aaaa\nbbbb\n");
+        Path log = write("app.log", "c\nd\n");   // shorter than the offset: rolled over
+        LogTail.Chunk old = LogTail.read(log, 5, 1024);
+        assertEquals(List.of("bbbb"), old.lines());
+        assertFalse(old.startsInNew());
+        assertEquals(5, LogTail.resumeAt(old, old.starts()[0]));
+        LogTail.Chunk now = LogTail.read(log, old.next(), 1024);
+        assertTrue(now.startsInNew());
+        assertEquals(List.of("c", "d"), now.lines());
+        // holding "d" back: read it again at offset 2 of the new file, which is -3, not 2 of the original
+        long again = LogTail.resumeAt(now, now.starts()[1]);
+        assertEquals(-3, again);
+        assertEquals(List.of("d"), LogTail.read(log, again, 1024).lines());
+    }
+
+    @Test
+    public void finishesTheNewFileWhereItMovedWhenTheLogRollsOverASecondTime() throws Exception {
+        Path log = write("app.log", "2026-12-11 10:00:00 first file\n");
+        LogTail.Identity original = LogTail.Identity.of(log);
+        Files.move(log, log.resolveSibling("app.log.1"));
+        write("app.log", "2026-12-11 10:01:00 second file, one\n");
+        LogTail.Identity replacement = LogTail.Identity.of(log);
+        LogTail.Chunk c = LogTail.read(log, original, replacement, -1, 1024);
+        assertEquals(List.of("2026-12-11 10:01:00 second file, one"), c.lines());
+        Files.writeString(log, "2026-12-11 10:01:01 second file, two\n", StandardOpenOption.APPEND);
+        // rolled over again: the second file is .1 now, and the newest has already grown past the offset
+        Files.move(log.resolveSibling("app.log.1"), log.resolveSibling("app.log.2"));
+        Files.move(log, log.resolveSibling("app.log.1"));
+        write("app.log", "2026-12-11 10:02:00 third file, longer than where the second one was read to\n");
+        LogTail.Chunk d = LogTail.read(log, original, replacement, c.next(), 1024);
+        assertTrue(d.rolledAgain());
+        assertTrue(d.caughtUp());
+        assertTrue(d.startsInNew());
+        assertEquals(List.of("2026-12-11 10:01:01 second file, two"), d.lines());
+        // and nothing more after it
+        LogTail.Chunk e = LogTail.read(log, original, replacement, d.next(), 1024);
+        assertTrue(e.rolledAgain());
+        assertTrue(e.lines().isEmpty());
+        // without the second file's identity, the newest file would be read from the old offset, mid-line
+        assertFalse(LogTail.read(log, original, c.next(), 1024).rolledAgain());
+    }
+
+    @Test
     public void startsTheNewestFileWhenItRolledOverAgain() throws Exception {
         Path log = write("app.log", "z\n");
         LogTail.Chunk c = LogTail.read(log, -50, 1024);   // offset 49 of a file that is now shorter
