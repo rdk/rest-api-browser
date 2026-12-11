@@ -8,6 +8,7 @@ import java.util.List;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 public class LogLinesTest {
@@ -99,6 +100,80 @@ public class LogLinesTest {
                 LogLines.redact("<user><name>bob</name><password>p w</password><apiToken kind=\"pat\">abc</apiToken></user>"));
         assertEquals("Authorization=(hidden) rest", LogLines.redact("Authorization=\"Bearer a b\" rest"));
         assertEquals("tokenizer=standard", LogLines.redact("tokenizer=standard"));
+    }
+
+    @Test
+    public void matchesConfluenceLinesByTheIdInTheThreadsNameAndSkipsOtherUrlsOnTheSameThread() {
+        long start = at("2026-12-10T14:33:44.000+01:00");
+        long end = at("2026-12-10T14:33:45.000+01:00");
+        String thread = "http-nio-8090-exec-7 url: /confluence/rest/api/space; user: admin";
+        LogLines.Criteria c = new LogLines.Criteria(thread, null, "rab:0123456789abcdef", "/confluence/rest/api/space", start, end);
+        // Confluence's pattern: date level [thread] [category] method message
+        LogLines.Entry tagged = new LogLines.Entry("ERROR", start + 400,
+                "2026-12-10 14:33:44,400 ERROR [" + thread + " rab:0123456789abcdef] [c.a.c.Foo] bar boom", 0);
+        LogLines.Entry otherTag = new LogLines.Entry("ERROR", start + 400,
+                "2026-12-10 14:33:44,400 ERROR [http-nio-8090-exec-7 rab:fedcba9876543210] [c.a.c.Foo] bar boom", 0);
+        LogLines.Entry otherUrl = new LogLines.Entry("ERROR", start + 400,
+                "2026-12-10 14:33:44,400 ERROR [http-nio-8090-exec-7 url: /confluence/rest/api/content; user: bob] [c.a.c.Foo] x", 0);
+        LogLines.Entry sameUrl = new LogLines.Entry("WARN", start + 400,
+                "2026-12-10 14:33:44,400 WARN [http-nio-8090-exec-7 url: /confluence/rest/api/space?limit=5; user: admin] [c.a.c.Foo] x", 0);
+        assertTrue(LogLines.matches(tagged, c, end));
+        // the same tag long after the request (a thread whose name was left so) is not the request's
+        LogLines.Entry lateTag = new LogLines.Entry("ERROR", end + 60_000,
+                "2026-12-10 14:34:45,000 ERROR [" + thread + " rab:0123456789abcdef] [c.a.c.Foo] later", 0);
+        assertFalse(LogLines.matches(lateTag, c, end));
+        assertFalse(LogLines.matches(otherTag, c, end));
+        assertFalse(LogLines.matches(otherUrl, c, end));
+        assertTrue(LogLines.matches(sameUrl, c, end));
+        // a URL in the message is not the thread's: only a path counts
+        LogLines.Entry urlInMessage = new LogLines.Entry("WARN", start + 400,
+                "2026-12-10 14:33:44,400 WARN [http-nio-8090-exec-7] [c.a.c.Foo] fetching url: https://example.com/x failed", 0);
+        assertTrue(LogLines.matches(urlInMessage, c, end));
+    }
+
+    @Test
+    public void leavesOutLinesThatAnotherTaggedRequestOnTheSameThreadWrote() {
+        long start = at("2026-12-10T14:33:44.000+01:00");
+        long end = at("2026-12-10T14:33:45.000+01:00");
+        // Jira named the thread for the URL; the same URL sent again runs on the same pooled thread just after
+        String thread = "http-nio-8080-exec-5 url: /rest/x; user: admin";
+        LogLines.Criteria first = new LogLines.Criteria(thread, null, "rab:aaaaaaaa11", "/rest/x", start, end);
+        LogLines.Entry second = new LogLines.Entry("WARN", end + 500,
+                "2026-12-10 14:33:45,500+0100 " + thread + " rab:bbbbbbbb22 WARN admin [c.a.j.Foo] the second request", 0);
+        LogLines.Entry own = new LogLines.Entry("WARN", end - 100,
+                "2026-12-10 14:33:44,900+0100 " + thread + " rab:aaaaaaaa11 WARN admin [c.a.j.Foo] the first request", 0);
+        assertFalse(LogLines.matches(second, first, end));
+        assertTrue(LogLines.matches(own, first, end));
+        // a tag the thread kept from an earlier request, followed by the later request's own tag: the later one wrote it
+        LogLines.Entry kept = new LogLines.Entry("WARN", end - 100,
+                "2026-12-10 14:33:44,900+0100 http-nio-8080-exec-5 rab:aaaaaaaa11 rab:bbbbbbbb22 WARN admin [c.a.j.Foo] x", 0);
+        assertFalse(LogLines.matches(kept, first, end));
+        assertTrue(LogLines.matches(kept, new LogLines.Criteria("http-nio-8080-exec-5", null, "rab:bbbbbbbb22", "/rest/x",
+                start, end), end));
+    }
+
+    @Test
+    public void readsTagsAndUrlsOnlyFromTheThreadsNameNotFromTheMessage() {
+        long start = at("2026-12-10T14:33:44.000+01:00");
+        long end = at("2026-12-10T14:33:45.000+01:00");
+        // the thread could not be renamed: only its base name, while the request ran
+        LogLines.Criteria c = new LogLines.Criteria("http-nio-8090-exec-3", null, null, "/rest/api/content", start, end);
+        LogLines.Entry urlInMessage = new LogLines.Entry("WARN", start + 300,
+                "2026-12-10 14:33:44,300 WARN [http-nio-8090-exec-3] [c.a.c.Foo] fetching url: /plugins/servlet/x failed", 0);
+        LogLines.Entry tagInMessage = new LogLines.Entry("WARN", start + 300,
+                "2026-12-10 14:33:44,300 WARN [http-nio-8090-exec-3] [c.a.c.Foo] value rab:cccccccc33 seen", 0);
+        LogLines.Entry otherUrl = new LogLines.Entry("WARN", start + 300,
+                "2026-12-10 14:33:44,300 WARN [http-nio-8090-exec-3 url: /plugins/servlet/x; user: bob] [c.a.c.Foo] x", 0);
+        assertTrue(LogLines.matches(urlInMessage, c, end));
+        assertTrue(LogLines.matches(tagInMessage, c, end));
+        assertFalse(LogLines.matches(otherUrl, c, end));
+        // Jira's layout: the thread's name runs up to the level
+        assertEquals("http-nio-8080-exec-5 url: /rest/x; user: admin ", LogLines.threadField(
+                "2026-12-10 14:33:44,300+0100 http-nio-8080-exec-5 url: /rest/x; user: admin WARN admin [c.a.j.Foo] url: /y",
+                "http-nio-8080-exec-5"));
+        assertEquals("http-nio-8090-exec-3 url: /a; user: b", LogLines.threadField(
+                "2026-12-10 14:33:44,300 WARN [http-nio-8090-exec-3 url: /a; user: b] [c.a.c.Foo] x", "http-nio-8090-exec-3"));
+        assertNull(LogLines.threadField("2026-12-10 14:33:44,300 WARN [main] x", "http-nio-8090-exec-3"));
     }
 
     @Test

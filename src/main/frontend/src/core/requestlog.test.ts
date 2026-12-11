@@ -1,12 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import {
-  EMPTY_LOG, filterLog, levelCounts, levelOf, LOG_MAX_ENTRIES, logText, logUrl, mergeLog, nodeMismatch, parseLogPage,
+  EMPTY_LOG, filterLog, levelCounts, levelOf, LOG_MAX_ENTRIES, logText, logUrl, matchedByText, mergeLog, nodeMismatch,
+  parseLogPage,
   type LogEntry,
 } from './requestlog';
 
 const entry = (level: string, text = level.toLowerCase()): LogEntry => ({ level, time: 1, text });
 
 describe('requestlog', () => {
+  it('says how the lines were matched, and nothing for a way it does not know', () => {
+    expect(matchedByText('request-id')).toBe(', matched by the request\'s id');
+    expect(matchedByText('thread-tag')).toBe(', matched by the id in its thread\'s name');
+    expect(matchedByText('thread')).toBe(', matched by its thread and time');
+    expect(matchedByText(undefined)).toBe('');
+    expect(matchedByText('toString')).toBe('');
+    expect(matchedByText('something-new')).toBe('');
+  });
+
   it('builds the endpoint URL with the offset to read on from', () => {
     expect(logUrl('/jira/', 'abc12345')).toBe('/jira/rest/restbrowser/1/log?request=abc12345');
     expect(logUrl('', 'abc12345', 42)).toBe('/rest/restbrowser/1/log?request=abc12345&after=42');

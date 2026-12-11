@@ -130,6 +130,26 @@ public class LogResourceTest {
     }
 
     @Test
+    public void matchesByTheTagInTheThreadsNameWhereTheProductHasNoRequestId() throws Exception {
+        long startOffset = Files.size(log);
+        RequestLogRegistry.Tagged t = registry.start(ID, "http-nio-8090-exec-3", "/confluence/rest/api/space", log.toString(),
+                startOffset);
+        t.threadTag("rab:" + ID);
+        long start = now;
+        Files.writeString(log, line(start + 10, "http-nio-8090-exec-3 rab:" + ID, "ERROR", "ours")
+                + line(start + 20, "http-nio-8090-exec-3 rab:fedcba9876543210fedcba9876543210", "ERROR", "another tagged request")
+                + line(start + 30, "http-nio-8090-exec-4", "ERROR", "another thread"), StandardOpenOption.APPEND);
+        now += 100;
+        registry.end(t, null);
+        now += LogResource.GRACE_MS + 1;
+        Map<String, Object> body = get(null);
+        assertEquals("thread-tag", body.get("matchedBy"));
+        List<Map<String, Object>> e = entries(body);
+        assertEquals(1, e.size());
+        assertTrue((String) e.get(0).get("text"), ((String) e.get(0).get("text")).endsWith("ours"));
+    }
+
+    @Test
     public void stopsOnceTheLogIsPastTheRequestsEndInsteadOfReadingToTheEnd() throws Exception {
         long startOffset = Files.size(log);
         RequestLogRegistry.Tagged t = registry.start(ID, THREAD, "/p", log.toString(), startOffset);

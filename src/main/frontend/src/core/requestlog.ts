@@ -17,7 +17,7 @@ export interface LogPage {
   done: boolean;
   file?: string;
   next?: number;
-  matchedBy?: 'request-id' | 'thread';
+  matchedBy?: 'request-id' | 'thread-tag' | 'thread';
   entries?: LogEntry[];
   note?: string;
 }
@@ -31,7 +31,7 @@ export interface LogState {
   running: boolean;
   node?: string;
   file?: string;
-  matchedBy?: 'request-id' | 'thread';
+  matchedBy?: 'request-id' | 'thread-tag' | 'thread';
   notes: string[];
 }
 
@@ -115,6 +115,17 @@ export function nodeMismatch(r: Pick<ResponseData, 'headers'>, state: Pick<LogSt
   if (!served || !state.node || served === state.node) return null;
   return `The request was answered by node ${served}, but the log was read on node ${state.node}: each node has its own log. `
     + 'Send the request again (a load balancer may keep the session on one node), or read that node\'s log there.';
+}
+
+const MATCHED_BY: Record<string, string> = {
+  'request-id': ', matched by the request\'s id',
+  'thread-tag': ', matched by the id in its thread\'s name',
+  thread: ', matched by its thread and time',
+};
+
+/** How the server picked the request's lines, for the status line; empty when it did not say or said something new. */
+export function matchedByText(matchedBy: string | undefined): string {
+  return (matchedBy && Object.hasOwn(MATCHED_BY, matchedBy) ? MATCHED_BY[matchedBy] : undefined) ?? '';
 }
 
 /** Parses the endpoint's answer, or throws with what went wrong. */

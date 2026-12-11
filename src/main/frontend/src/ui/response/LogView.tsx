@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
-  EMPTY_LOG, filterLog, LOG_LEVELS, LOG_POLL_MS, levelCounts, levelOf, logText, logUrl, mergeLog, nodeMismatch, parseLogPage,
-  type LogLevel, type LogState,
+  EMPTY_LOG, filterLog, LOG_LEVELS, LOG_POLL_MS, levelCounts, levelOf, logText, logUrl, matchedByText, mergeLog, nodeMismatch,
+  parseLogPage,  type LogLevel, type LogState,
 } from '../../core/requestlog';
 import type { RunResult } from '../../core/responsetext';
 import { tipProps } from '../../core/uitips';
@@ -95,7 +95,7 @@ export function LogView({ result, baseUrl, fetchFn = browserFetch }: {
     : !state.done ? (state.running ? 'Reading the log while the request runs…' : 'Waiting a few seconds for late lines…')
       : !state.known ? null
         : `${plural(state.entries.length, 'entry', 'entries')}${state.file ? ' from ' + state.file : ''}`
-          + (state.matchedBy === 'request-id' ? ', matched by the request\'s id' : state.matchedBy === 'thread' ? ', matched by its thread and time' : '');
+          + matchedByText(state.matchedBy);
 
   return (
     <div class="rab-n-log" data-testid="log-view">

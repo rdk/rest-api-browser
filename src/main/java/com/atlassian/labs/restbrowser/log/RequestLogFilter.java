@@ -18,14 +18,18 @@ import static java.util.Objects.requireNonNull;
 
 /**
  * Notes which thread serves a request the new UI tagged for its log lines ({@link RequestLogRegistry#HEADER}), and
- * where the application log ended when it started, for the Log tab. It changes nothing about any request: without the
- * header, or for anyone but a system administrator, it only passes the request on; with it, it records and passes it
- * on unchanged. Nothing it does can fail the request.
+ * where the application log ended when it started, for the Log tab. Without the header, or for anyone but a system
+ * administrator, it only passes the request on. With it, it records the request, and while the request runs it adds
+ * {@code rab:<id>} to the thread's name: the products' log patterns print the thread, so every line the request writes
+ * names it (Confluence has no request id of its own in its lines). The name is put back afterwards. The request itself
+ * is passed on unchanged, and nothing this filter does can fail it.
  */
 public class RequestLogFilter implements Filter {
 
     /** Jira's id of a request, which its log pattern writes on every line of the request. */
     static final String JIRA_REQUEST_ID = "X-AREQUESTID";
+    /** Added to the thread's name, with the request's id, while a tagged request runs. */
+    public static final String THREAD_TAG_PREFIX = "rab:";
     private static final String[] MDC_REQUEST_IDS = {"jira.request.id"};
 
     private final UserManager userManager;
@@ -46,15 +50,40 @@ public class RequestLogFilter implements Filter {
             return;
         }
         String productId = null;
+        Thread thread = Thread.currentThread();
+        String before = thread.getName();
+        String tag = THREAD_TAG_PREFIX + tagged.id();
+        String renamed = rename(thread, before + " " + tag);
+        if (renamed != null) {
+            tagged.threadTag(tag);
+        }
         try {
             chain.doFilter(request, response);
             productId = productRequestId(response);
         } finally {
+            // put the name back; if something inside renamed the thread and left it so, only take our tag out of it,
+            // so the pooled thread's next requests never carry this request's id
+            String now = renamed == null ? null : thread.getName();
+            if (renamed != null && renamed.equals(now)) {
+                rename(thread, before);
+            } else if (now != null && now.contains(" " + tag)) {
+                rename(thread, now.replace(" " + tag, ""));
+            }
             try {
                 registry.end(tagged, productId);
             } catch (RuntimeException ignored) {
                 // never fail the request for the Log tab's sake
             }
+        }
+    }
+
+    /** The new name, or null when the thread cannot be renamed here. */
+    private static String rename(Thread thread, String name) {
+        try {
+            thread.setName(name);
+            return name;
+        } catch (RuntimeException e) {
+            return null;
         }
     }
 

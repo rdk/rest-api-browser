@@ -22,9 +22,21 @@ public final class LogLines {
     public record Entry(String level, long time, String text, long offset) {
     }
 
-    /** What identifies a request's lines. {@code end} is 0 while it runs. */
-    public record Criteria(String thread, String productRequestId, long start, long end) {
+    /**
+     * What identifies a request's lines: the product's request id, the tag its thread's name carried ({@code rab:<id>}),
+     * the thread's name, the request's path and its time. {@code end} is 0 while it runs.
+     */
+    public record Criteria(String thread, String productRequestId, String threadTag, String path, long start, long end) {
+
+        public Criteria(String thread, String productRequestId, long start, long end) {
+            this(thread, productRequestId, null, null, start, end);
+        }
     }
+
+    /** A tagged request's {@code rab:<id>} in a thread's name. */
+    private static final Pattern THREAD_TAG = Pattern.compile("(?<![\\w:-])rab:([A-Za-z0-9-]{8,64})(?![\\w-])");
+    /** The product's " url: /path; user: name" in a thread's name (Jira and Confluence rename request threads so). */
+    private static final Pattern THREAD_URL = Pattern.compile("\\burl:\\s*(/[^\\s;\\]]*)");
 
     /**
      * Lines with the thread's full name (the product's " url: …; user: …" in it) may be stamped a little before or after
@@ -121,20 +133,96 @@ public final class LogLines {
         if (c.productRequestId() != null && containsToken(head, c.productRequestId())) {
             return true;
         }
-        if (e.time() < 0 || c.thread() == null || c.thread().isBlank()) {
-            return false;
-        }
         long end = c.end() == 0 ? now : c.end();
-        if (e.time() < c.start() - SLACK_MS || e.time() > end + SLACK_MS) {
+        boolean inWindow = e.time() >= c.start() - SLACK_MS && e.time() <= end + SLACK_MS;
+        String thread = c.thread() == null ? "" : c.thread().trim();
+        int space = thread.indexOf(' ');
+        String base = space > 0 ? thread.substring(0, space) : thread;
+        // only the thread's name counts for the tags and URLs below, never the message
+        String field = threadField(head, base);
+        if (c.threadTag() != null && containsToken(head, c.threadTag()) && (e.time() < 0 || inWindow)
+                && !laterTag(field, c.threadTag())) {
+            return true;   // written by the request's thread while it carried the request's id in its name
+        }
+        if (e.time() < 0 || thread.isEmpty() || !inWindow) {
             return false;
         }
-        int space = c.thread().indexOf(' ');
-        if (space > 0 && containsToken(head, c.thread())) {
+        if (space > 0 && containsToken(head, thread) && !otherTag(field, c.threadTag())) {
             return true;   // the full name, with what the product added for this request (" url: ...; user: ...")
         }
         // the pooled thread's own name: only while the request ran, as that thread serves others just before and after
-        String base = space > 0 ? c.thread().substring(0, space) : c.thread();
-        return e.time() >= c.start() && e.time() <= end && containsToken(head, base);
+        return e.time() >= c.start() && e.time() <= end && field != null && !otherUrl(field, c.path())
+                && !otherTag(field, c.threadTag());
+    }
+
+    /**
+     * The part of a line that names the thread: from the thread's base name to the {@code ]} that closes it
+     * (Confluence's {@code [thread]}), or to the level that follows it (Jira's {@code thread LEVEL}), else to the end.
+     * Null when the base name is not in the line.
+     */
+    static String threadField(String head, String base) {
+        int at = base == null ? -1 : tokenIndex(head, base);
+        if (at < 0) {
+            return null;
+        }
+        int stop;
+        if (at > 0 && head.charAt(at - 1) == '[') {
+            stop = head.indexOf(']', at);
+        } else {
+            Matcher lv = LEVEL.matcher(head);
+            stop = lv.find(at + base.length()) ? lv.start() : -1;
+        }
+        return head.substring(at, stop < 0 ? head.length() : stop);
+    }
+
+    /** Whether the thread's name carries another tagged request's id. */
+    static boolean otherTag(String field, String own) {
+        if (field == null) {
+            return false;
+        }
+        Matcher m = THREAD_TAG.matcher(field);
+        while (m.find()) {
+            if (!m.group().equals(own)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Whether another request's tag follows the request's own in the thread's name: that later request wrote it. */
+    static boolean laterTag(String field, String own) {
+        if (field == null) {
+            return false;
+        }
+        Matcher m = THREAD_TAG.matcher(field);
+        boolean seen = false;
+        while (m.find()) {
+            if (m.group().equals(own)) {
+                seen = true;
+            } else if (seen) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Whether the thread's name says it served another URL than the request's (" url: /other; user: x"). */
+    static boolean otherUrl(String field, String path) {
+        if (field == null || path == null || path.isEmpty()) {
+            return false;
+        }
+        Matcher m = THREAD_URL.matcher(field);
+        if (!m.find()) {
+            return false;
+        }
+        String url = stripQuery(m.group(1));
+        String own = stripQuery(path);
+        return !url.equals(own) && !url.endsWith(own) && !own.endsWith(url);
+    }
+
+    private static String stripQuery(String s) {
+        int q = s.indexOf('?');
+        return q < 0 ? s : s.substring(0, q);
     }
 
     static String firstLine(String text) {
@@ -144,17 +232,22 @@ public final class LogLines {
 
     /** Whether {@code token} is in {@code s} as a whole: between line ends, spaces, brackets or a colon. */
     static boolean containsToken(String s, String token) {
+        return tokenIndex(s, token) >= 0;
+    }
+
+    /** Where {@code token} first is in {@code s} as a whole (see {@link #containsToken}), or -1. */
+    static int tokenIndex(String s, String token) {
         if (token.isEmpty()) {
-            return false;
+            return -1;
         }
         for (int at = s.indexOf(token); at >= 0; at = s.indexOf(token, at + 1)) {
             boolean before = at == 0 || isBoundary(s.charAt(at - 1));
             int after = at + token.length();
             if (before && (after == s.length() || isBoundary(s.charAt(after)))) {
-                return true;
+                return at;
             }
         }
-        return false;
+        return -1;
     }
 
     private static boolean isBoundary(char c) {

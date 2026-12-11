@@ -84,6 +84,35 @@ public class RequestLogFilterTest {
     }
 
     @Test
+    public void namesTheRequestInItsThreadWhileItRunsAndPutsTheNameBack() throws Exception {
+        String before = Thread.currentThread().getName();
+        String[] during = new String[1];
+        FilterChain chain = (rq, rs) -> during[0] = Thread.currentThread().getName();
+        filter(null).doFilter(request(ID, true), mock(HttpServletResponse.class), chain);
+        assertEquals(before + " rab:" + ID, during[0]);
+        assertEquals(before, Thread.currentThread().getName());
+        assertEquals("rab:" + ID, registry.get(ID).threadTag());
+        assertEquals(before, registry.get(ID).thread());
+
+        // something inside renamed the thread again: that name is left alone
+        String other = "0123456789abcdef0123456789abcdee";
+        try {
+            FilterChain renames = (rq, rs) -> Thread.currentThread().setName("worker for something else");
+            filter(null).doFilter(request(other, true), mock(HttpServletResponse.class), renames);
+            assertEquals("worker for something else", Thread.currentThread().getName());
+
+            // something inside appended to the name and left it so: only our tag comes out
+            String third = "0123456789abcdef0123456789abcded";
+            Thread.currentThread().setName(before);
+            FilterChain appends = (rq, rs) -> Thread.currentThread().setName(Thread.currentThread().getName() + " url: /x");
+            filter(null).doFilter(request(third, true), mock(HttpServletResponse.class), appends);
+            assertEquals(before + " url: /x", Thread.currentThread().getName());
+        } finally {
+            Thread.currentThread().setName(before);
+        }
+    }
+
+    @Test
     public void passesEveryOtherRequestOnWithoutRecordingIt() throws Exception {
         HttpServletResponse res = mock(HttpServletResponse.class);
         FilterChain chain = mock(FilterChain.class);

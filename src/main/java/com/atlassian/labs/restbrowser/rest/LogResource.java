@@ -75,7 +75,7 @@ public class LogResource {
                     .endObject());
         }
         json.field("known", true).field("running", tagged.running()).field("matchedBy",
-                tagged.productRequestId() != null ? "request-id" : "thread");
+                tagged.productRequestId() != null ? "request-id" : tagged.threadTag() != null ? "thread-tag" : "thread");
         if (tagged.logFile() == null) {
             return ok(json.field("done", true).field("note", "No application log was found on this node.").endObject());
         }
@@ -109,8 +109,8 @@ public class LogResource {
             next = entries.get(entries.size() - 1).offset();
             entries = entries.subList(0, entries.size() - 1);
         }
-        LogLines.Criteria criteria = new LogLines.Criteria(tagged.thread(), tagged.productRequestId(),
-                tagged.startMillis(), tagged.endMillis());
+        LogLines.Criteria criteria = new LogLines.Criteria(tagged.thread(), tagged.productRequestId(), tagged.threadTag(),
+                tagged.path(), tagged.startMillis(), tagged.endMillis());
         json.field("next", next).field("done", last).name("entries").beginArray();
         int kept = 0;
         boolean more = false;

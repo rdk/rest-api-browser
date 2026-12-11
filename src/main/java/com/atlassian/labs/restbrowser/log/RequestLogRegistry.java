@@ -29,6 +29,7 @@ public final class RequestLogRegistry {
         private final LogTail.Identity logIdentity;
         private volatile long endMillis;
         private volatile String productRequestId;
+        private volatile String threadTag;
 
         Tagged(String id, String thread, String path, String logFile, long startMillis, long startOffset,
                LogTail.Identity logIdentity) {
@@ -85,6 +86,19 @@ public final class RequestLogRegistry {
         /** Jira's id of the request (X-AREQUESTID), which its log lines carry; null elsewhere. */
         public String productRequestId() {
             return productRequestId;
+        }
+
+        /**
+         * What the filter added to the thread's name while the request ran ({@code rab:<id>}), so every line the
+         * request's thread wrote names it; null when the thread could not be renamed.
+         */
+        public String threadTag() {
+            return threadTag;
+        }
+
+        /** Set by the filter once it renamed the request's thread. */
+        public void threadTag(String tag) {
+            this.threadTag = tag;
         }
     }
 
