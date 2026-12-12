@@ -19,8 +19,8 @@ administrators and app developers who need to know what an instance really offer
 ## Screenshots
 
 <p align="center">
-  <img src="docs/images/new-ui.png" width="760" alt="The new UI on Jira 11: the product's REST operations grouped by module on the left, an operation's form and its JSON response on the right" /><br />
-  <sub>The new UI (since 4.2.0) on Jira 11.3: every REST operation of the product and its apps, grouped by module, with the form and the response beside it.</sub>
+  <img src="docs/images/new-ui.png" width="760" alt="The new UI on Jira 11: the product's REST operations grouped by module on the left; on the right an operation's form, Send under its URL, and below it the response's tabs with its JSON reply" /><br />
+  <sub>The new UI (since 4.2.0) on Jira 11.3: every REST operation of the product and its apps, grouped by module, with the form and, below it, the response: Stats, Reply, Raw, Request, Log and Export.</sub>
 </p>
 
 <p align="center">
