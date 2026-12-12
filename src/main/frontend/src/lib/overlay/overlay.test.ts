@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { h, render } from 'preact';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { acquireInert, clearEscapeStack, ESCAPE_PRIORITY, isInsideInert, pushEscape, SplitHandle, startPointerDrag } from './index';
+import { acquireInert, clearEscapeStack, ESCAPE_PRIORITY, isInsideInert, pushEscape, SplitHandle, startPointerDrag, useEscape } from './index';
 import { unmountAll } from '../../ui/testing';
 
 afterEach(() => {
@@ -76,6 +76,26 @@ describe('escapeStack', () => {
     // Tooltip (40) runs before base/modal despite insertion order, returns false -> skips released modal -> hits base (10)
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
     expect(calls).toEqual(['tooltip', 'base']);
+  });
+});
+
+describe('useEscape', () => {
+  it('takes an Escape pressed as soon as its layer has rendered, before any effect or frame ran', () => {
+    const closed: string[] = [];
+    function Layer({ name, priority }: { name: string; priority: number }) {
+      useEscape(true, () => void closed.push(name), priority);
+      return h('div', null, name);
+    }
+    const root = document.createElement('div');
+    document.body.appendChild(root);
+    render(h(Layer, { name: 'dialog', priority: ESCAPE_PRIORITY.MODAL }), root);
+    const preview = document.createElement('div');
+    root.appendChild(preview);
+    render(h(Layer, { name: 'preview', priority: ESCAPE_PRIORITY.MODAL + 1 }), preview); // no act(): nothing flushed
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(closed).toEqual(['preview']);
+    render(null, preview);
+    render(null, root);
   });
 });
 
