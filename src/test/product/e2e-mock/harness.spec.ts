@@ -149,9 +149,19 @@ test.describe('Offline mock harness UI & code intelligence', () => {
     await responseTab('Log').click();
     await expect(page.locator('.rab-n-log-entry')).toHaveCount(2);
     await expect(page.getByTestId('log-status')).toContainText('2 entries from atlassian-jira.log');
+    // Entries off screen are skipped by the browser's rendering
+    expect(await page.locator('.rab-n-log-entry').first().evaluate((el) => getComputedStyle(el).contentVisibility)).toBe('auto');
+    // Hovering a frame shows the class card with what the instance knows of the class; moving off hides it
+    const frame = page.locator('.rab-n-log-entry [data-log-link]', { hasText: 'ServerInfoResource.java:42' });
+    const card = page.getByTestId('class-hover-card');
+    await frame.hover();
+    await expect(card.locator('.rab-n-class-tip-fqcn')).toHaveText('com.example.ServerInfoResource');
+    await expect(card.locator('.rab-n-class-kind')).toBeVisible();
+    await page.getByTestId('log-status').hover();
+    await expect(card).toHaveCount(0);
     // The Java in the log opens in the decompiler window: a frame at its line, a shortened logger name once found
     const sourceTab = (label: string) => page.getByTestId('source-dialog').getByRole('tab', { name: label, exact: true });
-    await page.locator('.rab-n-log-entry [data-log-link]', { hasText: 'ServerInfoResource.java:42' }).click();
+    await frame.click();
     await expect(sourceTab('ServerInfoResource')).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByTestId('source-dialog-pos')).toContainText('orig :42');
     await page.keyboard.press('Escape');
