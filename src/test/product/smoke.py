@@ -191,6 +191,43 @@ def default_jar():
     return max(jars, key=os.path.getmtime) if jars else None
 
 
+FRAME = re.compile(r'^\s+at (\S+)')
+FOLDED = re.compile(r'^\s+\.\.\. \d+ (more|filtered|common frames omitted)')
+# The plugin's servlet filter on /rest/* calls the rest of the chain: a product's own failure under it has this frame
+# in the middle of its stack, and is not the plugin's.
+PASS_THROUGH = 'com.atlassian.labs.restbrowser.log.RequestLogFilter.doFilter('
+
+
+def plugin_trace_frames(lines):
+    """The plugin's frames in the stack traces of a log, and how many traces only pass through its request log filter.
+
+    Each exception of a trace (its "Caused by:" ones too) is a run of frame lines. One counts as the plugin's when a
+    frame of the plugin is in it, unless that is only the filter's doFilter and the exception was thrown deeper (its
+    first frame is not the plugin's).
+    """
+    frames = passing = 0
+    run = []
+
+    def end():
+        nonlocal frames, passing
+        mine = [f for f in run if f.startswith('com.atlassian.labs.restbrowser.')]
+        if mine:
+            if all(f.startswith(PASS_THROUGH) for f in mine) and not run[0].startswith('com.atlassian.labs.restbrowser.'):
+                passing += 1
+            else:
+                frames += len(mine)
+        run.clear()
+
+    for ln in lines:
+        m = FRAME.match(ln)
+        if m:
+            run.append(m.group(1))
+        elif not FOLDED.match(ln):
+            end()
+    end()
+    return frames, passing
+
+
 def product_log_path(j, version, product):
     """atlassian-jira.log (confluence-LATEST.log) of the product.sh instance, when it is on this machine."""
     port = urllib.parse.urlparse(j.url).port or 80
@@ -633,11 +670,14 @@ def main():
         for i in refused:
             warn('%s logs its refusal of the anonymous request as an ERROR: %s' % (P['name'], lines[i][:120]))
         errs = [lines[i] for i in err_at if i not in refused]
-        traces = len(re.findall(r'at com\.atlassian\.labs\.restbrowser\.', new))
+        frames, passing = plugin_trace_frames(lines)
         print('%s log: %s (%d new lines)' % (P['name'], log, len(lines)))
+        if passing:
+            warn('%d stack traces of %s only pass through the plugin\'s request log filter (such as its own WADL '
+                 'errors): not the plugin\'s' % (passing, P['name']))
         check('no ERROR line naming the plugin in %s\'s log since the run started' % P['name'], not errs, errs[:5])
-        check('no stack trace through the plugin\'s classes in %s\'s log' % P['name'], traces == 0,
-              '%d frames' % traces)
+        check('no stack trace through the plugin\'s classes in %s\'s log' % P['name'], frames == 0,
+              '%d frames' % frames)
     else:
         skip('%s log' % P['name'], '%s not found (pass --log)' % P['log'][-1])
 

@@ -62,6 +62,7 @@ runs:
         RAB_BROWSER_ARGS=--no-sandbox node --test --test-force-exit src/test/product/cdp.test.js
         python3 -B -m py_compile src/test/product/smoke.py src/test/product/mcp_pat_check.py client/rab.py client/test_rab.py
         python3 -B -m unittest discover -s client -v
+        python3 -B -m unittest discover -s src/test/product -p 'test_*.py' -v
 
     - name: Offline mock Playwright E2E
       if: ${{ inputs.mode == 'full' }}
