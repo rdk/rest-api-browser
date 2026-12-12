@@ -9,4 +9,8 @@ _None right now._
 
 ## Later
 
+_None right now._
+
+## Known limitations
+
 - [ ] [Request log lines from another cluster node](docs/todo/cluster-request-log.md) — clients without the session cookie, and failovers, get `known: false` and no lines when the log is read on another node.

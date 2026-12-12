@@ -1,6 +1,9 @@
 # Request log lines from another cluster node
 
-Status: later · Area: backend, Log tab, CLI · Effort: M (3–4 days) · Added: 2026-12-11
+Status: limitation · Area: backend, Log tab, CLI · Effort: M (3–4 days) · Added: 2026-12-11
+
+**Not planned** (decided 2026-12-12): the gap is accepted, because the browser and `rab.py` follow the request's node
+through the session cookie. The design below is worked out, should the gap start to hurt.
 
 ## Goal
 
@@ -24,21 +27,45 @@ then gets a warning with no lines.
 
 ## Approach
 
-1. When a tagged request ends, the node that served it keeps reading its log for the slack window (`LogLines.SLACK_MS`)
-   and writes the matched, already redacted entries to one file under the shared home
-   (`<shared home>/rest-api-browser/request-log/<id>.json`), together with its node id, `matchedBy` and `done`.
-   Only for requests carrying `X-RAB-Request-Id` from a system administrator, the same as today.
-2. In `LogResource`, when the registry does not know the id and the instance is clustered, read that file instead,
-   and say which node wrote it (`node`, plus `servedBy`).
-3. Delete files older than 10 minutes, matching the registry's lifetime, and cap their number and size (500 requests,
-   512 KiB each).
-4. Update the `/log` row in [AGENT-API.md](../AGENT-API.md), the Log tab's mismatch banner (drop it when the lines
-   came from the shared home), `rab.py log`, and the tests.
+The node that served a request publishes its lines to the shared home, and any node reads them from there.
+
+1. **Writing, on the serving node.** When a tagged request ends (`RequestLogFilter`'s `finally`, after
+   `RequestLogRegistry.end`), queue a job on one background thread with a bounded queue: never on the request thread,
+   since the shared home is often network storage, and a full queue drops the job. The job:
+   - waits out the window in which the request's lines may still arrive (`LogResource.GRACE_MS` plus
+     `LogLines.SLACK_MS`);
+   - reads them with exactly what `GET /log` does today (`LogTail.read`, `LogLines.group`, `LogLines.matches`,
+     `LogLines.redact`), moved out of `LogResource` into one reader class that both use;
+   - writes `<shared home>/rest-api-browser/request-log/<id>.json` (node id, `matchedBy`, file name, `done`, the
+     entries) to a temporary file, then renames it, so a reader never sees half a file. The first request with an id
+     wins (a rename that does not replace), as `RequestLogRegistry.start` does on one node, so a request with copied
+     headers cannot replace the file.
+   - A tiny file written by the same thread when the request starts lets the other node answer "running on node X,
+     its lines come when it ends" instead of "unknown".
+   - Only on a cluster (`ClusterInfoCollector`) with a shared home (SAL's `getSharedHomeDirectory`, as
+     `EnvironmentInspector` reads it); standalone instances do not change. Only for requests carrying
+     `X-RAB-Request-Id` from a system administrator, the same as today. A system property turns it off.
+2. **Reading, in `LogResource`.** When this node served the request, nothing changes. Otherwise read the shared file
+   and answer with its entries, `node` (this node) and a new `servedBy` (the node that wrote them); `after` then
+   counts entries, as there is no file offset. With no file yet, answer `done: false` rather than `known: false`: the
+   Log tab and `rab.py log` keep asking for about 20 seconds, which covers the wait for late lines and network storage
+   that shows a new file on another node a few seconds late.
+3. **Cleanup.** Each write deletes files older than 10 minutes (`RequestLogRegistry.TTL_MS`), and caps them at 500
+   files, 512 KiB each and about 50 MiB in all, oldest first (without the total cap the worst case is 250 MiB). The
+   ids are already checked (`[A-Za-z0-9-]{8,64}`), so a file name cannot leave the folder.
+4. **The rest.** The Log tab drops its mismatch banner (`nodeMismatch` in `src/main/frontend/src/core/requestlog.ts`)
+   when the lines come with `servedBy`, and names the node that wrote them; `rab.py log` prints the same; the `/log`
+   row in [AGENT-API.md](../AGENT-API.md), `llms.txt` and the playbook say so.
+
+Rough plan: a day for the shared reader, the writer and their tests; a day for `/log`, the Log tab, `rab.py` and the
+docs; a day to prove it on two-node Jira and Confluence clusters; the rest for what the live clusters show.
 
 ## Risks and open questions
 
-- Log lines, though redacted, land on shared storage for up to 10 minutes. Decide whether that is acceptable, or keep
-  the feature behind a system property that is off by default.
+- Log lines, though redacted, land on shared storage for up to 10 minutes: accepted by the maintainer (2026-12-12),
+  so the feature can be on by default, with a system property to turn it off.
+- Lines a request writes more than a few seconds after it ends do not reach the other node (the same cut-off as
+  `GET /log` on the serving node), and a long request's lines reach it only once the request ends.
 - The shared home is often on network storage: the write must stay off the request thread and must not slow the
   request down.
 - Alternatives that were set aside: cluster messages (Jira's `ClusterMessagingService` and Confluence's cluster events
@@ -49,5 +76,8 @@ then gets a warning with no lines.
 
 - Unit tests cover the writer and the reader with a temporary shared home: written once, read from another
   "node", expired after 10 minutes, capped.
+- Unit tests also cover: the first writer wins, a half-written file is never read, a bad id is refused, the total
+  cap holds, and `LogResource` falls back to the shared file; Vitest covers the banner and the retries.
 - On a two-node cluster, a request served by one node shows its lines when `/log` is asked on the other, in the
-  Log tab and in `rab.py log`.
+  Log tab and in `rab.py log`. A local two-node cluster is not practical: prove it on a shared one, a tagged GET
+  pinned to one node and `/log` pinned to the other (the plugin then writes its file to that instance's shared home).
