@@ -43,6 +43,7 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
@@ -64,6 +65,9 @@ public class CatalogService implements InitializingBean, DisposableBean {
     static final long MODULE_TIMEOUT_MS = 30_000;
     static final long DEBOUNCE_MS = 3_000;
     static final long NOT_STARTABLE_TTL_MS = 30 * 60_000L;
+    /** How often, at most, a read of the catalog looks for waiting modules that have started since (see sweep). */
+    static final long SWEEP_EVERY_MS = 30_000;
+    private static final long NEVER = Long.MIN_VALUE;
     static final long[] BUILD_RETRY_DELAYS_MS = { 2_000L, 5_000L, 15_000L };
     private static final int MAX_DESCRIBE_THREADS = 8;
     private static final int TASK_PENDING = 0;
@@ -104,6 +108,13 @@ public class CatalogService implements InitializingBean, DisposableBean {
     private volatile long pauseBetweenModulesMs = PAUSE_BETWEEN_MODULES_MS;
     private volatile long[] buildRetryDelaysMs = BUILD_RETRY_DELAYS_MS;
     private volatile long notStartableTtlMs = NOT_STARTABLE_TTL_MS;
+    private volatile long sweepEveryMs = SWEEP_EVERY_MS;
+    /** System.nanoTime() from which a read of the catalog may queue the next sweep; {@link #NEVER} before the first. */
+    private final AtomicLong nextSweepAt = new AtomicLong(NEVER);
+
+    void setSweepEveryForTests(long sweepEveryMs) {
+        this.sweepEveryMs = Math.max(0L, sweepEveryMs);
+    }
 
     void setTimingForTests(long debounceMs, long pauseBetweenModulesMs) {
         this.debounceMs = Math.max(0L, debounceMs);
@@ -205,7 +216,9 @@ public class CatalogService implements InitializingBean, DisposableBean {
         contextHolder.setIfAbsent(context);
         CatalogSnapshot snapshot = current.get();
         if (snapshot != null) {
-            return expireNotStartable(snapshot);
+            snapshot = expireNotStartable(snapshot);
+            maybeSweep(snapshot);
+            return snapshot;
         }
         synchronized (firstSnapshotLock) {
             snapshot = current.get();
@@ -327,6 +340,109 @@ public class CatalogService implements InitializingBean, DisposableBean {
                 }
             }
         }
+    }
+
+    /**
+     * Queues a {@link #sweep()} when this snapshot is complete, has a module waiting to start, and the last sweep was
+     * queued {@link #SWEEP_EVERY_MS} ago or more. Runs in the reader's thread, so it only looks at the snapshot.
+     */
+    private void maybeSweep(CatalogSnapshot snapshot) {
+        if (!snapshot.complete()) {
+            return;
+        }
+        long now = System.nanoTime();
+        long due = nextSweepAt.get();
+        if ((due != NEVER && now - due < 0) || !hasWaiting(snapshot) || jersey() == null) {
+            return;
+        }
+        if (!nextSweepAt.compareAndSet(due, now + TimeUnit.MILLISECONDS.toNanos(sweepEveryMs))) {
+            return; // another reader queued it
+        }
+        ScheduledExecutorService thread = buildThread;
+        if (thread == null || thread.isShutdown()) {
+            return;
+        }
+        try {
+            thread.execute(this::sweep);
+        } catch (RejectedExecutionException ignored) {
+            // shut down meanwhile
+        }
+    }
+
+    private static boolean hasWaiting(CatalogSnapshot snapshot) {
+        for (ModuleEntry m : snapshot.modules()) {
+            if (waitingToStart(m)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Runs on the build thread only. Reads the modules that were waiting to start and run now: on a node that has just
+     * started, the product starts a module's REST application on the first request to it, and that request did not
+     * come through this plugin. Skipped while a build, refresh or start is queued: those read what they need.
+     */
+    private void sweep() {
+        JerseyModelSource jersey = jersey();
+        CatalogSnapshot snap = current.get();
+        if (jersey == null || snap == null || !snap.complete() || moreQueued()) {
+            return;
+        }
+        long t0 = System.nanoTime();
+        List<RestModule> modules = discovery.discover();
+        List<RestModule> running = new ArrayList<>();
+        int waiting = 0;
+        for (RestModule m : modules) {
+            Built b = built.get(m.id());
+            if (b != null && waitingToStart(b.entry())) {
+                waiting++;
+                if (jersey.started(m)) {
+                    running.add(m);
+                }
+            }
+        }
+        long checkedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0);
+        if (running.isEmpty()) {
+            LOGGER.debug("None of the {} REST modules waiting to start runs yet (checked in {} ms)", waiting, checkedMs);
+            return;
+        }
+        int read = 0;
+        int stillWaiting = waiting;
+        boolean changed = false;
+        long lastPublish = System.currentTimeMillis();
+        for (RestModule m : running) {
+            if (Thread.currentThread().isInterrupted()) {
+                return;
+            }
+            Built previous = built.get(m.id());
+            Built b = describe(m);
+            if (Thread.currentThread().isInterrupted()) {
+                return;
+            }
+            built.put(m.id(), b);
+            if (!JerseyModelSource.NOT_STARTED.equals(b.entry().reason())) {
+                notStartable.remove(m.id());
+            }
+            if (b.entry().state() == State.ok) {
+                read++;
+            }
+            if (!waitingToStart(b.entry())) {
+                stillWaiting--;
+            }
+            changed |= previous == null || !previous.entry().equals(b.entry());
+            if (changed && System.currentTimeMillis() - lastPublish >= PUBLISH_EVERY_MS) {
+                publishDone(discovery.discover());
+                lastPublish = System.currentTimeMillis();
+            }
+            pause();
+        }
+        if (changed) {
+            publishDone(discovery.discover());
+        }
+        LOGGER.info("Read {} of the {} REST modules that were waiting to start and run now; {} still wait (checked in {} ms,"
+                        + " {} ms in all)", read, running.size(), stillWaiting, checkedMs,
+                TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0));
     }
 
     private static RestModule findModule(List<RestModule> modules, String id) {

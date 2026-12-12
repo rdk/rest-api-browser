@@ -173,6 +173,11 @@ product boot/decompilation takes longer (`openNewUi` waits up to `60_000` / `90_
   `pageerror` and unexpected `>= 400` plugin response lists in fixture teardown. If a new negative test intentionally
   triggers an expected plugin 4xx/409 response (like starting a non-startable module), add only a narrow URL/status filter
   in `fixtures.ts` rather than silencing failures globally.
+- **Expect a node that has just started**: the product starts its REST modules on their first request, per node, so
+  the catalog may list none of the core API's operations yet. `openOperation` starts the operation's module when it
+  waits (as a click in the list does); before searching the catalog another way, call `startModuleOf(page, path)` or
+  `startModuleByApi(api, path)`. Read `/catalog/index/current`, not `/catalog/index/{hash}` of a summary read just
+  before: the node may read a started module meanwhile and move the hash on.
 - **Skip truthfully, never `return` silently**: if a catalog lacks a required candidate (e.g., no JSON DTO write op), call
   `test.skip(!dtoOp, 'No JSON DTO body operation found in this catalog')` so the report records the skip accurately.
 - **Debug interactively instead of guessing**:

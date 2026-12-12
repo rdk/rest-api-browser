@@ -31,13 +31,15 @@ const known = (code: string, kind: ReasonKind, text: string, row?: string, card?
 
 const REASONS: Record<string, ReasonInfo> = Object.fromEntries([
   known('not-started', 'waiting',
-    'Some products (Confluence) start a module\'s REST API on the first request to it, on each node of a cluster; '
+    'Jira and Confluence start a module\'s REST API on the first request to it, on each node of a cluster; '
     + 'until then its operations cannot be read. Select the module to start it: the browser sends one OPTIONS request to a path the '
-    + 'module does not have, which starts it on this node, and the catalog reads it again. A few modules start only '
-    + 'for their own kind of login (OAuth tokens): those stay not started.'),
+    + 'module does not have, which starts it on this node, and the catalog reads it again. Once other requests have '
+    + 'started it, it shows by itself within about a minute. A few modules start only for their own kind of login '
+    + '(OAuth tokens): those stay not started.'),
   known('not-startable', 'skipped',
     'This module did not start on a normal browser request; some modules (such as OAuth token endpoints) start only '
-    + 'for their own kind of login. It is checked again on the next catalog rebuild.',
+    + 'for their own kind of login. Once it runs, the catalog reads it by itself (a reload shows it), and it is tried '
+    + 'again on the next catalog rebuild.',
     'needs its own login',
     'Needs its own login (did not start)'),
   known('excluded', 'skipped',

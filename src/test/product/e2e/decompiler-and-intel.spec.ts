@@ -13,8 +13,10 @@ test.describe('Java tab, tabbed decompiler, and code intelligence panels', () =>
     await rabPage.getByTestId('java-nav-filters').click();
     const filtersSection = rabPage.getByTestId('java-filters');
     await expect(filtersSection).toBeVisible();
-    await expect(filtersSection.locator('.rab-n-spinner')).toHaveCount(0, { timeout: 20_000 });
-    expect(await filtersSection.locator('table tbody tr').count() > 0 || (await filtersSection.textContent())?.includes('No enabled servlet filters matched')).toBe(true);
+    // the rows, or the note that none matched (no spinner alone: it may not have shown yet)
+    await expect(filtersSection.locator('table tbody tr').first()
+      .or(filtersSection.getByText('No enabled servlet filters matched'))).toBeVisible({ timeout: 20_000 });
+    await expect(filtersSection.locator('.rab-n-spinner')).toHaveCount(0);
     await rabPage.getByTestId('java-nav-method').click();
 
     await rabPage.getByTestId('load-class-source').click();

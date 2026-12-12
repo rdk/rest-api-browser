@@ -31,7 +31,18 @@ export type FetchFn = (url: string, init?: RequestInit) => Promise<Response>;
 
 export const POLL_DELAYS_MS = [1000, 2000, 4000, 8000];
 
-// Waits before asking again when the index 404s: on a cluster the nodes may briefly disagree on the hash.
+/**
+ * How often a visible page asks again while the catalog is complete but some modules wait to start: a read of the
+ * catalog has the server look for those that traffic started meanwhile (CatalogService.sweep, at most every 30 s), and
+ * the next read shows them. A module started by a request outside the page shows within about a minute.
+ */
+export const WAITING_POLL_MS = 30_000;
+
+const waitingModules = (summary: Summary) =>
+  summary.modules.filter((m) => m.state === 'failed' && reasonInfo(m.reason).kind === 'waiting');
+
+// Waits before asking again when the index 404s: the hash moved on (the node read modules that started), or on a
+// cluster the nodes briefly disagree on it.
 export const RETRY_DELAYS_MS = [250, 500, 1000];
 
 class NotFound extends Error {}
@@ -369,17 +380,24 @@ export class CatalogStore {
   // The failure of a start says why a module is still waiting: it goes when the module is read, fails otherwise or is gone.
   private pruneFailures(): void {
     if (!this.startFailures.size || !this.summary) return;
-    const waiting = new Set(this.summary.modules.filter((m) => reasonInfo(m.reason).kind === 'waiting' && m.state === 'failed').map((m) => m.id));
+    const waiting = new Set(waitingModules(this.summary).map((m) => m.id));
     if ([...this.startFailures.keys()].every((id) => waiting.has(id))) return;
     this.startFailures = new Map([...this.startFailures].filter(([id]) => waiting.has(id)));
   }
 
   // Polls while the catalog is incomplete, and after a failure (`retry`) also when it is complete: what failed to load
-  // may be newer than what the page shows.
+  // may be newer than what the page shows. A complete catalog with modules waiting to start is asked again slowly.
   private schedulePoll(retry = false): void {
-    if (this.stopped || (!this.summary && !retry) || (this.summary?.complete && !retry)) return;
-    const delay = POLL_DELAYS_MS[Math.min(this.attempt, POLL_DELAYS_MS.length - 1)];
-    this.attempt++;
+    if (this.stopped || (!this.summary && !retry)) return;
+    let delay: number;
+    if (retry || !this.summary?.complete) {
+      delay = POLL_DELAYS_MS[Math.min(this.attempt, POLL_DELAYS_MS.length - 1)];
+      this.attempt++;
+    } else if (waitingModules(this.summary).length) {
+      delay = WAITING_POLL_MS;
+    } else {
+      return;
+    }
     this.timer = setTimeout(() => void this.poll(), delay);
   }
 

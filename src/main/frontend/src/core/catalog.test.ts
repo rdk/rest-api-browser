@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CatalogStore, isLoginAnswer, POLL_DELAYS_MS, RETRY_DELAYS_MS, START_WAIT_MS, StartStopped, type FetchFn } from './catalog';
+import { CatalogStore, isLoginAnswer, POLL_DELAYS_MS, RETRY_DELAYS_MS, START_WAIT_MS, StartStopped, WAITING_POLL_MS, type FetchFn } from './catalog';
 import { index, module, summary } from './fixtures';
 import type { Index, Module, Summary } from './types';
 
@@ -363,6 +363,39 @@ describe('CatalogStore', () => {
     const calls = srv.calls.length;
     await vi.advanceTimersByTimeAsync(60000);
     expect(srv.calls.length).toBe(calls);
+  });
+
+  it('asks again slowly while a complete catalog has modules waiting to start, until the server read them', async () => {
+    const waiting = [...mods, module('b', 'api/2', { state: 'failed', reason: 'not-started' })];
+    const read = [...mods, module('b', 'api/2', { opCount: 5 })];
+    let swept = false;
+    const srv = server({
+      summary: () => (swept ? summary(read, { hash: 'h2' }) : summary(waiting, { hash: 'h1' })),
+      index: (h) => index([], h),
+    });
+    const store = new CatalogStore('http://host/jira', srv.fetchFn);
+    await store.load();
+    const summaries = () => srv.calls.filter((c) => !c.includes('/index/')).length;
+    await vi.advanceTimersByTimeAsync(WAITING_POLL_MS - 1);
+    expect(summaries()).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(summaries()).toBe(2); // still waiting: asked again
+    swept = true; // traffic started it, and that read had the server read it
+    await vi.advanceTimersByTimeAsync(WAITING_POLL_MS);
+    expect(summaries()).toBe(3);
+    expect(store.index?.hash).toBe('h2');
+    expect(store.summary?.modules.find((m) => m.id === 'b')?.state).toBe('ok');
+    await vi.advanceTimersByTimeAsync(10 * WAITING_POLL_MS);
+    expect(summaries()).toBe(3); // nothing waits any more
+  });
+
+  it('does not keep asking for a module that needs its own login', async () => {
+    const skipped = [...mods, module('t', 'token-auth/1', { state: 'failed', reason: 'not-startable' })];
+    const srv = server({ summary: () => summary(skipped), index: (h) => index([], h) });
+    const store = new CatalogStore('http://host/jira', srv.fetchFn);
+    await store.load();
+    await vi.advanceTimersByTimeAsync(10 * WAITING_POLL_MS);
+    expect(srv.calls.filter((c) => !c.includes('/index/'))).toHaveLength(1);
   });
 
   it('pauses while the document is hidden and resumes when visible', async () => {

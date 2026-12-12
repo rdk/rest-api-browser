@@ -1,10 +1,11 @@
-import { expect, openNewUi, openOperation, test } from './fixtures';
+import { expect, openNewUi, openOperation, startModuleByApi, test } from './fixtures';
 
 const ODD_VALUE = 'no such?#%&$&';
 const ODD_ENCODED = 'no%20such%3F%23%25%26%24%26';
 
 test.describe('Deep links, URL encoding, form parameters, and history', () => {
   test('prefills deep link without auto-sending and tolerates prototype keys', async ({ rabApi, rabPage, product }) => {
+    await startModuleByApi(rabApi, product.title); // a node that has just started may not have started it yet
     const opsRes = await rabApi.get(product.url(`/rest/restbrowser/1/catalog/operations?q=${encodeURIComponent(product.search)}&method=GET&limit=30`));
     expect(opsRes.status()).toBe(200);
     const opsData = (await opsRes.json()) as { operations: Array<{ key: string; fullPath?: string; path?: string; method: string }> };
@@ -53,11 +54,8 @@ test.describe('Deep links, URL encoding, form parameters, and history', () => {
   });
 
   test('syncs form parameters to Body tab without sending writes', async ({ rabApi, rabPage, product }) => {
-    const catResp = await rabApi.get(product.url('/rest/restbrowser/1/catalog'));
-    expect(catResp.ok()).toBe(true);
-    const cat = (await catResp.json()) as { hash: string };
-
-    const idxResp = await rabApi.get(product.url(`/rest/restbrowser/1/catalog/index/${encodeURIComponent(cat.hash)}`));
+    // the current index: a hash read first may move on meanwhile (the node reads modules that traffic started)
+    const idxResp = await rabApi.get(product.url('/rest/restbrowser/1/catalog/index/current'));
     expect(idxResp.ok()).toBe(true);
     const idx = (await idxResp.json()) as {
       operations: Array<{

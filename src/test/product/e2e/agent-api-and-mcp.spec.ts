@@ -1,4 +1,4 @@
-import { expect, test } from './fixtures';
+import { expect, startModuleByApi, test } from './fixtures';
 
 test.describe('Agent REST APIs, OpenAPI 3.1, and MCP protocol', () => {
   test('serves llms.txt, llms-full.txt, OpenAPI 3.1 specs, ETag 304, and code intelligence endpoints', async ({ rabApi, product }) => {
@@ -76,6 +76,7 @@ test.describe('Agent REST APIs, OpenAPI 3.1, and MCP protocol', () => {
     expect(envMdText).toContain('# Environment');
     expect(envBriefText.length).toBeLessThan(envMdText.length);
 
+    await startModuleByApi(rabApi, product.title); // a node that has just started may not have started it yet
     const opsRes = await rabApi.get(product.url(`/rest/restbrowser/1/catalog/operations?q=${encodeURIComponent(product.search)}&method=GET&limit=5`));
     expect(opsRes.status()).toBe(200);
     const opsData = (await opsRes.json()) as { operations: Array<{ key: string; module: string }> };

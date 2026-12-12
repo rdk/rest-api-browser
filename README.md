@@ -113,16 +113,17 @@ and **Files** bundle intelligence panels with inline text/XML preview, and undoa
 with `-Drest.api.browser.decompile=false`). See [Agent API, OpenAPI 3.1 & MCP](#agent-api-openapi-31--mcp) and
 [docs/NEW-UI-PLAN.md](docs/NEW-UI-PLAN.md).
 
-**Modules that have not started.** Confluence starts a REST module only on the first request to it, on each node of a
-cluster, so right after a node starts most of its modules cannot be read yet, Confluence's own `/rest/api` included.
-The list shows them as *not started · start*. Selecting one sends an OPTIONS request to a path the module does not
-have, which starts the module on that node (Jersey usually answers it with a 404; the request passes the module's
+**Modules that have not started.** Confluence and Jira 11 start a REST module only on the first request to it, on each
+node of a cluster, so right after a node starts most of its modules cannot be read yet, the product's own core REST API
+included. The list shows them as *not started · start*. Selecting one sends an OPTIONS request to a path the module
+does not have, which starts the module on that node (Jersey usually answers it with a 404; the request passes the module's
 filters like any other). The plugin then checks that the module runs and reads that module alone, without rebuilding
 the catalog (`POST /rest/restbrowser/1/catalog/started`). Modules that only initialize for their own authentication
 channel (such as token-auth endpoints returning 401/403) are remembered on that node as *needs its own login* (`409` on
 `/catalog/started`) so they do not keep re-prompting, and background catalog build failures retry automatically with
-bounded backoff. On Jira the catalog can start a module itself, through the product's servlet module manager, so this
-does not come up there.
+bounded backoff. The catalog also notices the modules that other requests started: a read of it has the node look for
+them, at most every 30 seconds, and read those that run now in the background. An open page asks again every 30 seconds
+while modules wait, so it shows them within about a minute without a click.
 
 Hover a module or an operation for a card that explains its marks and, for a module that could not be read, the
 reason; hover the response's status code for what it means and what to try.

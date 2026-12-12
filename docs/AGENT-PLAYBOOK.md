@@ -61,7 +61,7 @@ the brief, and ask the other node before you conclude that something is missing 
 | What surrounds this class? | Typed dependency graph without JDK noise | `traverse_graph preset=domain depth=1` (2 at most) |
 | I only know part of a class name | Class-name search | `search_classes q=` |
 | How do I build a valid request body? | Schema plus an example payload | `get_dto_schema op=` |
-| A Confluence module is missing from the catalog | Confluence starts REST modules lazily: probe one of its URLs, then re-read it | `POST /catalog/started?module=<id>` (the `not-started` error names the probe URL) |
+| A module is missing from the catalog (Confluence, or Jira right after a node started) | The product starts REST modules lazily, per node: probe one of its URLs, then re-read it. Once traffic has started it, the catalog also reads it by itself within about a minute | `POST /catalog/started?module=<id>` (the `not-started` error names the probe URL) |
 | What is this node (version, cluster, heap, paths)? | Environment snapshot | `get_environment format=brief` |
 
 A typical investigation needs 3 to 6 calls: brief → resolve → context → one or two `decompile_source scope=method` →

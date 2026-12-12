@@ -19,6 +19,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicReference;
@@ -322,6 +323,102 @@ public class CatalogServiceTest {
         assertFalse(after.complete());
         assertEquals(Model.State.pending, entry(after, "d").state());
         assertEquals(3, after.done());
+    }
+
+    /** A Jersey source that tells per module whether its application runs, and counts the questions and their threads. */
+    private static class Starts extends JerseyModelSource {
+        final Set<String> running = ConcurrentHashMap.newKeySet();
+        final AtomicInteger asked = new AtomicInteger();
+        final Set<String> threads = ConcurrentHashMap.newKeySet();
+
+        Starts() {
+            super(() -> null, () -> null);
+        }
+
+        @Override
+        public boolean started(RestModule module) {
+            asked.incrementAndGet();
+            threads.add(Thread.currentThread().getName());
+            return running.contains(module.id());
+        }
+
+        @Override
+        public Optional<ModuleSpec> describe(RestModule module) {
+            return Optional.empty(); // the fake source describes
+        }
+    }
+
+    private Starts sweepingService(long sweepEveryMs) {
+        service.destroy();
+        Starts starts = new Starts();
+        service = new CatalogService(discovery, List.of(starts, source), new ProductAdapter("jira", () -> null), null,
+                () -> "1.0.0");
+        service.setTimingForTests(50, 0);
+        service.setSweepEveryForTests(sweepEveryMs);
+        service.afterPropertiesSet();
+        return starts;
+    }
+
+    private static SpecException notStarted() {
+        return new SpecException(JerseyModelSource.NOT_STARTED, "not started", null);
+    }
+
+    @Test
+    public void aModuleThatTrafficStartedIsReadByTheNextSweepWithANewHash() throws Exception {
+        Starts starts = sweepingService(0);
+        source.failures.put("b", notStarted());
+        CatalogSnapshot before = completeSnapshot();
+        assertEquals(JerseyModelSource.NOT_STARTED, entry(before, "b").reason());
+        int aCalls = source.count("a");
+        source.failures.remove("b"); // a request to the module started it, not a click
+        starts.running.add("b");
+        await(() -> entry(service.current(null), "b").state() == State.ok); // each read may queue a sweep
+        CatalogSnapshot after = service.current(null);
+        assertTrue(after.complete());
+        assertNotEquals(before.hash(), after.hash());
+        assertEquals(2, entry(after, "b").opCount());
+        assertTrue(after.operations().stream().anyMatch(op -> "b".equals(op.moduleId()) && op.spec().path().equals("b/x")));
+        assertEquals(aCalls, source.count("a")); // the sweep reads only what started
+    }
+
+    @Test
+    public void aSweepIsQueuedAtMostOncePerInterval() throws Exception {
+        Starts starts = sweepingService(1_000);
+        source.failures.put("b", notStarted());
+        completeSnapshot();
+        service.current(null);
+        await(() -> starts.asked.get() == 1); // the first read of the complete catalog queued one
+        long first = System.nanoTime();
+        for (int i = 0; i < 5; i++) {
+            service.current(null);
+        }
+        Thread.sleep(100);
+        assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - first) < 900);
+        assertEquals(1, starts.asked.get());
+        Thread.sleep(1_000);
+        service.current(null);
+        await(() -> starts.asked.get() == 2);
+    }
+
+    @Test
+    public void aSweepNeverRunsInTheReadersThread() throws Exception {
+        Starts starts = sweepingService(0);
+        source.failures.put("b", notStarted());
+        completeSnapshot();
+        service.current(null);
+        await(() -> starts.asked.get() > 0);
+        assertEquals(Set.of("rest-api-browser-catalog"), starts.threads);
+    }
+
+    @Test
+    public void aCatalogWithoutWaitingModulesIsNotSwept() throws Exception {
+        Starts starts = sweepingService(0);
+        completeSnapshot();
+        for (int i = 0; i < 5; i++) {
+            service.current(null);
+        }
+        Thread.sleep(100);
+        assertEquals(0, starts.asked.get());
     }
 
     private static void await(BooleanSupplier condition) throws InterruptedException {

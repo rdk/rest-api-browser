@@ -81,12 +81,92 @@ export async function openNewUi(page: Page, product: ProductProfile): Promise<vo
   await expect(page.getByTestId('status')).toContainText(/operations/, { timeout: 90_000 });
 }
 
+interface CatalogModule { id: string; path: string; state: string; reason?: string }
+interface CatalogSummary { complete: boolean; modules: CatalogModule[] }
+
+const trimPath = (p: string) => p.replace(/^\/+|\/+$/g, '');
+
+/** The module that serves `opPath` (the longest path that is a prefix of it) when it waits to start. */
+export function waitingModuleOf(modules: CatalogModule[], opPath: string): CatalogModule | undefined {
+  return modules
+    .filter((m) => m.state === 'failed' && m.reason === 'not-started')
+    .filter((m) => opPath === trimPath(m.path) || opPath.startsWith(trimPath(m.path) + '/'))
+    .sort((a, b) => b.path.length - a.path.length)[0];
+}
+
+/**
+ * On a node that has just started, the product has not started most REST modules yet, its core API among them, and
+ * the catalog lists no operation of theirs until it notices (CatalogService's sweep, within about a minute of the
+ * first request to the module). Waits for a complete catalog, then starts the module of `opPath` when it waits, as a
+ * click on it in the list does: one OPTIONS request to a path it does not have, then `POST catalog/started`.
+ */
+async function startWaitingModule(
+  read: () => Promise<CatalogSummary | null>,
+  start: (path: string, id: string) => Promise<void>,
+  opPath: string,
+): Promise<CatalogModule | undefined> {
+  let catalog: CatalogSummary | null = null;
+  await expect
+    .poll(async () => (catalog = await read())?.complete ?? false, { timeout: 90_000, message: 'waiting for a complete catalog' })
+    .toBe(true);
+  const waiting = waitingModuleOf((catalog as CatalogSummary | null)?.modules ?? [], opPath);
+  if (waiting) await start(trimPath(waiting.path), waiting.id);
+  return waiting;
+}
+
+/** startWaitingModule in the page's session (the node it is on), then a reload to show the module. */
+export async function startModuleOf(page: Page, opPath: string): Promise<boolean> {
+  const { product } = getProductConfig();
+  const base = product.baseUrl;
+  const waiting = await startWaitingModule(
+    () => page.evaluate(async (base) => {
+      const res = await fetch(`${base}/rest/restbrowser/1/catalog`, { headers: { Accept: 'application/json' } });
+      return res.ok ? ((await res.json()) as CatalogSummary) : null;
+    }, base),
+    (path, id) => page.evaluate(async ({ base, path, id }) => {
+      await fetch(`${base}/rest/${path}/rest-api-browser-start`, { method: 'OPTIONS' }).catch(() => undefined);
+      await fetch(`${base}/rest/restbrowser/1/catalog/started?module=${encodeURIComponent(id)}`, {
+        method: 'POST',
+        headers: { 'X-Atlassian-Token': 'no-check' },
+      });
+    }, { base, path, id }),
+    opPath,
+  );
+  if (!waiting) return false;
+  await openNewUi(page, product);
+  return true;
+}
+
+/** startWaitingModule over an API context, then waits until the catalog has read the module. */
+export async function startModuleByApi(api: APIRequestContext, opPath: string): Promise<boolean> {
+  const { product } = getProductConfig();
+  const read = async () => {
+    const res = await api.get(product.url('/rest/restbrowser/1/catalog'));
+    return res.ok() ? ((await res.json()) as CatalogSummary) : null;
+  };
+  const waiting = await startWaitingModule(read, async (path, id) => {
+    await api.fetch(product.url(`/rest/${path}/rest-api-browser-start`), { method: 'OPTIONS' });
+    await api.post(product.url(`/rest/restbrowser/1/catalog/started?module=${encodeURIComponent(id)}`), {
+      headers: { 'X-Atlassian-Token': 'no-check' },
+    });
+  }, opPath);
+  if (!waiting) return false;
+  await expect
+    .poll(async () => (await read())?.modules.find((m) => m.id === waiting.id)?.state, {
+      timeout: 60_000,
+      message: `waiting for the catalog to read ${waiting.path}`,
+    })
+    .toBe('ok');
+  return true;
+}
+
 export async function openOperation(
   page: Page,
   search: string,
   opPath: string,
   method = 'GET',
 ): Promise<void> {
+  await startModuleOf(page, opPath);
   const searchBox = page.getByTestId('search');
   await searchBox.fill(search);
   const row = page.locator(`[data-testid="op"][data-method="${method}"][data-path="${opPath}"]`);
@@ -210,6 +290,9 @@ export const test = base.extend<RabFixtures, RabWorkerFixtures>({
       if (!/restbrowser|rest-api-browser/i.test(url)) return;
       if (/op=no\.such(%3A|:)module/i.test(url) || /rest-api-browser-start/.test(url)) return;
       if (res.status() === 409 && /\/catalog\/started/.test(url)) return;
+      // the catalog moved on between its summary and its index (a node reading modules that started): the page asks
+      // for the summary again, by design
+      if (res.status() === 404 && /\/catalog\/index\//.test(url)) return;
       failedRequests.push(`${res.status()} ${url}`);
     });
 

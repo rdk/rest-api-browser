@@ -1,5 +1,5 @@
 import fs from 'node:fs/promises';
-import { expect, getProductConfig, openNewUi, openOperation, test } from './fixtures';
+import { expect, getProductConfig, openNewUi, openOperation, startModuleOf, test } from './fixtures';
 
 test.describe('Catalog, requests, downloads, and forms', () => {
   test('sends live GET, toggles Wrap in the Reply tab, and downloads response + OpenAPI 3.1', async ({ rabPage, product }) => {
@@ -68,11 +68,8 @@ test.describe('Catalog, requests, downloads, and forms', () => {
     // a request without the session's cookie may reach the other node (without a session, Basic auth as the page uses)
     const viaPage = (path: string) => rabPage.request.get(product.url(path),
       workerCookies.length > 0 ? {} : { headers: { Authorization: getProductConfig().authHeader } });
-    const catResp = await viaPage('/rest/restbrowser/1/catalog');
-    expect(catResp.ok()).toBe(true);
-    const cat = (await catResp.json()) as { hash: string };
-
-    const idxResp = await viaPage(`/rest/restbrowser/1/catalog/index/${encodeURIComponent(cat.hash)}`);
+    // the current index: a hash read first may move on meanwhile (the node reads modules that traffic started)
+    const idxResp = await viaPage('/rest/restbrowser/1/catalog/index/current');
     expect(idxResp.ok()).toBe(true);
     const idx = (await idxResp.json()) as {
       operations: Array<{
@@ -120,6 +117,7 @@ test.describe('Catalog, requests, downloads, and forms', () => {
 
   test('supports /, Escape, and More actions menu keyboard behavior', async ({ rabPage, product }) => {
     await openNewUi(rabPage, product);
+    await startModuleOf(rabPage, product.title); // a node that has just started may not have started it yet
 
     await rabPage.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await rabPage.keyboard.press('/');
