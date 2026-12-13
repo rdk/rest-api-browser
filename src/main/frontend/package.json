@@ -12,10 +12,10 @@
   "devDependencies": {
     "@preact/preset-vite": "2.10.6",
     "jsdom": "31.0.1",
-    "oxlint": "^1.96.0",
-    "preact": "11.2.0",
+    "oxlint": "^1.97.0",
+    "preact": "11.3.0",
     "typescript": "7.0.2",
-    "vite": "8.4.1",
+    "vite": "8.4.2",
     "vitest": "5.1.2"
   }
 }
