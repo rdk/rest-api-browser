@@ -37,7 +37,11 @@ test.beforeAll(async () => {
         return;
       }
       const ext = path.extname(resolved).toLowerCase();
-      res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
+      const headers: Record<string, string> = { 'Content-Type': MIME[ext] || 'application/octet-stream' };
+      // Confluence 11's policy without its nonce: an inline script or eval in the new UI fails here, as there. The
+      // browser logs the block as a console error, which trackPageErrors collects.
+      if (ext === '.html') headers['Content-Security-Policy'] = "script-src 'self' 'wasm-unsafe-eval'; frame-ancestors 'self'";
+      res.writeHead(200, headers);
       fs.createReadStream(resolved).pipe(res);
     });
   });

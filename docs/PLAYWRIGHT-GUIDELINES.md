@@ -170,7 +170,9 @@ product boot/decompilation takes longer (`openNewUi` waits up to `60_000` / `90_
   for HTTP discovery (`llms.txt`, `llms-full.txt`, OpenAPI 3.1), `ETag` `304`, and MCP JSON-RPC calls. Reserve `rabPage`
   for behaviour that needs a browser DOM.
 - **Do not weaken `rabPage` error gates**: [fixtures.ts](../src/test/product/e2e/fixtures.ts) asserts empty plugin
-  `pageerror` and unexpected `>= 400` plugin response lists in fixture teardown. If a new negative test intentionally
+  `pageerror`, unexpected `>= 400` plugin response, Content Security Policy violation (on a plugin page or by a plugin
+  asset) and plugin console error lists in fixture teardown. The one product error it lets through is Jira's resource
+  loader's bare `Response` next to Jira's own 500 from `/rest/wrm/2.0/resources`. If a new negative test intentionally
   triggers an expected plugin 4xx/409 response (like starting a non-startable module), add only a narrow URL/status filter
   in `fixtures.ts` rather than silencing failures globally.
 - **Expect a node that has just started**: the product starts its REST modules on their first request, per node, so

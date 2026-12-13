@@ -258,6 +258,14 @@ export const test = base.extend<RabFixtures, RabWorkerFixtures>({
     const targetOrigin = new URL(cfg.product.baseUrl).origin;
     const exceptions: string[] = [];
     const failedRequests: string[] = [];
+    const cspViolations: string[] = [];
+    const consoleErrors: string[] = [];
+    // Jira's resource loader throws the Response of a failed POST /rest/wrm/2.0/resources as an uncaught rejection: a
+    // page error that is just "Response", with no stack (seen after Jira's own 500 "Session already invalidated", a
+    // session race, for other apps' resources). Such an error is allowed only within 5 s of such a 500.
+    const bareResponseErrors: number[] = [];
+    const wrmFailures: number[] = [];
+    const isPluginUrl = (url: string) => /rest-api-browser|restbrowser/i.test(url);
 
     if (workerCookies.length > 0) {
       // Reuse the worker-level JSESSIONID cookie across tests so concurrent fetch() calls don't race Seraph login invalidation.
@@ -280,14 +288,57 @@ export const test = base.extend<RabFixtures, RabWorkerFixtures>({
       const text = `${err.message || err}\n${err.stack || ''}`;
       const isThirdParty = /_super\/batch\.js/.test(text) || /\$\(\.\.\.\)\.live is not a function/.test(text);
       if (!isThirdParty && (!page.url().includes('/restbrowser') || /rest-api-browser|restbrowser|next\.js/i.test(text))) {
-        exceptions.push(text.split('\n')[0]);
+        if (err.message === 'Response' && !(err.stack || '').trim()) {
+          bareResponseErrors.push(Date.now());
+        } else {
+          exceptions.push(text.split('\n')[0]);
+        }
       }
+    });
+
+    // A Content Security Policy that blocks the plugin's own script or style (an inline script, for one) logs only a
+    // console error, and the page then fails in ways a later assertion may not see. Products send strict ones (Confluence
+    // 11). The init script runs in every document before the page's own scripts, whatever the page's policy.
+    // Counted by source: the product's own scripts break their policy too (Confluence 10's report-only one: an eval in
+    // its _super batch, on every page), the plugin's page included. An inline script or handler has the page as source.
+    await page.exposeFunction('__rabCspViolation', (v: Record<string, string | number>) => {
+      const source = String(v.source || '');
+      const where = `${source || v.doc}:${v.line}`;
+      if (isPluginUrl(source) || isPluginUrl(String(v.blocked)) || (!source && isPluginUrl(String(v.doc)))) {
+        cspViolations.push(`${v.disposition} ${v.directive}: ${v.blocked || 'inline'} at ${where.replace(targetOrigin, '')}`);
+      }
+    });
+    await page.addInitScript(() => {
+      document.addEventListener('securitypolicyviolation', (e) => {
+        const report = (window as unknown as { __rabCspViolation?: (v: Record<string, string | number>) => void })
+          .__rabCspViolation;
+        report?.({
+          directive: e.effectiveDirective,
+          blocked: e.blockedURI,
+          source: e.sourceFile,
+          line: e.lineNumber,
+          doc: e.documentURI,
+          disposition: e.disposition,
+        });
+      });
+    });
+
+    // Errors the plugin's scripts log (AngularJS reports the exceptions it catches this way, not as page errors).
+    // Failed requests are the response gate's, with its allow-list; blocked scripts the CSP gate's.
+    page.on('console', (msg) => {
+      if (msg.type() !== 'error') return;
+      const text = msg.text();
+      if (/^Failed to load resource/.test(text) || /Content Security Policy/.test(text)) return;
+      const { url, lineNumber } = msg.location();
+      if (!isPluginUrl(url || '')) return;
+      consoleErrors.push(`${text.split('\n')[0]} (${(url || '').replace(targetOrigin, '')}:${lineNumber})`);
     });
 
     page.on('response', (res) => {
       if (res.status() < 400) return;
       const url = res.url();
-      if (!/restbrowser|rest-api-browser/i.test(url)) return;
+      if (res.status() >= 500 && /\/rest\/wrm\/2\.0\/resources/.test(url)) wrmFailures.push(Date.now());
+      if (!isPluginUrl(url)) return;
       if (/op=no\.such(%3A|:)module/i.test(url) || /rest-api-browser-start/.test(url)) return;
       if (res.status() === 409 && /\/catalog\/started/.test(url)) return;
       // the catalog moved on between its summary and its index (a node reading modules that started): the page asks
@@ -298,8 +349,13 @@ export const test = base.extend<RabFixtures, RabWorkerFixtures>({
 
     await use(page);
 
+    for (const at of bareResponseErrors) {
+      if (!wrmFailures.some((failedAt) => Math.abs(failedAt - at) < 5_000)) exceptions.push('Response');
+    }
     expect(exceptions, 'uncaught plugin JS exceptions').toEqual([]);
     expect(failedRequests, 'unexpected plugin HTTP >= 400 responses').toEqual([]);
+    expect(cspViolations, 'Content Security Policy violations on plugin pages or by plugin assets').toEqual([]);
+    expect(consoleErrors, "console errors from the plugin's scripts").toEqual([]);
   },
 });
 
