@@ -24,14 +24,16 @@ install).
 - Atlassian Plugin SDK **9.11+** (AMPS 9.11, needed for Jira 11 and Confluence 10): `atlas-run-standalone` on the
   `PATH`, or set `RAB_SDK_HOME` to the SDK's directory. `product.sh` ignores `ATLAS_HOME`, so an older SDK there is not
   picked up by accident.
-- JDK **21** (Jira 11 and Confluence 10 run on Java 21 only): set `RAB_JAVA_HOME`, else `JAVA_HOME` is used.
-  `product.sh` warns about another version for Jira 11.
+- JDK **21** for Jira 11 and Confluence 10 (Jira 11 runs on Java 21 only), JDK **25** for Jira 12 and Confluence 11
+  (their classes are compiled for Java 25: Jira 12 on Java 21 starts Tomcat, but its web app fails with
+  `UnsupportedClassVersionError`): set `RAB_JAVA_HOME`, else `JAVA_HOME` is used. `product.sh` warns about the wrong
+  version for these four. The SDK 9.11.2 runs all four; it picks Tomcat 11 for Jira 12 and Confluence 11 by itself.
 - Machine-specific settings can go into `src/test/product/local.env` (git-ignored), which `product.sh` sources, for
   example:
 
   ```bash
   RAB_SDK_HOME="/path/to/atlassian-plugin-sdk-9.11.2"
-  RAB_JAVA_HOME="/path/to/jdk-21"
+  RAB_JAVA_HOME="${RAB_JAVA_HOME:-/path/to/jdk-21}"   # this form lets RAB_JAVA_HOME=/path/to/jdk-25 win for one run
   ```
 - Python 3.9+ (standard library only), Node 22+ and Edge or Chrome for Playwright (`e2e/*.spec.ts`) as well as the
   zero-dependency CDP fallback scripts (`ui.js`, `ui_next.js`). For Playwright on offline hosts or to reuse the
@@ -204,6 +206,17 @@ As of 2026-11-27 (`4.4.0` with the Playwright `e2e/*.spec.ts` suite and improved
 - multi-node Confluence `10.2.20` (`build 23584`, `171/171` modules, `2,577` ops): Playwright `16 passed` (`46.4s`,
   system Chrome), `smoke.py` `47/47` (`1 skipped` log, `37` warnings), `mcp_pat_check.py` `13/13`, `ui.js` `14/14`
   (Classic `#rab-wadl-fallback`), `ui_next.js` `71/71`.
+
+As of 2026-12-13 (`4.7.2-SNAPSHOT`), on Platform 9 with JDK 25 (Temurin 25.0.5.1) and SDK 9.11.2, which picks Tomcat 11
+by itself:
+
+- Jira `12.0.0` (`build 12000000`, `117` modules, `115` ok, `1,804` ops): `smoke.py` `52/52` (`3` warnings),
+  Playwright `18 passed`; CFR and Vineflower decompile its Java 25 classes;
+- Confluence `11.1.0` (`build 24252`, `134` modules, `132` ok, `1,791` ops): `smoke.py` `52/52` in dev mode and `53/53`
+  with `--expect-bundle` outside it (the missing-`txw2` WADL warnings of 10.2.20), Playwright `18 passed`. Its Content
+  Security Policy blocks inline scripts: the classic page reads its configuration in `assets/rab/config.js` since then.
+
+The same jar passed on Jira `11.3.13` and Confluence `10.2.20` (`smoke.py` `52/52`, Playwright `18 passed` each).
 
 ## Things to know
 

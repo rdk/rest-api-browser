@@ -2,8 +2,8 @@ REST API Browser
 ================
 
 > [!NOTE]
-> An unofficial, maintained fork of Atlassian's archived REST API Browser, for Jira 11, Confluence 10 and the other
-> Data Center products of Platform 8. See [About this fork](#about-this-fork).
+> An unofficial, maintained fork of Atlassian's archived REST API Browser, for Jira 11 and 12, Confluence 10 and 11 and
+> the other Data Center products of Platforms 8 and 9. See [About this fork](#about-this-fork).
 
 ## Description
 
@@ -34,23 +34,27 @@ Which release to install depends on the product's version:
 
 | Product | This fork (latest release) | Atlassian's 3.2.8 |
 |---|---|---|
-| Jira | 11.x, tested on 11.3.13 | 9.4 – 10.x |
-| Confluence | 10.x, tested on 10.2.20 (see below) | 7.19 – 9.x |
-| Bitbucket | 10.x, untested | 8.9 – 9.x |
-| Bamboo | 12.x, untested | 9.2 – 10.x |
-| Crowd | 7.x, untested | 6.x |
+| Jira | 11.x and 12.x, tested on 11.3.13 and 12.0.0 | 9.4 – 10.x |
+| Confluence | 10.x and 11.x, tested on 10.2.20 and 11.1.0 (see below) | 7.19 – 9.x |
+| Bitbucket | 10.x and 11.x, untested | 8.9 – 9.x |
+| Bamboo | 12.x and 13.x, untested | 9.2 – 10.x |
+| Crowd | 7.x and 8.x, untested | 6.x |
 | Fisheye / Crucible | not supported | 4.8 |
 
-- **Untested** products are built on the same Atlassian platform as Jira 11 and Confluence 10
-  ([Platform 8](https://developer.atlassian.com/platform/marketplace/dc-apps-platform-8): Spring 6, Jakarta EE 10,
-  Java 21), so the fork should run on them too. Fisheye and Crucible were not moved to it. The next major versions
-  (Jira 12, Confluence 11, Bitbucket 11, Bamboo 13, Crowd 8) move to Spring 7 and Jakarta EE 11, so the fork may not
-  run on them.
+- **Untested** products are built on the same Atlassian platforms as the tested Jira and Confluence versions, so the
+  fork should run on them too: [Platform 8](https://developer.atlassian.com/platform/marketplace/dc-apps-platform-8)
+  (Spring 6, Jakarta EE 10, Java 21) for Jira 11, Confluence 10, Bitbucket 10, Bamboo 12 and Crowd 7, and Platform 9
+  (Spring 7, Jakarta EE 11, Java 25) for Jira 12, Confluence 11, Bitbucket 11, Bamboo 13 and Crowd 8. One jar runs
+  on both: it is built against Platform 8 for Java 21, and its OSGi imports carry no version ranges. Fisheye and
+  Crucible were not moved to either.
 - **Confluence 10** needs 4.1.1 or later: 4.0.5 and 4.1.0 answer 500 there. Confluence 10.2.20 does not ship JAXB's
   `txw2`, so 26 of its REST modules (including `/rest/api`) cannot render WADL documents and fail with 500. Since
   4.4.0, when classic WADL requests fail, the sidebar shows those modules with a link to inspect them in the new UI.
   Copying `txw2-4.0.5.jar` (`org.glassfish.jaxb:txw2:4.0.5` on Maven Central) into `confluence/WEB-INF/lib` and restarting
   restores full WADL generation as well, though Atlassian does not support this change.
+- **Confluence 11** sends a Content Security Policy that blocks inline scripts. Before 4.7.2 the classic page fails
+  there: AngularJS starts without the page's configuration and lists nothing. The new UI works with any release.
+  Confluence 11.1.0 lacks `txw2` too, with the same WADL failures as Confluence 10.2.20.
 - **Atlassian's 3.2.8** (July 2024) is Atlassian's last release. It is in Atlassian's Maven repository but no longer on
   the Marketplace. Its range starts at the oldest versions its build declares as supported and ends at the Platform 7
   versions, which Atlassian's archived repository assigns to its `3.2.x` branch. Atlassian never released a final
@@ -180,7 +184,8 @@ in active use. Branch 3.2.x is still used together with Platform 7 and should EO
 from that 4.0.0:
 
 - It builds again, against Platform 8.0.0 instead of the 8.0.0-m01 milestone, which no longer resolves.
-- It is tested on Jira 11.3.13 and Confluence 10.2.20, including a two-node Jira Data Center; see [Testing](#testing).
+- It is tested on Jira 11.3.13 and Confluence 10.2.20, including a two-node Jira Data Center, and on Jira 12.0.0 and
+  Confluence 11.1.0; see [Testing](#testing).
 - It adds fixes for those products (Confluence 10, the classic page's path parameters and descriptions) and a
   [new UI](#new-ui).
 - It keeps Atlassian's plugin key and Apache License 2.0. It is not supported by Atlassian.
@@ -205,7 +210,8 @@ Preact UI without a running Jira/Confluence server via the offline browser harne
 ([`src/test/harness/index.html`](src/test/harness/index.html)) and
 [`src/test/product/e2e-mock/`](src/test/product/e2e-mock/harness.spec.ts). To check the plugin on a real Jira Data
 Center (Jira 11.3.13 by default), see [src/test/product/README.md](src/test/product/README.md); with
-`RAB_PRODUCT=confluence` the same scripts and Playwright E2E suite check it on Confluence 10.2.20:
+`RAB_PRODUCT=confluence` the same scripts and Playwright E2E suite check it on Confluence 10.2.20, and with
+`RAB_VERSION=12.0.0` (or `11.1.0` for Confluence) and a JDK 25 on Platform 9:
 
 ```bash
 mvn -B clean package -DskipTests                   # target/rest-api-browser-<version>.jar

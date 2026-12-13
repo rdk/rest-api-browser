@@ -19,7 +19,8 @@
 #   RAB_WORKDIR        AMPS work directory (product home) (default $HOME/$RAB_PRODUCT-rab-$RAB_VERSION-$RAB_HTTP_PORT)
 #   RAB_SDK_HOME       Atlassian Plugin SDK, 9.11+        (default: atlas-run-standalone on the PATH; ATLAS_HOME is
 #                                                         not used, so an older SDK there is not picked up by accident)
-#   RAB_JAVA_HOME      JDK that runs AMPS and the product (default $JAVA_HOME; Jira 11 runs on Java 21 only)
+#   RAB_JAVA_HOME      JDK that runs AMPS and the product (default $JAVA_HOME; Jira 11 runs on Java 21 only, Jira 12
+#                                                         and Confluence 11 on Java 25)
 #   RAB_DEV_MODE       true or false                      (default true, as the SDK; false: the page loads the bundle
 #                                                         rest-api-browser.min.js, as in a product outside dev mode)
 #   RAB_START_TIMEOUT  seconds to wait for it             (default 1800, the first start downloads the WAR)
@@ -163,6 +164,10 @@ launch() {
     case "$RAB_PRODUCT:$RAB_VERSION:$java_version" in
         jira:11.*:*'"21'*) ;;
         jira:11.*:*) echo "product.sh: warning: Jira 11 runs on Java 21 only, not $java_version (set RAB_JAVA_HOME)" >&2 ;;
+        # their classes are compiled for Java 25: Jira 12 on 21 starts Tomcat, but its web app fails (UnsupportedClassVersionError)
+        jira:12.*:*'"25'*|confluence:11.*:*'"25'*) ;;
+        jira:12.*:*|confluence:11.*:*)
+            echo "product.sh: warning: $PRODUCT_NAME $RAB_VERSION needs Java 25, not $java_version (set RAB_JAVA_HOME)" >&2 ;;
     esac
     mkdir -p "$RAB_WORKDIR"
     cd "$RAB_WORKDIR" || die "cannot enter $RAB_WORKDIR"
