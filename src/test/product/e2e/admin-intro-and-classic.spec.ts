@@ -48,5 +48,15 @@ test.describe('Admin Intro landing page and Classic WADL UI', () => {
       const items = await fallbackBox.locator('.rab-wadl-fallback-list li a').allTextContents();
       expect(items.some((t) => t.trim() === product.coreName || product.coreRe.test(`${t.trim()}/`))).toBe(true);
     }
+
+    // Enter in the search submits the form implicitly; AngularJS's form directive must prevent that (the page has no
+    // inline onsubmit: Confluence 11's Content Security Policy blocks inline handlers). A submission would reload it.
+    await rabPage.evaluate(() => {
+      document.addEventListener('submit', (e) => {
+        (window as unknown as { rabSubmitPrevented?: boolean }).rabSubmitPrevented = e.defaultPrevented;
+      });
+    });
+    await rabPage.locator('#searchField').press('Enter');
+    expect(await rabPage.evaluate(() => (window as unknown as { rabSubmitPrevented?: boolean }).rabSubmitPrevented)).toBe(true);
   });
 });

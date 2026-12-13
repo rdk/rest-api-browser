@@ -25,7 +25,9 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 import static java.util.Objects.requireNonNull;
 import static org.junit.Assert.assertEquals;
@@ -133,7 +135,7 @@ public class RestBrowserServletTest {
         assertFalse(ctx.containsKey("restDescriptors"));
         assertFalse(ctx.containsKey("rabConfigJson"));
         assertEquals("https://example.test/ctx\"</script>", ctx.get("baseUrl"));
-        assertEquals(Boolean.FALSE, ctx.get("isBamboo"));
+        assertFalse(ctx.containsKey("isBamboo"));
 
         String b64 = (String) ctx.get("rabConfigBase64");
         assertTrue(b64.matches("^[A-Za-z0-9+/=]+$"));
@@ -150,8 +152,6 @@ public class RestBrowserServletTest {
         assertEquals("a&b/1", services.get(1).get("relativeResource"));
         assertEquals("https://example.test/ctx\"</script>/rest/a&b/1", services.get(1).get("path"));
 
-        when(appProps.getDisplayName()).thenReturn("Bamboo");
-        assertEquals(Boolean.TRUE, servlet.getContext(request).get("isBamboo"));
     }
 
     @Test
@@ -164,5 +164,48 @@ public class RestBrowserServletTest {
         assertFalse(vm.contains("textUtils.htmlEncode"));
         assertFalse(vm.contains("RAB.product = \"$applicationProperties"));
         assertFalse(vm.contains("${descriptor.restPath}"));
+    }
+
+    /**
+     * A Content Security Policy without 'unsafe-inline' (Confluence 11 sends one) blocks inline scripts and inline event
+     * handlers: the classic page's configuration then never reached window.RAB and AngularJS failed. The pages keep their
+     * scripts in web resources.
+     */
+    @Test
+    public void pageTemplatesHaveNoInlineScriptOrEventHandler() throws IOException {
+        for (String template : List.of("browser.vm", "next.vm", "admin-intro.vm")) {
+            String vm;
+            try (InputStream in = RestBrowserServlet.class.getResourceAsStream("/templates/" + template)) {
+                vm = new String(requireNonNull(in).readAllBytes(), StandardCharsets.UTF_8);
+            }
+            assertFalse(template + " has a <script> element", vm.toLowerCase(Locale.ROOT).contains("<script"));
+            assertFalse(template + " has an inline event handler",
+                    Pattern.compile("\\son[a-z]+\\s*=", Pattern.CASE_INSENSITIVE).matcher(vm).find());
+        }
+    }
+
+    @Test
+    public void classicConfigScriptLoadsBeforeAngularInBothWebResources() throws IOException {
+        String xml;
+        try (InputStream in = RestBrowserServlet.class.getResourceAsStream("/atlassian-plugin.xml")) {
+            xml = new String(requireNonNull(in).readAllBytes(), StandardCharsets.UTF_8);
+        }
+        String dev = between(xml, "<web-resource key=\"assets-devmode\">", "</web-resource>");
+        assertTrue(dev.indexOf("assets/rab/config.js") >= 0);
+        assertTrue(dev.indexOf("assets/rab/config.js") < dev.indexOf("assets/rab/vendor/angular.min.js"));
+        String prod = between(xml, "<web-resource key=\"assets-production\">", "</web-resource>");
+        assertTrue(prod.indexOf("assets/rab/config.js") >= 0);
+        assertTrue(prod.indexOf("assets/rab/config.js") < prod.indexOf("assets/rab/rest-api-browser.min.js"));
+        try (InputStream in = RestBrowserServlet.class.getResourceAsStream("/assets/rab/config.js")) {
+            String js = new String(requireNonNull(in).readAllBytes(), StandardCharsets.UTF_8);
+            assertTrue(js.contains("getElementById('rab-config')"));
+            assertTrue(js.contains("data-config-b64"));
+        }
+    }
+
+    private static String between(String s, String start, String end) {
+        int from = s.indexOf(start);
+        assertTrue(start + " not found", from >= 0);
+        return s.substring(from, s.indexOf(end, from));
     }
 }

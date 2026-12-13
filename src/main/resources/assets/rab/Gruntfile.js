@@ -7,6 +7,7 @@ module.exports = function(grunt) {
         mangle: false
       },
       build: {
+        // config.js stays out: atlassian-plugin.xml loads it before the bundle
         files: {
           'rest-api-browser.min.js': [
              'vendor/html4-defs.js'

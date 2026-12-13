@@ -52,7 +52,6 @@ public class RestBrowserServlet extends RequiresLoginServlet {
         final String configBase64 = Base64.getEncoder().encodeToString(configJson.getBytes(StandardCharsets.UTF_8));
         final Map<String, Object> context = new HashMap<>();
         context.put("baseUrl", baseUrl);
-        context.put("isBamboo", "Bamboo".equals(product));
         context.put("devMode", System.getProperty("atlassian.dev.mode"));
         context.put("rabConfigBase64", configBase64);
         return context;
