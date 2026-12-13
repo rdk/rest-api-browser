@@ -53,7 +53,9 @@ runs:
         if [ -d "$GITHUB_WORKSPACE/target/node" ]; then export PATH="$GITHUB_WORKSPACE/target/node:$PATH"; fi
         npm --prefix src/main/frontend run lint:all
         node --check src/main/resources/assets/admin/admin-intro.js
+        node --check src/main/resources/assets/rab/config.js
         node --check src/test/harness/mock.js
+        node --check src/test/harness/controls.js
         node --check src/test/product/cdp.js
         node --check src/test/product/ui.js
         node --check src/test/product/ui_next.js

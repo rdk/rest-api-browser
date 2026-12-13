@@ -328,7 +328,7 @@ export const test = base.extend<RabFixtures, RabWorkerFixtures>({
     page.on('console', (msg) => {
       if (msg.type() !== 'error') return;
       const text = msg.text();
-      if (/^Failed to load resource/.test(text) || /Content Security Policy/.test(text)) return;
+      if (text.startsWith('Failed to load resource') || text.includes('Content Security Policy')) return;
       const { url, lineNumber } = msg.location();
       if (!isPluginUrl(url || '')) return;
       consoleErrors.push(`${text.split('\n')[0]} (${(url || '').replace(targetOrigin, '')}:${lineNumber})`);
