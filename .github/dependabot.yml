@@ -1,3 +1,7 @@
+# Not covered here, so check by hand before a release: nodeVersion in pom.xml (frontend-maven-plugin), the Atlassian
+# artifacts ignored below (the platform follows the products; the parent POM, AMPS and the bundled
+# atlassian-plugins-osgi-javaconfig have their own releases) and the classic UI's copied-in libraries in
+# src/main/resources/assets/rab/vendor.
 version: 2
 updates:
   - package-ecosystem: "maven"
