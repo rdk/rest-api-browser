@@ -35,7 +35,10 @@ updates:
         patterns:
           - "*"
 
+  # "/" covers only .github/workflows; the composite actions (actions/cache in verify) need their own folders
   - package-ecosystem: "github-actions"
-    directory: "/"
+    directories:
+      - "/"
+      - "/.github/actions/*"
     schedule:
       interval: "weekly"

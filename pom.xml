@@ -243,7 +243,7 @@
                 <configuration>
                     <workingDirectory>src/main/frontend</workingDirectory>
                     <installDirectory>${project.build.directory}</installDirectory>
-                    <nodeVersion>v24.22.3</nodeVersion>
+                    <nodeVersion>v24.24.0</nodeVersion>
                 </configuration>
                 <executions>
                     <execution>
