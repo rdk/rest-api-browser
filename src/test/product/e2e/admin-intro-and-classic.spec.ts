@@ -33,6 +33,10 @@ test.describe('Admin Intro landing page and Classic WADL UI', () => {
 
     // Wait for initial public WADL loading to complete (Angular renders the footer marker once all WADLs settle)
     await expect(rabPage.locator('#rab i', { hasText: /all the APIs/ })).toBeVisible({ timeout: 90_000 });
+    // ng-hide hides: AngularJS runs in CSP mode and adds no CSS itself (angular-csp.css has it). On Confluence 11 the
+    // loading text and the link for an empty search stayed on the page.
+    await expect(rabPage.locator('#rab .rab-loading')).toBeHidden();
+    await expect(rabPage.locator('#rab a', { hasText: 'Link to filtered results' })).toBeHidden();
 
     const publicItems = rabPage.locator('#searchTextResults li a');
     const fallbackBox = rabPage.locator('#rab-wadl-fallback');

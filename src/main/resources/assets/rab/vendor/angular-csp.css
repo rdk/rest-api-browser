@@ -1,0 +1,26 @@
+/**
+ * AngularJS v1.2.22's angular-csp.css (c) 2010-2014 Google, Inc. http://angularjs.org License: MIT
+ *
+ * The CSS AngularJS injects itself, except in CSP mode: config.js puts the classic page in CSP mode (ng-csp). Its
+ * @charset rule is left out: the products concatenate stylesheets into batches.
+ */
+[ng\:cloak], [ng-cloak], [data-ng-cloak], [x-ng-cloak],
+.ng-cloak, .x-ng-cloak,
+.ng-hide {
+  display: none !important;
+}
+
+ng\:form {
+  display: block;
+}
+
+.ng-animate-block-transitions {
+  transition:0s all!important;
+  -webkit-transition:0s all!important;
+}
+
+/* show the element during a show/hide animation when the
+ * animation is ongoing, but the .ng-hide class is active */
+.ng-hide-add-active, .ng-hide-remove {
+  display: block!important;
+}

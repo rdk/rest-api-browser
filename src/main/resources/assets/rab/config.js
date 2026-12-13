@@ -7,6 +7,12 @@ window.RAB = window.RAB || {};
 (function () {
     'use strict';
 
+    // AngularJS in CSP mode on every product (ngCsp on <html>, which AngularJS reads as it loads, so it is set here):
+    // it then evaluates expressions without eval, and it does not probe with new Function(''), which such a policy
+    // blocks and reports to the product on every page load. In CSP mode AngularJS does not add its own CSS (.ng-hide,
+    // ng-cloak): vendor/angular-csp.css in the assets web resource carries it.
+    document.documentElement.setAttribute('ng-csp', '');
+
     function readConfig(el) {
         var b64 = el.getAttribute('data-config-b64') || '';
         if (!b64) return {};

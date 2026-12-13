@@ -52,8 +52,10 @@ Which release to install depends on the product's version:
   4.4.0, when classic WADL requests fail, the sidebar shows those modules with a link to inspect them in the new UI.
   Copying `txw2-4.0.5.jar` (`org.glassfish.jaxb:txw2:4.0.5` on Maven Central) into `confluence/WEB-INF/lib` and restarting
   restores full WADL generation as well, though Atlassian does not support this change.
-- **Confluence 11** sends a Content Security Policy that blocks inline scripts. Before 4.7.2 the classic page fails
-  there: AngularJS starts without the page's configuration and lists nothing. The new UI works with any release.
+- **Confluence 11** sends a Content Security Policy that blocks inline scripts and `eval`. Before 4.7.2 the classic
+  page fails there: AngularJS starts without the page's configuration and lists nothing. In 4.7.2 it works, but text
+  that AngularJS hides elsewhere shows ("Wait...", "Link to filtered results"); fixed after 4.7.2. The new UI works
+  with any release.
   Confluence 11.1.0 lacks `txw2` too, with the same WADL failures as Confluence 10.2.20.
 - **Atlassian's 3.2.8** (July 2024) is Atlassian's last release. It is in Atlassian's Maven repository but no longer on
   the Marketplace. Its range starts at the oldest versions its build declares as supported and ends at the Platform 7

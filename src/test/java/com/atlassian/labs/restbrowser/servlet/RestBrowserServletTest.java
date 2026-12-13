@@ -203,6 +203,26 @@ public class RestBrowserServletTest {
         }
     }
 
+    @Test
+    public void classicPageRunsAngularInCspModeWithItsCss() throws IOException {
+        // Under a policy without 'unsafe-eval' (Confluence 11) AngularJS 1.2 switches to CSP mode by itself, and then
+        // adds no CSS: .ng-hide hid nothing there. ng-csp makes it one mode everywhere; angular-csp.css has the CSS.
+        try (InputStream in = RestBrowserServlet.class.getResourceAsStream("/assets/rab/config.js")) {
+            String js = new String(requireNonNull(in).readAllBytes(), StandardCharsets.UTF_8);
+            assertTrue(js.contains("document.documentElement.setAttribute('ng-csp', '')"));
+        }
+        String xml;
+        try (InputStream in = RestBrowserServlet.class.getResourceAsStream("/atlassian-plugin.xml")) {
+            xml = new String(requireNonNull(in).readAllBytes(), StandardCharsets.UTF_8);
+        }
+        String assets = between(xml, "<web-resource key=\"assets\">", "</web-resource>");
+        assertTrue(assets.contains("location=\"assets/rab/vendor/angular-csp.css\""));
+        try (InputStream in = RestBrowserServlet.class.getResourceAsStream("/assets/rab/vendor/angular-csp.css")) {
+            String css = new String(requireNonNull(in).readAllBytes(), StandardCharsets.UTF_8);
+            assertTrue(Pattern.compile("\\.ng-hide\\s*\\{\\s*display:\\s*none !important").matcher(css).find());
+        }
+    }
+
     private static String between(String s, String start, String end) {
         int from = s.indexOf(start);
         assertTrue(start + " not found", from >= 0);

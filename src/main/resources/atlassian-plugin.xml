@@ -80,6 +80,8 @@
         <resource name="codemirror.css" type="download" location="assets/rab/vendor/codemirror-3.15/lib/codemirror.css"/>
         <resource name="neat.css" type="download" location="assets/rab/vendor/codemirror-3.15/theme/neat.css"/>
         <resource name="dialog.css" type="download" location="assets/rab/vendor/codemirror-3.15/addon/dialog/dialog.css"/>
+        <!-- AngularJS's own CSS (.ng-hide), which it does not add in CSP mode (config.js sets ng-csp) -->
+        <resource name="angular-csp.css" type="download" location="assets/rab/vendor/angular-csp.css"/>
         <resource name="app.css" type="download" location="assets/rab/app.css"/>
     </web-resource>
 
