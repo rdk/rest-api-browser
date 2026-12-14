@@ -90,6 +90,65 @@ public class McpResourceTest {
     }
 
     @Test
+    public void acceptsSameOriginCookiePostsBehindAProxyThatEndsTls() {
+        when(props.getBaseUrl(UrlMode.CANONICAL)).thenReturn("https://jira.example/jira");
+        when(request.getHeader("Origin")).thenReturn("https://jira.example");
+        when(request.getScheme()).thenReturn("http");
+        when(request.getServerName()).thenReturn("jira.example");
+        when(request.getServerPort()).thenReturn(8080);
+        assertEquals(200, resource.rpc(bytes("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}"), request).getStatus());
+        when(request.getHeader("Origin")).thenReturn("https://jira.example.evil");
+        assertEquals(403, resource.rpc(bytes("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}"), request).getStatus());
+        when(request.getHeader("Origin")).thenReturn("http://jira.example");
+        assertEquals(403, resource.rpc(bytes("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}"), request).getStatus());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void answersBatchesNotificationsAndClientResponsesAsJsonRpcSays() {
+        Response batch = resource.rpc(bytes("[{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"},"
+                + "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"},"
+                + "{\"jsonrpc\":\"2.0\",\"id\":\"b\",\"method\":\"nope\"}]"), request);
+        assertEquals(200, batch.getStatus());
+        List<Object> answers = (List<Object>) JsonParser.parse((String) batch.getEntity());
+        assertEquals(2, answers.size());
+        assertEquals(1L, ((Map<String, Object>) answers.get(0)).get("id"));
+        assertEquals("b", ((Map<String, Object>) answers.get(1)).get("id"));
+        assertEquals(202, resource.rpc(bytes("[{\"jsonrpc\":\"2.0\",\"method\":\"notifications/x\"}]"), request).getStatus());
+        assertEquals(202, resource.rpc(bytes("{\"jsonrpc\":\"2.0\",\"method\":\"tools/list\"}"), request).getStatus());
+        assertEquals(202, resource.rpc(bytes("{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{}}"), request).getStatus());
+        Response fractional = resource.rpc(bytes("\uFEFF{\"jsonrpc\":\"2.0\",\"id\":1.5,\"method\":\"ping\"}"), request);
+        assertEquals(1.5, JsonParser.parseObject((String) fractional.getEntity()).get("id"));
+        Response empty = resource.rpc(bytes("[]"), request);
+        assertEquals(-32600L, ((Map<String, Object>) JsonParser.parseObject((String) empty.getEntity()).get("error")).get("code"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void readsNumbersAndBooleansSentAsStringsAndRejectsOtherTypes() {
+        Response ok = resource.rpc(bytes("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":"
+                + "{\"name\":\"search_operations\",\"arguments\":{\"q\":\"ping\",\"limit\":\"1\",\"deprecated\":\"false\"}}}"), request);
+        Map<String, Object> okMap = JsonParser.parseObject((String) ok.getEntity());
+        assertTrue(String.valueOf(okMap), okMap.containsKey("result"));
+        Response bad = resource.rpc(bytes("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":"
+                + "{\"name\":\"search_operations\",\"arguments\":{\"limit\":\"many\"}}}"), request);
+        Map<String, Object> err = (Map<String, Object>) JsonParser.parseObject((String) bad.getEntity()).get("error");
+        assertEquals(-32602L, err.get("code"));
+        assertTrue(String.valueOf(err.get("message")).contains("limit"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void anExceptionInAToolIsAJsonRpcErrorNotAnHttp500() {
+        when(catalog.current(any())).thenThrow(new IllegalStateException("boom"));
+        Response r = resource.rpc(bytes("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":"
+                + "{\"name\":\"search_operations\",\"arguments\":{}}}"), request);
+        assertEquals(200, r.getStatus());
+        Map<String, Object> err = (Map<String, Object>) JsonParser.parseObject((String) r.getEntity()).get("error");
+        assertEquals(-32603L, err.get("code"));
+    }
+
+    @Test
     @SuppressWarnings("unchecked")
     public void supportsLifecycleToolsListRoleFilteringAndToolCalls() {
         Response init = resource.rpc(bytes("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}"), request);

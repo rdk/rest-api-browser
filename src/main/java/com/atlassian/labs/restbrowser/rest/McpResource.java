@@ -63,6 +63,8 @@ import static com.atlassian.labs.restbrowser.rest.McpProtocolCatalog.strArg;
 @LicensedOnly
 public class McpResource {
 
+    private static final org.slf4j.Logger LOGGER = org.slf4j.LoggerFactory.getLogger(McpResource.class);
+
     static final String PROTOCOL_VERSION = McpProtocolCatalog.PROTOCOL_VERSION;
     static final int MAX_RPC_BODY_BYTES = McpProtocolCatalog.MAX_RPC_BODY_BYTES;
 
@@ -138,45 +140,86 @@ public class McpResource {
         } catch (IOException e) {
             return rpcErrorResponse(null, -32700, "Parse error: unable to read request body");
         }
+        if (raw != null && raw.startsWith("\uFEFF")) {
+            raw = raw.substring(1);
+        }
         if (raw == null || raw.isBlank()) {
             return rpcErrorResponse(null, -32600, "Invalid Request: empty JSON-RPC payload");
         }
 
-        Map<String, Object> req;
+        Object parsed;
         try {
-            req = JsonParser.parseObject(raw);
+            parsed = JsonParser.parse(raw);
         } catch (IllegalArgumentException e) {
             return rpcErrorResponse(null, -32700, "Parse error: malformed JSON");
         }
 
+        UserKey user = RestAuth.remoteUser(userManager, request);
+        boolean sysadmin = RestAuth.isSystemAdmin(userManager, user);
+        if (!(parsed instanceof java.util.List<?> batch)) {
+            return dispatch(parsed, sysadmin, request);
+        }
+        // a JSON-RPC batch (protocol 2025-03-26): one answer per request, none for notifications and responses
+        if (batch.isEmpty()) {
+            return rpcErrorResponse(null, -32600, "Invalid Request: empty batch");
+        }
+        StringBuilder out = new StringBuilder("[");
+        for (Object message : batch) {
+            Response one = dispatch(message, sysadmin, request);
+            if (one.getEntity() != null) {
+                out.append(out.length() > 1 ? "," : "").append(one.getEntity());
+            }
+        }
+        if (out.length() == 1) {
+            return Response.accepted().header("Cache-Control", "no-store").build();
+        }
+        return Response.ok(out.append(']').toString(), RestAuth.JSON_MEDIA_TYPE).header("Cache-Control", "no-store").build();
+    }
+
+    /** Answers one JSON-RPC message: a request (an answer), a notification or a response from the client (none). */
+    private Response dispatch(Object message, boolean sysadmin, HttpServletRequest request) {
+        if (!(message instanceof Map<?, ?> rawReq)) {
+            return rpcErrorResponse(null, -32600, "Invalid Request: expected a JSON-RPC object");
+        }
+        @SuppressWarnings("unchecked")
+        Map<String, Object> req = (Map<String, Object>) rawReq;
         Object id = req.get("id");
         Object rawMethod = req.get("method");
+        if (rawMethod == null && (req.containsKey("result") || req.containsKey("error"))) {
+            return Response.accepted().header("Cache-Control", "no-store").build();   // a client's response: nothing to say
+        }
         if (!(rawMethod instanceof String method) || method.isBlank()) {
             return rpcErrorResponse(id, -32600, "Invalid Request: missing method");
         }
-
-        if (id == null && method.startsWith("notifications/")) {
+        if (!req.containsKey("id")) {
+            // a notification: never answered (JSON-RPC 2.0), and nothing this server does is worth doing unasked
             return Response.accepted().header("Cache-Control", "no-store").build();
         }
-
-        UserKey user = RestAuth.remoteUser(userManager, request);
-        boolean sysadmin = RestAuth.isSystemAdmin(userManager, user);
-
-        return switch (method) {
-            case "initialize" -> rpcResultResponse(id,
-                    McpProtocolCatalog.buildInitializeResult(sysadmin, LocalBeans.pluginVersion(pluginAccessor)));
-            case "ping" -> rpcResultResponse(id, "{}");
-            case "tools/list" -> rpcResultResponse(id, McpProtocolCatalog.buildToolsList(sysadmin));
-            case "tools/call" -> handleToolCall(id, req.get("params"), sysadmin, request);
-            case "resources/list" -> rpcResultResponse(id, McpProtocolCatalog.buildResourcesList(sysadmin));
-            case "resources/templates/list" -> rpcResultResponse(id,
-                    McpProtocolCatalog.buildResourceTemplatesList(sysadmin));
-            case "resources/read" -> handleResourceRead(id, req.get("params"), sysadmin, request);
-            case "prompts/list" -> rpcResultResponse(id,
-                    McpProtocolCatalog.buildPromptsList(sysadmin, sysadmin && LocalBeans.isLiveScalpelEnabled(pluginAccessor)));
-            case "prompts/get" -> McpProtocolCatalog.renderPromptGet(id, req.get("params"), sysadmin, canonicalOrRelativeBase());
-            default -> rpcErrorResponse(id, -32601, "Method not found: " + method);
-        };
+        if (!(id instanceof String) && !(id instanceof Number)) {
+            return rpcErrorResponse(null, -32600, "Invalid Request: id must be a string or a number");
+        }
+        try {
+            return switch (method) {
+                case "initialize" -> rpcResultResponse(id,
+                        McpProtocolCatalog.buildInitializeResult(sysadmin, LocalBeans.pluginVersion(pluginAccessor)));
+                case "ping" -> rpcResultResponse(id, "{}");
+                case "tools/list" -> rpcResultResponse(id, McpProtocolCatalog.buildToolsList(sysadmin));
+                case "tools/call" -> handleToolCall(id, req.get("params"), sysadmin, request);
+                case "resources/list" -> rpcResultResponse(id, McpProtocolCatalog.buildResourcesList(sysadmin));
+                case "resources/templates/list" -> rpcResultResponse(id,
+                        McpProtocolCatalog.buildResourceTemplatesList(sysadmin));
+                case "resources/read" -> handleResourceRead(id, req.get("params"), sysadmin, request);
+                case "prompts/list" -> rpcResultResponse(id,
+                        McpProtocolCatalog.buildPromptsList(sysadmin, sysadmin && LocalBeans.isLiveScalpelEnabled(pluginAccessor)));
+                case "prompts/get" -> McpProtocolCatalog.renderPromptGet(id, req.get("params"), sysadmin, canonicalOrRelativeBase());
+                default -> rpcErrorResponse(id, -32601, "Method not found: " + method);
+            };
+        } catch (McpProtocolCatalog.InvalidArgument e) {
+            return rpcErrorResponse(id, -32602, "Invalid params: " + e.getMessage());
+        } catch (RuntimeException | LinkageError e) {
+            LOGGER.warn("MCP {} failed", method, e);
+            return rpcErrorResponse(id, -32603, "Internal error: " + e.getClass().getSimpleName());
+        }
     }
 
     private Response handleToolCall(Object id, Object rawParams, boolean sysadmin, HttpServletRequest request) {
@@ -201,7 +244,8 @@ public class McpResource {
                         strArg(args, "q"), strArg(args, "method"), strArg(args, "path"),
                         strArg(args, "module"), strArg(args, "plugin"), strArg(args, "access"),
                         boolObjArg(args, "deprecated"), strArg(args, "usesClass"),
-                        intArg(args, "limit", 30), intArg(args, "offset", 0), false);
+                        intArg(args, "limit", 30), intArg(args, "offset", 0),
+                        "full".equalsIgnoreCase(strArg(args, "fields")));
                 String text = "markdown".equalsIgnoreCase(strArg(args, "format"))
                         ? CatalogQuery.searchMarkdown(snap, filter)
                         : CatalogQuery.searchJson(snap, filter);
@@ -226,7 +270,8 @@ public class McpResource {
             }
             case "export_module_openapi" -> {
                 String module = strArg(args, "module");
-                if (module == null || module.isBlank()) {
+                module = module == null ? null : module.trim();
+                if (module == null || module.isEmpty()) {
                     yield rpcToolResult(id, new Result(400, "{\"error\":\"missing-module\",\"hint\":\"Pass module key.\"}"), maxChars);
                 }
                 String spec = exportModuleOpenApiJson(module, sysadmin,
@@ -335,7 +380,7 @@ public class McpResource {
                 maybeTouchCatalog(args, request);
                 boolean domain = "domain".equalsIgnoreCase(strArg(args, "preset"));
                 yield source.traverseGraph(strArg(args, "op"), strArg(args, "class"), longArg(args, "fromBundle", -1L),
-                        intArg(args, "depth", 2), intArg(args, "maxNodes", 30),
+                        intArg(args, "depth", 1), intArg(args, "maxNodes", 30),
                         !domain && boolArg(args, "includeJdk", false),
                         domain || boolArg(args, "excludeLibraries", false),
                         strArg(args, "packagePrefix"), boolArg(args, "includeSources", false),
@@ -404,7 +449,8 @@ public class McpResource {
                                            HttpServletRequest request) {
         CatalogSnapshot snap = catalog.current(request.getServletContext());
         boolean withSchemas = sysadmin && includeSchemas;
-        return OpenApiExporter.moduleSpecJson(snap, module,
+        schemaDepth = schemaDepth <= 0 ? 2 : schemaDepth;   // as GET /catalog/openapi
+        return OpenApiExporter.moduleSpecJson(snap, module.trim(),
                 applicationProperties.getBaseUrl(UrlMode.RELATIVE),
                 withSchemas, schemaDepth, withSchemas ? source : null);
     }
@@ -503,7 +549,12 @@ public class McpResource {
         return rpcErrorResponse(id, -32002, "Resource not found: " + uri);
     }
 
-    private static boolean isCrossOriginCookiePost(HttpServletRequest request) {
+    /**
+     * Whether a cookie POST comes from another origin: its {@code Origin} is neither the request's own origin nor the
+     * product's configured base URL's. The second matters behind a proxy that ends TLS: the request then looks like
+     * {@code http://host:8080} to the product while the browser's page is {@code https://host}.
+     */
+    private boolean isCrossOriginCookiePost(HttpServletRequest request) {
         if (request == null || RestAuth.xsrfHeader(request)) {
             return false;
         }
@@ -512,25 +563,43 @@ public class McpResource {
             return false;
         }
         String origin = request.getHeader("Origin");
-        if (origin == null || origin.isBlank() || "null".equalsIgnoreCase(origin.trim())) {
-            return origin != null && "null".equalsIgnoreCase(origin.trim());
+        if (origin == null || origin.isBlank()) {
+            return false;
         }
+        if ("null".equalsIgnoreCase(origin.trim())) {
+            return true;
+        }
+        URI u;
         try {
-            URI u = URI.create(origin.trim());
-            String originHost = u.getHost();
-            String serverHost = request.getServerName();
-            if (originHost == null || serverHost == null || !originHost.equalsIgnoreCase(serverHost)) {
-                return true;
-            }
-            if (u.getScheme() != null && !u.getScheme().equalsIgnoreCase(request.getScheme())) {
-                return true;
-            }
-            int op = effectivePort(u.getScheme(), u.getPort());
-            int sp = effectivePort(request.getScheme(), request.getServerPort());
-            return op > 0 && sp > 0 && op != sp;
+            u = URI.create(origin.trim());
         } catch (IllegalArgumentException e) {
             return true;
         }
+        if (sameOrigin(u, request.getScheme(), request.getServerName(), request.getServerPort())) {
+            return false;
+        }
+        String base = applicationProperties == null ? null : applicationProperties.getBaseUrl(UrlMode.CANONICAL);
+        if (base != null && !base.isBlank()) {
+            try {
+                URI b = URI.create(base.trim());
+                return !sameOrigin(u, b.getScheme(), b.getHost(), b.getPort());
+            } catch (IllegalArgumentException ignored) {
+                // a base URL that is not a URI: only the request's own origin counts
+            }
+        }
+        return true;
+    }
+
+    private static boolean sameOrigin(URI origin, String scheme, String host, int port) {
+        if (origin.getHost() == null || host == null || !origin.getHost().equalsIgnoreCase(host)) {
+            return false;
+        }
+        if (origin.getScheme() == null || scheme == null || !origin.getScheme().equalsIgnoreCase(scheme)) {
+            return false;
+        }
+        int op = effectivePort(origin.getScheme(), origin.getPort());
+        int sp = effectivePort(scheme, port);
+        return op <= 0 || sp <= 0 || op == sp;
     }
 
     private static int effectivePort(String scheme, int port) {

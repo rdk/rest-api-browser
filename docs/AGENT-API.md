@@ -69,7 +69,7 @@ All `/code/*` endpoints require a **system administrator** (`@SystemAdminOnly`).
 
 ## Built-in Read-Only MCP Server (`POST /rest/restbrowser/1/mcp`)
 
-[`McpResource.java`](../src/main/java/com/atlassian/labs/restbrowser/rest/McpResource.java) implements MCP Streamable HTTP JSON-RPC 2.0 (`protocolVersion`: `"2025-03-26"`), advertising `tools`, `resources`, and `prompts` capabilities and handling `initialize`, `notifications/*`, `ping`, `tools/list`, `tools/call`, `resources/list`, `resources/templates/list`, `resources/read`, `prompts/list`, and `prompts/get` (`GET /mcp` returns `405` with `Allow: POST`). Every tool sets `readOnlyHint: true`, `destructiveHint: false`, and `idempotentHint: true`. The `initialize` result's `instructions` (under 1,500 characters) route each question family to its tool for system administrators, and name only the 4 catalog tools for licensed users; each tool description reads "Use when …; not for …; returns …".
+[`McpResource.java`](../src/main/java/com/atlassian/labs/restbrowser/rest/McpResource.java) implements MCP Streamable HTTP JSON-RPC 2.0 (`protocolVersion`: `"2025-03-26"`), advertising `tools`, `resources`, and `prompts` capabilities and handling `initialize`, `notifications/*`, `ping`, `tools/list`, `tools/call`, `resources/list`, `resources/templates/list`, `resources/read`, `prompts/list`, and `prompts/get` (`GET /mcp` returns `405` with `Allow: POST`). A JSON-RPC batch gets one answer per request in an array; notifications (no `id`) and responses from the client get `202` and no body. A tool argument of the wrong type is `-32602` naming it (numbers and booleans sent as strings, such as `"limit":"5"`, are read as such); a failure inside a tool is `-32603`, never an HTTP error. A cookie `POST` (no `Authorization`) must come from the request's own origin or the product's base URL's. Every tool sets `readOnlyHint: true`, `destructiveHint: false`, and `idempotentHint: true`. The `initialize` result's `instructions` (under 1,500 characters) route each question family to its tool for system administrators, and name only the 4 catalog tools for licensed users; each tool description reads "Use when …; not for …; returns …".
 
 ### MCP Client Configuration
 
@@ -91,7 +91,7 @@ All `/code/*` endpoints require a **system administrator** (`@SystemAdminOnly`).
 All 21 tools accept an optional `maxChars` integer (`200..200000`) to cap returned text/Markdown payloads cleanly at a line boundary.
 
 - **Licensed users (4 tools)**:
-  - `search_operations` — search indexed operations (`q`, `method`, `path`, `module`, `plugin`, `access`, `deprecated`, `usesClass`, `limit`, `offset`, `format`, `maxChars`)
+  - `search_operations` — search indexed operations (`q`, `method`, `path`, `module`, `plugin`, `access`, `deprecated`, `usesClass`, `limit`, `offset`, `fields`, `format`, `maxChars`)
   - `resolve_url` — match a concrete URL against JAX-RS URI templates (`url`, `method`, `limit`, `format`, `maxChars`)
   - `get_catalog_summary` — retrieve current catalog hash, build progress, and modules (`format=json|brief`, `top`, `maxChars`)
   - `export_module_openapi` — generate OpenAPI 3.1.0 JSON for one module (`module`, `includeSchemas`, `schemaDepth`, `maxChars`)

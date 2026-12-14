@@ -245,7 +245,8 @@ final class McpProtocolCatalog {
                         Map.entry("q", "string"), Map.entry("method", "string"), Map.entry("path", "string"),
                         Map.entry("module", "string"), Map.entry("plugin", "string"), Map.entry("access", "string"),
                         Map.entry("deprecated", "boolean"), Map.entry("usesClass", "string"),
-                        Map.entry("limit", "integer"), Map.entry("offset", "integer"), Map.entry("format", "string")),
+                        Map.entry("limit", "integer"), Map.entry("offset", "integer"), Map.entry("fields", "string"),
+                        Map.entry("format", "string")),
                 List.of());
         tool(j, "resolve_url", "Use when you have a concrete URL (full or /rest/...) and need the operation that serves it; not for keyword search (search_operations). Returns matching operation keys and the extracted pathParams.",
                 Map.of("url", "string", "method", "string", "limit", "integer", "format", "string"),
@@ -425,10 +426,19 @@ final class McpProtocolCatalog {
         j.name("id");
         if (id == null) {
             j.value((String) null);
-        } else if (id instanceof Number n) {
+        } else if (id instanceof Long n) {
             j.value(n.longValue());
+        } else if (id instanceof Number n) {
+            j.raw(Double.toString(n.doubleValue()));   // echoed as sent, not truncated
         } else {
             j.value(String.valueOf(id));
+        }
+    }
+
+    /** A tool argument of the wrong type: answered as JSON-RPC -32602, naming the argument. */
+    static final class InvalidArgument extends IllegalArgumentException {
+        InvalidArgument(String key, String expected) {
+            super("argument '" + key + "' must be " + expected);
         }
     }
 
@@ -441,33 +451,73 @@ final class McpProtocolCatalog {
         return s == null || s.isBlank() ? fallback : s;
     }
 
-    static int intArg(Map<String, Object> args, String key, int fallback) {
+    /**
+     * A whole number: a JSON integer, a number without a fraction, or a string holding one ({@code "5"}, as many model
+     * clients send). Anything else is an {@link InvalidArgument}, never silently the default.
+     */
+    static Long whole(Map<String, Object> args, String key) {
         Object v = args.get(key);
-        return v instanceof Number n ? n.intValue() : fallback;
+        if (v == null) {
+            return null;
+        }
+        if (v instanceof Long l) {
+            return l;
+        }
+        if (v instanceof Double d && Double.isFinite(d) && d == Math.rint(d) && Math.abs(d) <= Long.MAX_VALUE) {
+            return d.longValue();
+        }
+        if (v instanceof String s) {
+            try {
+                return Long.parseLong(s.trim());
+            } catch (NumberFormatException ignored) {
+                // falls through to the error below
+            }
+        }
+        throw new InvalidArgument(key, "an integer");
+    }
+
+    static int intArg(Map<String, Object> args, String key, int fallback) {
+        Integer v = intObjArg(args, key);
+        return v == null ? fallback : v;
     }
 
     static Integer intObjArg(Map<String, Object> args, String key) {
-        Object v = args.get(key);
-        return v instanceof Number n ? n.intValue() : null;
+        Long v = whole(args, key);
+        if (v == null) {
+            return null;
+        }
+        if (v < Integer.MIN_VALUE || v > Integer.MAX_VALUE) {
+            throw new InvalidArgument(key, "an integer in int range");
+        }
+        return v.intValue();
     }
 
     static long longArg(Map<String, Object> args, String key, long fallback) {
-        Object v = args.get(key);
-        return v instanceof Number n ? n.longValue() : fallback;
+        Long v = whole(args, key);
+        return v == null ? fallback : v;
     }
 
     static Long longObjArg(Map<String, Object> args, String key) {
-        Object v = args.get(key);
-        return v instanceof Number n ? n.longValue() : null;
+        return whole(args, key);
     }
 
     static boolean boolArg(Map<String, Object> args, String key, boolean fallback) {
-        Object v = args.get(key);
-        return v instanceof Boolean b ? b : fallback;
+        Boolean v = boolObjArg(args, key);
+        return v == null ? fallback : v;
     }
 
+    /** A boolean, or the string {@code "true"}/{@code "false"}; anything else is an {@link InvalidArgument}. */
     static Boolean boolObjArg(Map<String, Object> args, String key) {
         Object v = args.get(key);
-        return v instanceof Boolean b ? b : null;
+        if (v == null) {
+            return null;
+        }
+        if (v instanceof Boolean b) {
+            return b;
+        }
+        if (v instanceof String s && (s.trim().equalsIgnoreCase("true") || s.trim().equalsIgnoreCase("false"))) {
+            return Boolean.parseBoolean(s.trim());
+        }
+        throw new InvalidArgument(key, "true or false");
     }
 }
