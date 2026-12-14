@@ -344,9 +344,7 @@
   border-radius: 11px;
   background: var(--rab-grad-brand);
   color: var(--rab-on-brand);
-  box-shadow: var(--rab-welcome-icon-shadow,
-    0 6px 20px color-mix(in srgb, var(--rab-brand) 34%, transparent),
-    inset 0 1px 0 color-mix(in srgb, #fff 24%, transparent));
+  box-shadow: var(--rab-welcome-icon-shadow, var(--rab-shadow-welcome-icon));
   flex: none;
 }
 .rab-n-welcome h2 {

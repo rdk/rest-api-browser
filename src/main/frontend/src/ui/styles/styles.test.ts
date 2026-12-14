@@ -1,10 +1,20 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 const readStyle = (name: string) => readFileSync(new URL(`./${name}`, import.meta.url), 'utf8');
 const stripComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, '');
 
 describe('ui/styles', () => {
+  it('takes colours from tokens: outside tokens.css and skins.css a literal is only a design token fallback', () => {
+    const names = readdirSync(new URL('./', import.meta.url), { recursive: true, encoding: 'utf8' })
+      .filter((f) => f.endsWith('.css') && f !== 'tokens.css' && f !== 'skins.css');
+    expect(names).toContain('layout.css');
+    for (const name of names) {
+      const css = stripComments(readStyle(name)).replace(/var\(--ds-[\w-]+,\s*#[0-9a-fA-F]{3,8}\)/g, '');
+      expect(css.match(/#[0-9a-fA-F]{3,8}\b|rgba?\(/g), name).toBeNull();
+    }
+  });
+
   it('hides modal title-bar tabstrip scrollbars and avoids negative-bottom overhang', () => {
     const css = stripComments(readStyle('source-dialog.css'));
 
