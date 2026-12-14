@@ -133,6 +133,17 @@ final class ClassFileDescriptorParser {
      * ({@code Ljava/util/List<Lcom/example/Foo;>;}) and parameterized member types ({@code LOuter<TT;>.Inner;}).
      */
     static void extractSignatureOrDescriptorClasses(String descriptor, Set<String> out) {
+        extractSignatureOrDescriptorClasses(descriptor, out, 0);
+    }
+
+    /**
+     * Type arguments deeper than this are skipped, not parsed: each level recurses once, and a crafted signature with
+     * thousands of nested {@code <} would otherwise end in a {@link StackOverflowError} that no handler catches.
+     * Real signatures stay far below it.
+     */
+    static final int MAX_TYPE_ARGUMENT_DEPTH = 32;
+
+    private static void extractSignatureOrDescriptorClasses(String descriptor, Set<String> out, int level) {
         int len = descriptor.length();
         for (int i = 0; i < len; i++) {
             if (descriptor.charAt(i) != 'L') {
@@ -168,8 +179,8 @@ final class ClassFileDescriptorParser {
                         valid = false;
                         break;
                     }
-                    if (cur - 1 > argStart) {
-                        extractSignatureOrDescriptorClasses(descriptor.substring(argStart, cur - 1), out);
+                    if (cur - 1 > argStart && level < MAX_TYPE_ARGUMENT_DEPTH) {
+                        extractSignatureOrDescriptorClasses(descriptor.substring(argStart, cur - 1), out, level + 1);
                     }
                     // Continue after '>'; next char may be ';' or '.MemberClass'
                     if (cur < len && descriptor.charAt(cur) == '.') {
