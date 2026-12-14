@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  clearDetails, DetailsError, fetchClassInfo, fetchDetails, fetchPluginInfo, fetchSource,
+  clearDetails, DetailsError, fetchClassInfo, fetchDetails, fetchOperationSchema, fetchPluginInfo, fetchSource,
   forgetDetails, forgetSource, isError, peekDetails, peekSource, shortJava, type BundleInfo,
 } from './details';
 
@@ -259,5 +259,45 @@ describe('details second review', () => {
     await expect(fetchPluginInfo('/jira', 'bad.plugin', answer('{}'))).rejects.toMatchObject({
       reason: 'not-plugin-info',
     });
+  });
+});
+
+describe('fetchOperationSchema', () => {
+  it('asks /code/schema with an example, keeps it as the server wrote it, and caches the answer', async () => {
+    clearDetails();
+    const urls: string[] = [];
+    const text = '{"format":1,"key":"k","requestBody":{"javaType":"a.B","example":{"id":12345678901234567890,"rate":1.0,"n":"x\\u00e9"}}}';
+    const fetchFn = (async (url: string) => {
+      urls.push(url);
+      return new Response(text, { status: 200 });
+    }) as unknown as typeof fetch;
+    const info = await fetchOperationSchema('/jira', 'p:m:GET:x', 3, fetchFn);
+    expect(urls).toEqual(['/jira/rest/restbrowser/1/code/schema?op=p%3Am%3AGET%3Ax&depth=3&includeExample=true']);
+    expect(info.requestBody?.javaType).toBe('a.B');
+    // a parse and JSON.stringify would give 12345678901234567000 and 1
+    expect(info.requestBody?.exampleText).toBe('{\n  "id": 12345678901234567890,\n  "rate": 1.0,\n  "n": "x\\u00e9"\n}');
+    expect(await fetchOperationSchema('/jira', 'p:m:GET:x', 3, fetchFn)).toBe(info);
+    expect(urls).toHaveLength(1);
+  });
+
+  it('a string example stays as it is; no example, no text', async () => {
+    clearDetails();
+    const str = await fetchOperationSchema('', 'a', 3, answer('{"format":1,"requestBody":{"example":"plain"}}'));
+    expect(str.requestBody?.example).toBe('plain');
+    expect(str.requestBody?.exampleText).toBeUndefined();
+    const none = await fetchOperationSchema('', 'b', 3, answer('{"format":1,"requestBody":{"javaType":"a.B"}}'));
+    expect(none.requestBody?.exampleText).toBeUndefined();
+  });
+
+  it('says why it failed, does not keep the failure, and takes a login answer for an expired session', async () => {
+    clearDetails();
+    await expect(fetchOperationSchema('', 'a', 3, answer('{"error":"system-admin-only"}', { status: 403 })))
+      .rejects.toMatchObject({ status: 403, reason: 'system-admin-only' });
+    await expect(fetchOperationSchema('', 'a', 3, answer('<html>', { status: 200 })))
+      .rejects.toMatchObject({ reason: 'not-schema' });
+    await expect(fetchOperationSchema('', 'a', 3, answer('', { status: 401 })))
+      .rejects.toMatchObject({ reason: 'session-expired' });
+    const ok = await fetchOperationSchema('', 'a', 3, answer('{"format":1}'));
+    expect(ok.format).toBe(1);
   });
 });

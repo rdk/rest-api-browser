@@ -210,6 +210,9 @@ export function linesText(model: LineModel, max = FORMAT_MAX): string | null {
   return model.lines.map((l) => (indents[l.depth] ??= '  '.repeat(l.depth)) + l.text).join('\n');
 }
 
+/** A string token as written (quotes and escapes included), decoded. */
+const name = (key: string) => (!key.includes('\\') ? key.slice(1, -1) : (JSON.parse(key) as string));
+
 /**
  * The text with the values of the members `hide` picks replaced by `mask` (a JSON string, quotes included), everything
  * else as written. A string value is hidden when `hide` picks its name; any other value (a number, an array, an
@@ -224,7 +227,6 @@ export function maskJson(
   const cuts: [number, number][] = [];
   let depth = 0;
   let hidden: { from: number; depth: number } | null = null;   // the container being hidden whole
-  const name = (key: string) => (!key.includes('\\') ? key.slice(1, -1) : (JSON.parse(key) as string));   // a string token as written, decoded
   const ok = runJob(scanner(text, {
     value: (key, raw, start, end) => {
       if (hidden || key === null || raw === 'null') return;
@@ -251,6 +253,40 @@ export function maskJson(
     last = to;
   }
   return { text: out + text.slice(last), masked: cuts.length };
+}
+
+/**
+ * The value at a path of member names (["requestBody", "example"]) exactly as written in the text: numbers past what a
+ * double holds, 1.0 and escapes stay as they are, which a parse and JSON.stringify would change. The first of
+ * duplicate members; null when the text is not JSON or has no such member.
+ */
+export function jsonValueText(text: string, path: readonly string[]): string | null {
+  if (!path.length) return null;
+  const onPath: boolean[] = [];   // per open container: whether it is on the path so far
+  let found: string | null = null;
+  let from = -1;
+  let fromDepth = -1;
+  const isTarget = (key: string | null) => found === null && from < 0 && key !== null
+    && onPath.length === path.length && onPath[onPath.length - 1] && name(key) === path[path.length - 1];
+  const ok = runJob(scanner(text, {
+    value: (key, raw) => {
+      if (isTarget(key)) found = raw;
+    },
+    open: (key, _bracket, start) => {
+      if (isTarget(key)) {
+        from = start;
+        fromDepth = onPath.length + 1;
+      }
+      const k = onPath.length;
+      onPath.push(k === 0 || (onPath[k - 1] && key !== null && k <= path.length && name(key) === path[k - 1]));
+    },
+    close: (_bracket, end) => {
+      if (found === null && onPath.length === fromDepth) found = text.slice(from, end);
+      onPath.pop();
+    },
+    comma: () => undefined,
+  }));
+  return ok ? found : null;
 }
 
 /** Visible line indices of a foldable line model, skipping collapsed container interiors. */

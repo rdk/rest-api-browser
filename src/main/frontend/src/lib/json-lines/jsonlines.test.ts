@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildLines, find, formatJson, maskJson, visibleLines } from '.';
+import { buildLines, find, formatJson, jsonValueText, maskJson, visibleLines } from '.';
 
 const texts = (t: string) => buildLines(t)!.lines.map((l) => '  '.repeat(l.depth) + l.text);
 
@@ -165,5 +165,25 @@ describe('maskJson second review', () => {
       text: '{"secret": "*", "arr": "*", "ok": 1}',
       masked: 2,
     });
+  });
+});
+
+describe('jsonValueText', () => {
+  it('gives the value at a member path exactly as written, the first of duplicates', () => {
+    const text = '{"a":{"b":[1, 2.50],"c":{"d":1e400}},"b":"top","a2":{"b":0},"e":"\\u00e9","e":2}';
+    expect(jsonValueText(text, ['a', 'b'])).toBe('[1, 2.50]');
+    expect(jsonValueText(text, ['a', 'c'])).toBe('{"d":1e400}');
+    expect(jsonValueText(text, ['a', 'c', 'd'])).toBe('1e400');
+    expect(jsonValueText(text, ['b'])).toBe('"top"');
+    expect(jsonValueText(text, ['e'])).toBe('"\\u00e9"');
+    expect(jsonValueText('{"x\\u0041":{"y":{}}}', ['xA', 'y'])).toBe('{}');
+  });
+
+  it('is null for a missing member, a path through an array, or text that is not JSON', () => {
+    expect(jsonValueText('{"a":{"b":1}}', ['a', 'c'])).toBeNull();
+    expect(jsonValueText('{"a":{"b":1}}', ['b'])).toBeNull();
+    expect(jsonValueText('{"a":[{"b":1}]}', ['a', 'b'])).toBeNull();
+    expect(jsonValueText('{"a":', ['a'])).toBeNull();
+    expect(jsonValueText('{"a":1}', [])).toBeNull();
   });
 });

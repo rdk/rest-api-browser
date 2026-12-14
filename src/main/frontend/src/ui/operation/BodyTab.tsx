@@ -91,7 +91,7 @@ export function BodyTab({ baseUrl = '', sysadmin = false, op, values, onValues, 
         setFormatNote('No example payload available for this endpoint');
         return;
       }
-      const nextBody = typeof ex === 'string' ? ex : JSON.stringify(ex, null, 2);
+      const nextBody = typeof ex === 'string' ? ex : (info.requestBody?.exampleText ?? JSON.stringify(ex, null, 2));
       const cur = latestRef.current.values;
       if (nextBody !== (cur.body ?? '')) {
         preserveNoteRef.current = true;

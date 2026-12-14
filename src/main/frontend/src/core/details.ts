@@ -1,3 +1,4 @@
+import { formatJson, jsonValueText } from '../lib/json-lines';
 import { isLoginAnswer } from './catalog';
 export { shortJava } from '../lib/java-source/javatypes';
 
@@ -148,6 +149,8 @@ export interface SchemaPart {
   truncated?: boolean;
   schema?: unknown;
   example?: unknown;
+  /** The example as the server wrote it, two spaces per level (numbers past a double's precision kept); not sent. */
+  exampleText?: string;
 }
 
 export interface OperationSchemaInfo {
@@ -264,9 +267,10 @@ export function fetchPluginInfo(
     if (isLoginAnswer(res, true)) {
       throw new DetailsError(401, 'session-expired', 'Your session has expired: reload the page to log in again.');
     }
+    const text = await res.text();
     let body: unknown;
     try {
-      body = JSON.parse(await res.text());
+      body = JSON.parse(text);
     } catch {
       body = undefined;
     }
@@ -317,9 +321,10 @@ export function fetchClassInfo(
     if (isLoginAnswer(res, true)) {
       throw new DetailsError(401, 'session-expired', 'Your session has expired: reload the page to log in again.');
     }
+    const text = await res.text();
     let body: unknown;
     try {
-      body = JSON.parse(await res.text());
+      body = JSON.parse(text);
     } catch {
       body = undefined;
     }
@@ -383,9 +388,10 @@ export function fetchSource(
     if (isLoginAnswer(res, true)) {
       throw new DetailsError(401, 'session-expired', 'Your session has expired: reload the page to log in again.');
     }
+    const text = await res.text();
     let body: unknown;
     try {
-      body = JSON.parse(await res.text());
+      body = JSON.parse(text);
     } catch {
       body = undefined;
     }
@@ -479,9 +485,10 @@ export function fetchDetails(baseUrl: string, key: string, fetchFn: typeof fetch
     if (isLoginAnswer(res, true)) {
       throw new DetailsError(401, 'session-expired', 'Your session has expired: reload the page to log in again.');
     }
+    const text = await res.text();
     let body: unknown;
     try {
-      body = JSON.parse(await res.text());
+      body = JSON.parse(text);
     } catch {
       body = undefined;
     }
@@ -539,9 +546,10 @@ export function fetchOperationSchema(
     if (isLoginAnswer(res, true)) {
       throw new DetailsError(401, 'session-expired', 'Your session has expired: reload the page to log in again.');
     }
+    const text = await res.text();
     let body: unknown;
     try {
-      body = JSON.parse(await res.text());
+      body = JSON.parse(text);
     } catch {
       body = undefined;
     }
@@ -552,7 +560,13 @@ export function fetchOperationSchema(
     if (!isObject(body) || typeof body.format !== 'number') {
       throw new DetailsError(res.status, 'not-schema', 'The server answered with something other than a DTO schema.');
     }
-    return body as unknown as OperationSchemaInfo;
+    const info = body as unknown as OperationSchemaInfo;
+    const part = info.requestBody;
+    if (isObject(part) && part.example !== undefined && typeof part.example !== 'string') {
+      const raw = jsonValueText(text, ['requestBody', 'example']);
+      if (raw !== null) part.exampleText = formatJson(raw) ?? raw;
+    }
+    return info;
   })();
   lruTouch(schemaCache, cacheKey, p, CACHE_SIZE);
   p.catch(() => schemaCache.get(cacheKey) === p && schemaCache.delete(cacheKey));

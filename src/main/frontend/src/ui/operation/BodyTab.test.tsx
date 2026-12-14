@@ -8,7 +8,8 @@ import { clearEscapeStack } from '../../lib/overlay';
 import { BodyTab } from './BodyTab';
 import { unmountAll } from '../testing';
 
-const waitUntil = async (fn: () => boolean, ms = 500) => {
+// generous: the whole suite runs in parallel, and a slow moment must not fail a test (it returns as soon as fn holds)
+const waitUntil = async (fn: () => boolean, ms = 3000) => {
   const end = Date.now() + ms;
   while (Date.now() < end && !fn()) {
     await new Promise((r) => setTimeout(r, 10));
