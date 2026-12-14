@@ -47,14 +47,22 @@ public final class CfrEngine implements DecompilerEngine {
         String raw = invokeCfr(input.loader(), internalPath, input.primaryBytes(), methodName);
         String cleaned = DecompilerEngine.cleanSource(raw, DEFAULT_MAX_SOURCE);
         if (methodName != null && !methodName.isBlank()) {
-            // CFR emits an empty class shell (`package ...; class Foo {}`) when methodname misses.
-            if (cleaned == null || SourceMethodExtractor.findMethodLine(cleaned, methodName, overloadParams) == 0) {
+            // CFR's methodname option keeps every overload in a class shell; pick the overload the same way
+            // Vineflower's path does, so both engines answer scope=method alike.
+            String extracted = SourceMethodExtractor.extractMethod(cleaned, methodName, overloadParams);
+            if (extracted == null) {
+                // CFR emits an empty class shell (`package ...; class Foo {}`) when methodname misses
+                // (a constructor, a method of a nested class): read the whole class.
                 String fullRaw = invokeCfr(input.loader(), internalPath, input.primaryBytes(), null);
                 String fullClean = DecompilerEngine.cleanSource(fullRaw, DEFAULT_MAX_SOURCE);
                 if (fullClean != null) {
-                    return new DecompileOutput(fullClean, DecompilerEngine.detectSourceWarnings(fullClean));
+                    extracted = SourceMethodExtractor.extractMethod(fullClean, methodName, overloadParams);
+                    cleaned = extracted != null ? extracted : fullClean;
                 }
+            } else {
+                cleaned = extracted;
             }
+            cleaned = DecompilerEngine.cleanSource(cleaned, DEFAULT_MAX_SOURCE);
         }
         return new DecompileOutput(cleaned, DecompilerEngine.detectSourceWarnings(cleaned));
     }
