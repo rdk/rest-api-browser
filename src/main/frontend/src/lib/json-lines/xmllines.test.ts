@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { buildLines, linesJob, runJob } from './jsonlines';
+import { buildLines, linesJob, linesText, runJob } from './jsonlines';
 import { jsonLineTokens, xmlLineTokens, type Tok } from './linetokens';
-import { buildXmlLines, formatXml, linesText, xmlLinesJob } from './xmllines';
+import { buildXmlLines, formatXml, xmlLinesJob } from './xmllines';
 
 const joined = (toks: Tok[]) => toks.map((t) => t.s).join('');
 const kinds = (toks: Tok[]) => toks.filter((t) => t.k !== 'punct').map((t) => `${t.k}:${t.s}`);
@@ -114,6 +114,25 @@ describe('xmlLinesJob', () => {
     expect(model.lines[6].foldEnd).toBe(12);
   });
 
+  it('ends a script at its end tag in any case, also after text whose lower case is longer (İ)', () => {
+    const html = '<p>İİİİ</p><script>if (a<b) x();</SCRIPT><p>after</p>';
+    expect(formatXml(html, true)).toBe(['<p>İİİİ</p>', '<script>if (a<b) x();</SCRIPT>', '<p>after</p>'].join('\n'));
+  });
+
+  it('keeps a DOCTYPE with an internal subset whole: its declarations hold ">" of their own', () => {
+    const xml = '<!DOCTYPE r [ <!ENTITY a "x>y"> <!ELEMENT r (#PCDATA)> ]><r>&a;</r>';
+    expect(formatXml(xml)).toBe('<!DOCTYPE r [ <!ENTITY a "x>y"> <!ELEMENT r (#PCDATA)> ]>\n<r>&a;</r>');
+    expect(formatXml('<!DOCTYPE html><r/>')).toBe('<!DOCTYPE html>\n<r/>');
+    expect(formatXml('<!DOCTYPE r [ <!ENTITY a "x"> <r/>')).toBeNull();
+  });
+
+  it('answers its result again when asked after its end', () => {
+    const job = xmlLinesJob('<a><b>1</b></a>');
+    const first = runJob(job);
+    expect(first).not.toBeNull();
+    expect(runJob(job)).toBe(first);
+  });
+
   it('gives the same lines in slices as at once, reporting its progress', () => {
     const xml = '<r>' + Array.from({ length: 3000 }, (_, k) => `<i n="${k}">v${k}</i>`).join('') + '</r>';
     const job = xmlLinesJob(xml);
@@ -149,6 +168,13 @@ describe('linesJob', () => {
     expect(slices).toBeGreaterThan(5);
     expect(model).toEqual(buildLines(json));
     expect(runJob(linesJob('{"a": }'))).toBeNull();
+  });
+
+  it('answers its model again when asked after its end, not "not JSON"', () => {
+    const job = linesJob('{"a":1}');
+    const first = runJob(job);
+    expect(first).not.toBeNull();
+    expect(runJob(job)).toBe(first);
   });
 
   it('turns a model back into indented text', () => {

@@ -1,4 +1,4 @@
-import { FORMAT_MAX, runJob, type Job, type JsonLine, type LineModel } from './jsonlines';
+import { FORMAT_MAX, linesText, onceDone, runJob, type Job, type JsonLine, type LineModel } from './jsonlines';
 
 // HTML elements that never have content or an end tag.
 const VOID = new Set([
@@ -36,7 +36,6 @@ export function xmlLinesJob(text: string, html = false): Job<LineModel | null> {
   const stack: Open[] = [];
   let i = 0;
   let elements = 0;
-  let lower: string | undefined;   // the text in lower case, made once, for the end tags of script and style
   const norm = (name: string) => (html ? name.toLowerCase() : name);
   const push = (line: string, kind?: JsonLine['kind']) =>
     lines.push(kind ? { depth: stack.length, text: line, kind } : { depth: stack.length, text: line }) - 1;
@@ -76,7 +75,24 @@ export function xmlLinesJob(text: string, html = false): Job<LineModel | null> {
     return -1;
   };
 
-  return (shouldYield) => {
+  // The end of a declaration that starts at `from` ("<!DOCTYPE"): the first ">" outside quotes and outside the
+  // internal subset in brackets, whose entity and element declarations hold ">" of their own.
+  const declEnd = (from: number): number => {
+    let quote = '';
+    let depth = 0;
+    for (let j = from; j < n; j++) {
+      const c = text[j];
+      if (quote) {
+        if (c === quote) quote = '';
+      } else if (c === '"' || c === "'") quote = c;
+      else if (c === '[') depth++;
+      else if (c === ']') depth = Math.max(0, depth - 1);
+      else if (c === '>' && depth === 0) return j;
+    }
+    return -1;
+  };
+
+  return onceDone((shouldYield) => {
     let reads = 0;
     while (i < n) {
       if (shouldYield && ++reads % YIELD_EVERY === 0 && shouldYield()) return { done: false, progress: i / n };
@@ -94,8 +110,8 @@ export function xmlLinesJob(text: string, html = false): Job<LineModel | null> {
       const special = ([['<!--', '-->', 'comment'], ['<![CDATA[', ']]>', 'comment'], ['<?', '?>', ''], ['<!', '>', '']] as const)
         .find(([start]) => text.startsWith(start, i));
       if (special) {
-        const [, endMark, kind] = special;
-        const at = text.indexOf(endMark, i);
+        const [start, endMark, kind] = special;
+        const at = start === '<!' ? declEnd(i + 2) : text.indexOf(endMark, i);
         if (at < 0) return fail();
         const block = text.slice(i, at + endMark.length);
         if (kind) pushBlock(block, kind);
@@ -141,8 +157,10 @@ export function xmlLinesJob(text: string, html = false): Job<LineModel | null> {
       if (tag.endsWith('/>') || (html && VOID.has(name))) continue;
       stack.push({ name, line });
       if (html && RAW_TEXT.has(name)) {
-        lower ??= text.toLowerCase();
-        const at = lower.indexOf('</' + name, i);
+        // searched in the text itself: its lower case can be longer ("İ" is two characters), and its offsets differ
+        const endTag = new RegExp('</' + name, 'ig');
+        endTag.lastIndex = i;
+        const at = endTag.exec(text)?.index ?? -1;
         const stop = at < 0 ? n : at;
         pushBlock(text.slice(i, stop), 'text');
         i = stop;
@@ -150,20 +168,12 @@ export function xmlLinesJob(text: string, html = false): Job<LineModel | null> {
     }
     if (!html && (stack.length || !elements)) return fail();
     return { done: true, value: lines.length ? { lines } : null };
-  };
+  });
 }
 
 /** The line model of an XML or HTML text at once (see xmlLinesJob). */
 export function buildXmlLines(text: string, html = false): LineModel | null {
   return runJob(xmlLinesJob(text, html));
-}
-
-/** A line model as text, two spaces per level; null past `max` characters (FORMAT_MAX). */
-export function linesText(model: LineModel, max = FORMAT_MAX): string | null {
-  let size = 0;
-  for (const l of model.lines) if ((size += l.depth * 2 + l.text.length + 1) > max) return null;
-  const indents: string[] = [];
-  return model.lines.map((l) => (indents[l.depth] ??= '  '.repeat(l.depth)) + l.text).join('\n');
 }
 
 /** An XML or HTML text formatted as the Reply view shows it, or null when it cannot be (see xmlLinesJob). */

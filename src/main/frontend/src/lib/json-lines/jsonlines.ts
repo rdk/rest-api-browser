@@ -30,6 +30,20 @@ interface Visitor {
 export type JobStep<T> = { done: true; value: T } | { done: false; progress: number };
 export type Job<T> = (shouldYield?: () => boolean) => JobStep<T>;
 
+/**
+ * The job, answering its final step again once it is done: a job keeps its position, so asked again after its end it
+ * would read past the text and answer something else ("not JSON").
+ */
+export function onceDone<T>(job: Job<T>): Job<T> {
+  let last: { done: true; value: T } | undefined;
+  return (shouldYield) => {
+    if (last) return last;
+    const step = job(shouldYield);
+    if (step.done) last = step;
+    return step;
+  };
+}
+
 // How many values a job reads between two questions to shouldYield: asking the clock is not free.
 const YIELD_EVERY = 1024;
 
@@ -83,7 +97,7 @@ function scanner(text: string, visitor: Visitor): Job<boolean> {
   };
 
   const done = (value: boolean): JobStep<boolean> => ({ done: true, value });
-  return (shouldYield) => {
+  return onceDone((shouldYield) => {
     let reads = 0;
     for (;;) {
       if (shouldYield && ++reads % YIELD_EVERY === 0 && shouldYield()) return { done: false, progress: n ? i / n : 1 };
@@ -134,7 +148,7 @@ function scanner(text: string, visitor: Visitor): Job<boolean> {
         visitor.close(close, i);
       }
     }
-  };
+  });
 }
 
 /**
@@ -154,10 +168,10 @@ export function linesJob(text: string): Job<LineModel | null> {
     },
     comma: () => void (lines[lines.length - 1].text += ','),
   });
-  return (shouldYield) => {
+  return onceDone((shouldYield) => {
     const step = job(shouldYield);
     return step.done ? { done: true, value: step.value ? { lines } : null } : step;
-  };
+  });
 }
 
 /** Runs a job to its end at once. */
@@ -185,7 +199,11 @@ export const FORMAT_MAX = 32 * 1024 * 1024;
  */
 export function formatJson(text: string, max = FORMAT_MAX): string | null {
   const model = buildLines(text);
-  if (!model) return null;
+  return model ? linesText(model, max) : null;
+}
+
+/** A line model as text, two spaces per level; null past `max` characters (FORMAT_MAX). */
+export function linesText(model: LineModel, max = FORMAT_MAX): string | null {
   let size = 0;
   for (const l of model.lines) if ((size += l.depth * 2 + l.text.length + 1) > max) return null;
   const indents: string[] = [];

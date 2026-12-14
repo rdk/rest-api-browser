@@ -23,6 +23,9 @@ describe('wrapRows', () => {
     expect(rows.map((r) => r[1]).join('')).toBe(t);
     for (const [, part] of rows) expect(part as string).not.toMatch(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/);
   });
+  it('keeps an emoji whole on a row of one column', () => {
+    expect(texts('a\u{1F600}b', 1)).toEqual([[0, 'a'], [0, '\u{1F600}'], [0, 'b']]);
+  });
   it('handles a megabyte line without one string per row', () => {
     const rows = wrapRows('x'.repeat(1_000_000), 100);
     expect(rows.count).toBe(10_000);

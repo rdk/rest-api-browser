@@ -43,10 +43,11 @@ export function wrapRows(text: string, cols: number): Rows {
       while (at < end) {
         push(line, at);
         let next = Math.min(at + width, end);
-        // keep a high surrogate with its low surrogate instead of splitting a pair across rows
-        if (next < end && next > at + 1) {
+        // keep a high surrogate with its low surrogate instead of splitting a pair across rows: the row ends before
+        // the pair, or, when the pair is all the row has (one column), takes it whole
+        if (next < end) {
           const code = text.charCodeAt(next - 1);
-          if (code >= 0xd800 && code <= 0xdbff) next--;
+          if (code >= 0xd800 && code <= 0xdbff) next += next > at + 1 ? -1 : 1;
         }
         at = next;
       }
