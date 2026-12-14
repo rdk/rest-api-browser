@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildSourceArchive, buildSourceExportItem } from './sourceexport';
+import { buildSourceArchive, buildSourceExportItem, javaSourceZipPath } from './sourceexport';
 
 describe('sourceexport', () => {
   it('computes outline line numbers from the formatted text when pretty mode is enabled', () => {
@@ -47,5 +47,14 @@ describe('sourceexport', () => {
     expect(zip.filename).toBe('decompiled-classes-20261125-100000Z.zip');
     expect(zip.bytes[0]).toBe(0x50); // 'P'
     expect(zip.bytes[1]).toBe(0x4b); // 'K'
+  });
+
+  it('maps Java FQCNs to clean archive paths', () => {
+    expect(javaSourceZipPath('com.atlassian.jira.rest.v2.ServerInfoBean')).toBe(
+      'sources/com/atlassian/jira/rest/v2/ServerInfoBean.java',
+    );
+    expect(javaSourceZipPath('jakarta.ws.rs.core.Response$Status')).toBe(
+      'sources/jakarta/ws/rs/core/Response$Status.java',
+    );
   });
 });

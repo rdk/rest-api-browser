@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildZip, crc32 } from '../lib/mini-zip';
-import { javaSourceZipPath } from './sourceexport';
+import { buildZip, crc32 } from '.';
 
 describe('zip', () => {
   it('computes standard IEEE CRC-32', () => {
@@ -28,15 +27,6 @@ describe('zip', () => {
     expect(text).toContain('public class Foo {}');
     expect(text).toContain('metadata.json');
     expect(text).toContain('český');
-  });
-
-  it('maps Java FQCNs to clean archive paths', () => {
-    expect(javaSourceZipPath('com.atlassian.jira.rest.v2.ServerInfoBean')).toBe(
-      'sources/com/atlassian/jira/rest/v2/ServerInfoBean.java',
-    );
-    expect(javaSourceZipPath('jakarta.ws.rs.core.Response$Status')).toBe(
-      'sources/jakarta/ws/rs/core/Response$Status.java',
-    );
   });
 
   it('sanitizes Zip Slip traversal, invalid dates, and entry limits', () => {

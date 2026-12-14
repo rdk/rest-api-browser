@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { annotationTokens, splitSourceLines, toLines, tokenize, tokenizeSource, type Token } from '../lib/java-source';
+import { annotationTokens, splitSourceLines, toLines, tokenize, tokenizeSource, type Token } from '.';
 
 const show = (ts: Token[]) => ts.map((t) => (t.kind === 'space' ? t.text : `${t.kind}:${t.text}`)).join('|');
 const text = (ts: Token[]) => ts.map((t) => t.text).join('');

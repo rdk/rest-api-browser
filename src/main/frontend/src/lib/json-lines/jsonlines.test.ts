@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildLines, find, formatJson, maskJson, visibleLines } from '../lib/json-lines';
+import { buildLines, find, formatJson, maskJson, visibleLines } from '.';
 
 const texts = (t: string) => buildLines(t)!.lines.map((l) => '  '.repeat(l.depth) + l.text);
 

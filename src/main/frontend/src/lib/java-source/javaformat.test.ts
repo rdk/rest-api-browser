@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatJavaSource } from '../lib/java-source';
+import { formatJavaSource } from '.';
 
 describe('javaformat', () => {
   it('reformats compressed CFR annotations, spacing, indentation, and blank lines', () => {

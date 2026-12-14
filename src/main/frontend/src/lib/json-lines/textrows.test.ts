@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findRows, rowEnd, wrapRows } from '../lib/json-lines';
+import { findRows, rowEnd, wrapRows } from '.';
 
 const texts = (t: string, cols: number) => {
   const rows = wrapRows(t, cols);
