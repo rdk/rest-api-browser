@@ -137,7 +137,8 @@
         <dependency>
             <groupId>com.atlassian.annotations</groupId>
             <artifactId>atlassian-annotations</artifactId>
-            <!-- Has annotations for Plat7 and is JDK 8 for back compat -->
+            <!-- The security annotations of the REST resources and servlets (@SystemAdminOnly, @LicensedOnly,
+                 @UnrestrictedAccess, @XsrfProtectionExcluded...); the product provides them at run time -->
             <version>4.0.3</version>
             <scope>provided</scope>
         </dependency>

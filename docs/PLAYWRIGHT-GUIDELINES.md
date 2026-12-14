@@ -44,9 +44,10 @@ Put each check at the lowest layer that genuinely exercises the behaviour:
   ```bash
   cd src/test/product && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install
   ```
-- **Respect serial runner defaults**: `playwright.config.ts` runs with `workers: 1`, `retries: 0`, `timeout: 90_000`, and
-  `expect.timeout: 15_000`. Do not mask flakiness by bumping `retries`; fix the test or selector so it passes cleanly on
-  the first run.
+- **Respect the runner defaults**: `playwright.config.ts` runs three workers against a local instance and one against
+  any other host (`RAB_WORKERS` overrides), with `retries: 0`, `timeout: 90_000` and `expect.timeout: 15_000`; the mock
+  config runs one worker. So a spec must not depend on another spec's state or order. Do not mask flakiness by bumping
+  `retries`; fix the test or selector so it passes cleanly on the first run.
 - **Keep generated and private artifacts out of git**: never commit `src/test/product/node_modules/`, `test-results/`,
   `playwright-report/`, `shots/`, private host names, accounts, customer names, or screenshots.
 
@@ -219,9 +220,10 @@ product boot/decompilation takes longer (`openNewUi` waits up to `60_000` / `90_
 1. Typecheck specs without running browsers: `cd src/test/product && npm run typecheck`
 2. Run offline mock UI verification (builds/uses `target/classes/assets/next/`): `cd src/test/product && npm run test:mock`
 3. If you touched the fallback runner, syntax-check it: `node --check src/test/product/cdp.js` (and `ui.js` / `ui_next.js`)
-3. Run against both products when instances are available:
+4. Run against both products when instances are available:
    - `RAB_PRODUCT=jira npm test` (and watch live changes with `RAB_HEADED=1`)
    - `RAB_PRODUCT=confluence npm test`
-4. Verify no private hostnames, accounts, customer names, screenshots, or untracked build artifacts (`node_modules/`,
-   `test-results/`, `playwright-report/`, `shots/`) are staged.
-5. Run `mvn -B package` whenever you also added `data-testid` hooks or changed `src/main/**`.
+5. Verify no private hostnames, accounts, customer names, screenshots, or untracked build artifacts (`node_modules/`,
+   `test-results/`, `playwright-report/`, `shots/`) are staged, and no `test.only` is left (CI fails on one:
+   `forbidOnly`).
+6. Run `mvn -B package` whenever you also added `data-testid` hooks or changed `src/main/**`.

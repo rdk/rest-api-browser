@@ -2,8 +2,8 @@
 
 Status: limitation · Area: backend, Log tab, CLI · Effort: M (3–4 days) · Added: 2026-12-11
 
-**Not planned** (decided 2026-12-12): the gap is accepted, because the browser and `rab.py` follow the request's node
-through the session cookie. The design below is worked out, should the gap start to hurt.
+**Not planned** (decided 2026-12-12): the gap is accepted, because the browser and `rab.py log --get` follow the
+request's node through the session cookie. The design below is worked out, should the gap start to hurt.
 
 ## Goal
 
@@ -19,11 +19,13 @@ When `/log` reaches another node, the answer is `known: false` with no lines. Wh
   that served the request.
 - The UI compares the node in the response headers (`X-ANODEID`, `X-Confluence-Cluster-Node`) with the answer's
   `node`, and says so when they differ (`nodeMismatch` in `src/main/frontend/src/core/requestlog.ts`).
-- `rab.py` keeps the session cookies, so its log calls follow the request too.
+- `rab.py` keeps the session cookies within one run, so `rab.py log --get` (the request and its log in one run)
+  follows the request too. Each run starts without cookies, so `rab.py log --request <id>` for a request sent
+  earlier reaches whichever node the load balancer picks.
 
-What is still missing: clients that keep no cookies (curl, MCP clients with a token), a node that failed over between
-the request and the log call, and load balancers set to pin by something other than the cookies we keep. The user
-then gets a warning with no lines.
+What is still missing: clients that keep no cookies (curl, MCP clients with a token, separate `rab.py` runs), a node
+that failed over between the request and the log call, and load balancers set to pin by something other than the
+cookies we keep. The user then gets a warning with no lines.
 
 ## Approach
 
