@@ -6,7 +6,8 @@ import {
   type BundleResourceEntry,
 } from '../../core/codeintel';
 import { describeDetailsError } from '../../core/detailserror';
-import { CopyButton, formatBytes, SearchInput } from '../bits';
+import { formatBytes } from '../../core/bytes';
+import { CopyButton, SearchInput } from '../bits';
 
 export function BundleResourcesPanel({
   baseUrl,

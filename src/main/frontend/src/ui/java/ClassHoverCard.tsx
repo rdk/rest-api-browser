@@ -7,7 +7,8 @@ import type { OpenTabRequest } from '../../core/sourcetabs';
 import type { Module } from '../../core/types';
 import { originLabel } from '../../core/facts';
 import { ESCAPE_PRIORITY, isInsideInert, onInertChange, useEscape } from '../../lib/overlay';
-import { formatBytes, PinHint, pinnedKind, plural, usePin } from '../bits';
+import { formatBytes } from '../../core/bytes';
+import { PinHint, pinnedKind, plural, usePin } from '../bits';
 
 interface HoverTarget {
   el: HTMLElement;

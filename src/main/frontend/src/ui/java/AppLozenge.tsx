@@ -3,7 +3,8 @@ import type { ComponentChildren } from 'preact';
 import { fetchPluginInfo, type PluginDetailInfo } from '../../core/details';
 import { formatIsoTime } from '../../core/detailserror';
 import type { Module } from '../../core/types';
-import { plural, RichTip, safeHref } from '../bits';
+import { safeHref } from '../../lib/text';
+import { plural, RichTip } from '../bits';
 import { originLabel, sourceLabel, stabilityLabel } from '../../core/facts';
 
 /**

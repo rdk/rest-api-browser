@@ -7,7 +7,8 @@ import {
 import type { Summary } from '../core/types';
 import { tipProps } from '../core/uitips';
 import { ESCAPE_PRIORITY, isInsideInert, useEscape } from '../lib/overlay';
-import { copyText, plural, safeHref, useFlash, usePin } from './bits';
+import { safeHref } from '../lib/text';
+import { copyText, plural, useFlash, usePin } from './bits';
 
 const ENV_REFRESH_MS = 15_000;
 

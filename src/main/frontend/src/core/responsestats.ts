@@ -50,8 +50,6 @@ export interface ResourceTimingLike {
   serverTiming?: readonly { name: string; duration: number; description: string }[];
 }
 
-export { formatBytes };
-
 export function formatMs(ms: number): string {
   if (ms < 1) return ms > 0 ? '<1 ms' : '0 ms';
   if (ms < 1000) return Math.round(ms) + ' ms';

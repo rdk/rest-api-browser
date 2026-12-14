@@ -1,5 +1,5 @@
 import { toCurl } from '../request';
-import { formatBytes } from '../responsestats';
+import { formatBytes } from '../bytes';
 import type { RunResult } from '../responsetext';
 import { safeDecode, shellQuote } from '../../lib/text';
 import { base64Of, DATA_CAP, exchangeOf, fence, psQuote, TEXT_CAP, type Exchange, type ExportOptions } from './exchange';

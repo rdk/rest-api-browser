@@ -2,7 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { CLIPBOARD_MAX } from '../../core/export/exchange';
 import { buildExport, EXPORT_FORMATS, previewOf, type ExportFormatId, type ExportOutput } from '../../core/export/formats';
 import type { RunResult } from '../../core/responsetext';
-import { formatBytes } from '../../core/responsestats';
+import { formatBytes } from '../../core/bytes';
 import { tipProps } from '../../core/uitips';
 import { copyText, download, useFlash } from '../bits';
 

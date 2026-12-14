@@ -528,11 +528,6 @@ export function useFlash<S extends string>(set: (s: S | 'idle') => void): (s: S)
 /** "1 module", "3 modules": a count with its noun, singular or plural. */
 export const plural = (n: number, one: string, many = one + 's') => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 
-/** A link target that is safe to open: http(s) only, never javascript: or data: (plugin descriptors are not trusted). */
-export const safeHref = (url?: string) => (url && /^https?:\/\//i.test(url.trim()) ? url.trim() : undefined);
-
-export { formatBytes } from '../core/responsestats';
-
 export function download(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');

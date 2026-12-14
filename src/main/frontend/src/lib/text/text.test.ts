@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dict, normalizeOrigin, safeDecode, shellQuote } from '.';
+import { dict, normalizeOrigin, safeDecode, safeHref, shellQuote } from '.';
 
 describe('text helpers', () => {
   it('decodes URL components, keeping malformed ones as written', () => {
@@ -28,5 +28,15 @@ describe('text helpers', () => {
     expect(normalizeOrigin('ftp://h')).toBeNull();
     expect(normalizeOrigin(' ')).toBeNull();
     expect(normalizeOrigin(undefined)).toBeNull();
+  });
+});
+
+describe('safeHref', () => {
+  it('takes http(s) links only, trimmed', () => {
+    expect(safeHref(' https://example.com/x ')).toBe('https://example.com/x');
+    expect(safeHref('HTTP://example.com')).toBe('HTTP://example.com');
+    for (const bad of ['javascript:alert(1)', 'data:text/html,x', '//example.com', 'example.com', '', undefined]) {
+      expect(safeHref(bad), String(bad)).toBeUndefined();
+    }
   });
 });

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { bomOf, HEX_MAX, HEX_WIDTH, hexRow, rawFacts } from '../../core/rawbytes';
 import type { RunResult } from '../../core/responsetext';
-import { formatBytes } from '../../core/responsestats';
+import { formatBytes } from '../../core/bytes';
 import { VirtualList } from '../VirtualList';
 import { TextView } from './TextView';
 import type { Step } from './useFind';

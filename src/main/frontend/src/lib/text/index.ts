@@ -30,3 +30,6 @@ export function normalizeOrigin(rawUrl: string | undefined): string | null {
     return null;
   }
 }
+
+/** A link target that is safe to open: http(s) only, never javascript: or data: (plugin descriptors are not trusted). */
+export const safeHref = (url?: string): string | undefined => (url && /^https?:\/\//i.test(url.trim()) ? url.trim() : undefined);

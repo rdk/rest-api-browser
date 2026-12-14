@@ -7,7 +7,8 @@ import type { Module, Operation } from '../../core/types';
 import { tipProps, type UiTipSpec } from '../../core/uitips';
 import { isSendGestureClick, type Draft } from '../../core/operationform';
 import type { OpenTabRequest } from '../../core/sourcetabs';
-import { CopyButton, download, formatBytes, MethodBadge, PathText, useFlash, WRITE_METHODS } from '../bits';
+import { formatBytes } from '../../core/bytes';
+import { CopyButton, download, MethodBadge, PathText, useFlash, WRITE_METHODS } from '../bits';
 import { AppLozenge } from '../java/AppLozenge';
 import { JavaTypeExpr } from '../java/JavaTypeLinks';
 

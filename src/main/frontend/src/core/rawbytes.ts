@@ -1,5 +1,6 @@
 import { charsetUse } from './httpbody';
-import { formatBytes, lineCount, lineEndings } from './responsestats';
+import { formatBytes } from './bytes';
+import { lineCount, lineEndings } from './responsestats';
 import type { ResponseData } from './responsetext';
 
 /** The Raw view shows the first bytes of a binary answer: this many. */

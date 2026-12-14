@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Param } from '../../core/types';
 import { tipProps } from '../../core/uitips';
 import type { Check } from '../../core/validate';
-import { CheckMark, formatBytes } from '../bits';
+import { formatBytes } from '../../core/bytes';
+import { CheckMark } from '../bits';
 
 /** A multipart FilePart field: file picker by default, with a quiet switch to text that syncs across history/undo. */
 export function FileParamField({ param, files, textValues, onFiles, onText }: {

@@ -7,7 +7,8 @@ import { UNDO_CLOSE_SHORTCUT, type ClosedSnapshot, type SourceTab } from '../../
 import type { ResizeDir } from '../../core/sourcewindow';
 import { tipProps } from '../../core/uitips';
 import { ESCAPE_PRIORITY, useEscape } from '../../lib/overlay';
-import { formatBytes, MaximizeButton, plural } from '../bits';
+import { formatBytes } from '../../core/bytes';
+import { MaximizeButton, plural } from '../bits';
 import type { LineTracker, TabMeta } from './SourceTabPane';
 
 export const RESIZE_DIRS: { dir: ResizeDir; testId?: string }[] = [
