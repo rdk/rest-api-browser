@@ -165,7 +165,8 @@ product boot/decompilation takes longer (`openNewUi` waits up to `60_000` / `90_
 ## 6. Isolation, error gating, and debugging
 
 - **Keep every `test(...)` standalone**: each test must pass on its own (`npx playwright test -g "<title>"`) and leave
-  no modified product state behind.
+  no modified product state behind. Against a local product the suite runs three workers (`RAB_WORKERS`), so tests also
+  run at the same time as others, in any order; against any other host one.
 - **Split API vs. UI coverage**: use `rabApi` in [agent-api-and-mcp.spec.ts](../src/test/product/e2e/agent-api-and-mcp.spec.ts)
   for HTTP discovery (`llms.txt`, `llms-full.txt`, OpenAPI 3.1), `ETag` `304`, and MCP JSON-RPC calls. Reserve `rabPage`
   for behaviour that needs a browser DOM.

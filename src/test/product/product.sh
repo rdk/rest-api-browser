@@ -19,8 +19,9 @@
 #   RAB_WORKDIR        AMPS work directory (product home) (default $HOME/$RAB_PRODUCT-rab-$RAB_VERSION-$RAB_HTTP_PORT)
 #   RAB_SDK_HOME       Atlassian Plugin SDK, 9.11+        (default: atlas-run-standalone on the PATH; ATLAS_HOME is
 #                                                         not used, so an older SDK there is not picked up by accident)
-#   RAB_JAVA_HOME      JDK that runs AMPS and the product (default $JAVA_HOME; Jira 11 runs on Java 21 only, Jira 12
-#                                                         and Confluence 11 on Java 25)
+#   RAB_JAVA21_HOME    JDK 21 for Jira 11 and Confluence 10 (Platform 8; Jira 11 runs on Java 21 only)
+#   RAB_JAVA25_HOME    JDK 25 for Jira 12 and Confluence 11 (Platform 9: their classes are compiled for Java 25)
+#   RAB_JAVA_HOME      JDK for a product whose own one above is not set (default $JAVA_HOME)
 #   RAB_DEV_MODE       true or false                      (default true, as the SDK; false: the page loads the bundle
 #                                                         rest-api-browser.min.js, as in a product outside dev mode)
 #   RAB_START_TIMEOUT  seconds to wait for it             (default 1800, the first start downloads the WAR)
@@ -48,7 +49,11 @@ RAB_HTTP_PORT="${RAB_HTTP_PORT:-$DEFAULT_HTTP_PORT}"
 RAB_AJP_PORT="${RAB_AJP_PORT:-$DEFAULT_AJP_PORT}"
 RAB_WORKDIR="${RAB_WORKDIR:-$HOME/$RAB_PRODUCT-rab-$RAB_VERSION-$RAB_HTTP_PORT}"
 RAB_SDK_HOME="${RAB_SDK_HOME:-}"
-RAB_JAVA_HOME="${RAB_JAVA_HOME:-${JAVA_HOME:-}}"
+# a JDK per platform, so that local.env can name both and every product starts without settings on the command line
+case "$RAB_PRODUCT:$RAB_VERSION" in
+    jira:1[2-9].*|confluence:1[1-9].*) RAB_JAVA_HOME="${RAB_JAVA25_HOME:-${RAB_JAVA_HOME:-${JAVA_HOME:-}}}" ;;
+    *) RAB_JAVA_HOME="${RAB_JAVA21_HOME:-${RAB_JAVA_HOME:-${JAVA_HOME:-}}}" ;;
+esac
 RAB_START_TIMEOUT="${RAB_START_TIMEOUT:-1800}"
 RAB_DEV_MODE="${RAB_DEV_MODE:-true}"
 
@@ -157,17 +162,17 @@ launch() {
     # $1 = "bg" or "fg"
     local atlas
     atlas="$(atlas_cmd)" || exit 2
-    [ -n "$RAB_JAVA_HOME" ] || die "no JDK: set RAB_JAVA_HOME (or JAVA_HOME) to a JDK 21"
-    [ -x "$RAB_JAVA_HOME/bin/java" ] || [ -x "$RAB_JAVA_HOME/bin/java.exe" ] || die "no JDK at $RAB_JAVA_HOME (set RAB_JAVA_HOME)"
+    [ -n "$RAB_JAVA_HOME" ] || die "no JDK: set RAB_JAVA21_HOME and RAB_JAVA25_HOME (or RAB_JAVA_HOME, JAVA_HOME)"
+    [ -x "$RAB_JAVA_HOME/bin/java" ] || [ -x "$RAB_JAVA_HOME/bin/java.exe" ] || die "no JDK at $RAB_JAVA_HOME (set RAB_JAVA21_HOME or RAB_JAVA25_HOME)"
     local java_version
     java_version="$("$RAB_JAVA_HOME/bin/java" -version 2>&1 | head -1)"
     case "$RAB_PRODUCT:$RAB_VERSION:$java_version" in
         jira:11.*:*'"21'*) ;;
-        jira:11.*:*) echo "product.sh: warning: Jira 11 runs on Java 21 only, not $java_version (set RAB_JAVA_HOME)" >&2 ;;
+        jira:11.*:*) echo "product.sh: warning: Jira 11 runs on Java 21 only, not $java_version (set RAB_JAVA21_HOME)" >&2 ;;
         # their classes are compiled for Java 25: Jira 12 on 21 starts Tomcat, but its web app fails (UnsupportedClassVersionError)
         jira:12.*:*'"25'*|confluence:11.*:*'"25'*) ;;
         jira:12.*:*|confluence:11.*:*)
-            echo "product.sh: warning: $PRODUCT_NAME $RAB_VERSION needs Java 25, not $java_version (set RAB_JAVA_HOME)" >&2 ;;
+            echo "product.sh: warning: $PRODUCT_NAME $RAB_VERSION needs Java 25, not $java_version (set RAB_JAVA25_HOME)" >&2 ;;
     esac
     mkdir -p "$RAB_WORKDIR"
     cd "$RAB_WORKDIR" || die "cannot enter $RAB_WORKDIR"

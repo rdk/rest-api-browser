@@ -64,5 +64,23 @@ class PluginTraceFramesTest(unittest.TestCase):
         self.assertEqual((0, 0), smoke.plugin_trace_frames(lines))
 
 
+class QuietOutputTest(unittest.TestCase):
+    def test_only_the_product_failures_errors_and_summary_pass(self):
+        import io
+        out = io.StringIO()
+        q = smoke.QuietOutput(out)
+        q.write('Jira 11.3.13 (build 11030014) at http://localhost:2992/jira\nPASS the page answers\n')
+        q.write('WARN 3 WADLs fail in Jira itself\nSKIP bundle: dev mode\nThe page lists 117 REST modules\n')
+        q.write('FAIL the catalog is complete  -> 3 modules waiting\nsmoke.py: no plugin jar\n52 checks, 51 pass')
+        self.assertNotIn('52 checks', out.getvalue())  # a line is passed on once it is complete
+        q.write('ed, 1 failed, 1 warnings\n')
+        self.assertEqual(out.getvalue().splitlines(), [
+            'Jira 11.3.13 (build 11030014) at http://localhost:2992/jira',
+            'FAIL the catalog is complete  -> 3 modules waiting',
+            'smoke.py: no plugin jar',
+            '52 checks, 51 passed, 1 failed, 1 warnings',
+        ])
+
+
 if __name__ == '__main__':
     unittest.main()

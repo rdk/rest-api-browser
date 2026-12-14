@@ -7,6 +7,7 @@ install).
 | File | What it does |
 |---|---|
 | `product.sh` | Starts, waits for, shows and stops a throwaway Jira or Confluence (`atlas-run-standalone`) in its own work directory and port. |
+| `check.sh` | The real-product check in one command: `smoke.py` installs the newest jar and checks it, then the Playwright suite; one line per layer, the whole output in `target/checks/<product>-<version>/` (see [One command](#one-command)). |
 | `smoke.py` | Installs the plugin jar through UPM and checks it over HTTP: all modules enabled, the page as admin (search field, checkbox, the product's decorator, product name), the decorated admin intro page `/plugins/servlet/rest-api-browser/admin` (launch CTA, agent links, prompt blocks, anonymous redirect), the list of REST modules on the page and **every WADL on it** (falling back to `#rab-wadl-fallback` on Confluence 10 when `txw2` is absent), the plugin's web resources and Angular views, the pretty URL `/restbrowser`, the redirect of an anonymous user to the login page, and no error or stack trace of the plugin in the product's log since the run started. It also checks **the new UI and its catalog API**: the page (`/plugins/servlet/rest-api-browser` and `/next` redirect), the summary (format, hash, ETag, `no-cache`, 304, 401 for anonymous), a complete catalog with at least 95% of the modules ok and the product's core module supported, the index (`immutable`, 404 with `no-store` for a wrong hash), the catalog's operations equal to every loadable WADL's methods, `refresh`, and MCP `resources/*` & `prompts/*`. |
 | `mcp_pat_check.py` | Verifies `POST /rest/restbrowser/1/mcp` using **only** `Authorization: Bearer <PAT>` (no cookies, no Basic Auth, no `X-Atlassian-Token`), testing `initialize`, `notifications/initialized`, `ping`, `tools/*`, `resources/*`, `prompts/*`. Creates a temporary 1-day PAT via `/rest/pat/latest/tokens` and revokes it on exit when `--pat` is omitted. |
 | `package.json` / `playwright.config.ts` / `playwright.mock.config.ts` | Playwright Test (`@playwright/test`) runner configured for system Chrome/Edge (`PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1` friendly, `RAB_URL`, `RAB_PRODUCT`, `RAB_HEADED=1`, `RAB_BROWSER`, `RAB_BROWSER_ARGS`), HTML report, trace-on-failure, and offline mock E2E (`npm run test:mock`). |
@@ -26,14 +27,15 @@ install).
   picked up by accident.
 - JDK **21** for Jira 11 and Confluence 10 (Jira 11 runs on Java 21 only), JDK **25** for Jira 12 and Confluence 11
   (their classes are compiled for Java 25: Jira 12 on Java 21 starts Tomcat, but its web app fails with
-  `UnsupportedClassVersionError`): set `RAB_JAVA_HOME`, else `JAVA_HOME` is used. `product.sh` warns about the wrong
-  version for these four. The SDK 9.11.2 runs all four; it picks Tomcat 11 for Jira 12 and Confluence 11 by itself.
+  `UnsupportedClassVersionError`): set `RAB_JAVA21_HOME` and `RAB_JAVA25_HOME`, and `product.sh` picks by the version
+  (either falls back to `RAB_JAVA_HOME`, then `JAVA_HOME`). It warns about the wrong version for these four. The SDK 9.11.2 runs all four; it picks Tomcat 11 for Jira 12 and Confluence 11 by itself.
 - Machine-specific settings can go into `src/test/product/local.env` (git-ignored), which `product.sh` sources, for
   example:
 
   ```bash
   RAB_SDK_HOME="/path/to/atlassian-plugin-sdk-9.11.2"
-  RAB_JAVA_HOME="${RAB_JAVA_HOME:-/path/to/jdk-21}"   # this form lets RAB_JAVA_HOME=/path/to/jdk-25 win for one run
+  RAB_JAVA21_HOME="${RAB_JAVA21_HOME:-/path/to/jdk-21}"   # Jira 11, Confluence 10 (the form lets the environment win)
+  RAB_JAVA25_HOME="${RAB_JAVA25_HOME:-/path/to/jdk-25}"   # Jira 12, Confluence 11
   ```
 - Python 3.9+ (standard library only), Node 22+ and Edge or Chrome for Playwright (`e2e/*.spec.ts`) as well as the
   zero-dependency CDP fallback scripts (`ui.js`, `ui_next.js`). For Playwright on offline hosts or to reuse the
@@ -57,6 +59,33 @@ node src/test/product/ui.js                        # zero-dependency CDP fallbac
 node src/test/product/ui_next.js                   # zero-dependency CDP full suite (no npm packages)
 src/test/product/product.sh stop                   # or keep it running for the next build
 ```
+
+### One command
+
+```bash
+src/test/product/check.sh                # the Jira product.sh runs (RAB_PRODUCT=confluence or an argument: confluence)
+src/test/product/check.sh --matrix       # every product that answers on its port, one after the other
+```
+
+It prints one line per layer, and for a failure its first lines, then the folder with the whole output:
+
+```text
+jira 11.3.13 smoke:      52 checks, 52 passed, 0 failed, 3 warnings (26s)
+jira 11.3.13 playwright: 18 passed, 0 failed, 0 flaky, 0 skipped (22s)
+```
+
+`RAB_GREP` runs only the Playwright tests whose title matches, `RAB_SKIP_SMOKE=1` only Playwright on the installed
+plugin, `RAB_SMOKE_ARGS` passes more arguments to `smoke.py` (`--expect-bundle`, `--jar PATH`). `RAB_PARALLEL=1` runs
+the matrix side by side, which needs about 15 GB more memory: on a machine short of it, Windows fails the products'
+allocations and both JVMs die.
+
+For shorter output on its own, `smoke.py --quiet` prints only the product, `FAIL` lines and the summary. Playwright
+takes `RAB_REPORTER` (`list` by default, `line` or `dot`), and always ends with one `summary:` line and writes
+`summary.json` (counts, and each failure's title, place and first error line) into its output folder (`RAB_OUTPUT_DIR`,
+default `test-results`; the HTML report goes to `RAB_REPORT_DIR`, default `playwright-report`). It runs three workers
+on a local product (`RAB_WORKERS`; about 35% faster than one) and one on any other host.
+
+### The suites one by one
 
 For the Playwright suite (`src/test/product`), use `npm run test:headed` (or `RAB_HEADED=1 npm test`) to watch a real
 Chrome/Edge window, `npm run test:ui` for the interactive Playwright UI, `npm run typecheck` to check TypeScript specs,

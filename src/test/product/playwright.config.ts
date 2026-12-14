@@ -22,20 +22,28 @@ const baseUrl = (process.env.RAB_URL || PRODUCT_URLS[productId] || PRODUCT_URLS.
 const headed = /^(1|true|yes)$/i.test(process.env.RAB_HEADED || '');
 const extraArgs = (process.env.RAB_BROWSER_ARGS || '').split(/\s+/).filter(Boolean);
 const executablePath = BROWSER_CANDIDATES.find((p) => fs.existsSync(p));
+// Three workers on a local product.sh instance (each logs in once; the specs only read); one on any other host, which
+// other people use.
+const isLocal = /^https?:\/\/(localhost|127\.0\.0\.1)([:/]|$)/i.test(baseUrl);
+const workers = Number(process.env.RAB_WORKERS) || (isLocal ? 3 : 1);
+// RAB_REPORTER: list (default), line or dot for shorter output; the summary reporter adds one line and summary.json.
+// RAB_OUTPUT_DIR / RAB_REPORT_DIR: a folder per run, so that check.sh can run two products side by side.
+const outputDir = process.env.RAB_OUTPUT_DIR || 'test-results';
 
 export default defineConfig({
   testDir: './e2e',
-  workers: 1,
+  workers,
   retries: 0,
   timeout: 90_000,
   expect: {
     timeout: 15_000,
   },
   reporter: [
-    ['list'],
-    ['html', { open: 'never', outputFolder: 'playwright-report' }],
+    [process.env.RAB_REPORTER || 'list'],
+    ['html', { open: 'never', outputFolder: process.env.RAB_REPORT_DIR || 'playwright-report' }],
+    ['./e2e/summary-reporter.ts'],
   ],
-  outputDir: 'test-results',
+  outputDir,
   use: {
     baseURL: baseUrl,
     viewport: { width: 1500, height: 1000 },

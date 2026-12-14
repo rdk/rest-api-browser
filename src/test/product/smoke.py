@@ -66,6 +66,27 @@ def skip(name, reason):
     print('SKIP %s: %s' % (name, reason))
 
 
+class QuietOutput(object):
+    """--quiet: passes on the product line, FAIL lines, smoke.py's own errors and the summary; PASS, WARN, SKIP and the
+    report lines are only counted. For agents and check.sh, which keep the whole output in a file."""
+    KEEP = re.compile(r'^(FAIL |smoke\.py: |\d+ checks, |(Jira|Confluence) \S+ \(build )')
+
+    def __init__(self, out):
+        self.out = out
+        self.pending = ''
+
+    def write(self, text):
+        self.pending += text
+        while '\n' in self.pending:
+            line, self.pending = self.pending.split('\n', 1)
+            if self.KEEP.match(line):
+                self.out.write(line + '\n')
+        return len(text)
+
+    def flush(self):
+        self.out.flush()
+
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
@@ -447,7 +468,11 @@ def main():
     ap.add_argument('--log', help='atlassian-jira.log (confluence-LATEST.log) to scan for the plugin\'s errors '
                                   '(default: the product.sh one)')
     ap.add_argument('--allow-remote', action='store_true', help='allow a host other than localhost')
+    ap.add_argument('--quiet', action='store_true',
+                    help='print only the product, FAIL lines and the summary (WARN, SKIP and PASS are counted)')
     a = ap.parse_args()
+    if a.quiet:
+        sys.stdout = QuietOutput(sys.stdout)
     P = PRODUCTS[a.product]
     a.url = a.url or P['url']
 
