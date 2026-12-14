@@ -54,7 +54,7 @@ Which release to install depends on the product's version:
   restores full WADL generation as well, though Atlassian does not support this change.
 - **Confluence 11** sends a Content Security Policy that blocks inline scripts and `eval`. Before 4.7.2 the classic
   page fails there: AngularJS starts without the page's configuration and lists nothing. In 4.7.2 it works, but text
-  that AngularJS hides elsewhere shows ("Wait...", "Link to filtered results"); fixed after 4.7.2. The new UI works
+  that AngularJS hides elsewhere shows ("Wait...", "Link to filtered results"); fixed in 4.7.3. The new UI works
   with any release.
   Confluence 11.1.0 lacks `txw2` too, with the same WADL failures as Confluence 10.2.20.
 - **Atlassian's 3.2.8** (July 2024) is Atlassian's last release. It is in Atlassian's Maven repository but no longer on
