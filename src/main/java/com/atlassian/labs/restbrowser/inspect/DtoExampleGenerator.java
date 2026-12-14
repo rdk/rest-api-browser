@@ -12,6 +12,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * Generates bounded JSON example payloads from Java DTO types and extracted {@link PropSpec} metadata.
@@ -22,7 +23,7 @@ final class DtoExampleGenerator {
     }
 
     static String writeExample(Type type, Class<?> rawHint, Map<TypeVariable<?>, Type> vars, int depth,
-                               Set<Class<?>> visiting, int maxObjectsBudget) {
+                               Set<Class<?>> visiting) {
         Type resolved = DtoTypeResolver.substitute(type, vars);
         Class<?> raw = DtoTypeResolver.rawClassOf(resolved, rawHint);
         if (raw != null) {
@@ -30,7 +31,7 @@ final class DtoExampleGenerator {
         }
         if (raw != null && Optional.class.isAssignableFrom(raw)) {
             Type inner = DtoTypeResolver.firstTypeArg(resolved);
-            return writeExample(inner != null ? inner : Object.class, null, vars, depth, visiting, maxObjectsBudget);
+            return writeExample(inner != null ? inner : Object.class, null, vars, depth, visiting);
         }
         if (raw == null) {
             return "null";
@@ -79,24 +80,24 @@ final class DtoExampleGenerator {
             if (depth >= 3) {
                 return "[]";
             }
-            return "[" + writeExample(raw.getComponentType(), raw.getComponentType(), vars, depth + 1, visiting, maxObjectsBudget) + "]";
+            return "[" + writeExample(raw.getComponentType(), raw.getComponentType(), vars, depth + 1, visiting) + "]";
         }
         if (resolved instanceof GenericArrayType ga) {
-            return depth >= 3 ? "[]" : "[" + writeExample(ga.getGenericComponentType(), null, vars, depth + 1, visiting, maxObjectsBudget) + "]";
+            return depth >= 3 ? "[]" : "[" + writeExample(ga.getGenericComponentType(), null, vars, depth + 1, visiting) + "]";
         }
         if (Collection.class.isAssignableFrom(raw)) {
             if (depth >= 3) {
                 return "[]";
             }
             Type elem = DtoTypeResolver.firstTypeArg(resolved);
-            return "[" + writeExample(elem != null ? elem : String.class, null, vars, depth + 1, visiting, maxObjectsBudget) + "]";
+            return "[" + writeExample(elem != null ? elem : String.class, null, vars, depth + 1, visiting) + "]";
         }
         if (Map.class.isAssignableFrom(raw)) {
             if (depth >= 3) {
                 return "{}";
             }
             Type[] kv = DtoTypeResolver.typeArgs(resolved);
-            String val = kv.length >= 2 ? writeExample(kv[1], null, vars, depth + 1, visiting, maxObjectsBudget) : "\"string\"";
+            String val = kv.length >= 2 ? writeExample(kv[1], null, vars, depth + 1, visiting) : "\"string\"";
             return "{\"key\":" + val + "}";
         }
         if (raw == Object.class || DtoTypeResolver.isOpaqueLibraryType(raw) || depth >= 3 || !visiting.add(raw)) {
@@ -113,7 +114,7 @@ final class DtoExampleGenerator {
                 }
                 String v = p.example() != null
                         ? exampleForLiteral(p)
-                        : writeExample(p.genericType(), p.rawType(), nextVars, depth + 1, visiting, maxObjectsBudget);
+                        : writeExample(p.genericType(), p.rawType(), nextVars, depth + 1, visiting);
                 obj.name(p.jsonName()).raw(v);
             }
             return obj.endObject().toString();
@@ -122,22 +123,27 @@ final class DtoExampleGenerator {
         }
     }
 
+    /** A number exactly as JSON writes it (RFC 8259): no {@code 1f}, {@code NaN}, {@code 0x1p3}, {@code .5} or {@code +1}. */
+    private static final Pattern JSON_NUMBER = Pattern.compile("-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?");
+
     private static String exampleForLiteral(PropSpec p) {
         Class<?> raw = p.rawType();
+        String example = p.example();
         if (raw == boolean.class || raw == Boolean.class) {
-            if ("true".equalsIgnoreCase(p.example()) || "false".equalsIgnoreCase(p.example())) {
-                return p.example().toLowerCase(Locale.ROOT);
+            if ("true".equalsIgnoreCase(example) || "false".equalsIgnoreCase(example)) {
+                return example.toLowerCase(Locale.ROOT);
             }
         }
-        if (raw == int.class || raw == Integer.class || raw == long.class || raw == Long.class
-                || raw == double.class || raw == Double.class || raw == float.class || raw == Float.class) {
-            try {
-                Double.parseDouble(p.example());
-                return p.example();
-            } catch (NumberFormatException ignored) {
-                // fall through to JSON string
-            }
+        if (isNumeric(raw) && JSON_NUMBER.matcher(example).matches()) {
+            return example;
         }
-        return Json.quote(p.example());
+        return Json.quote(example);
+    }
+
+    private static boolean isNumeric(Class<?> raw) {
+        return raw == int.class || raw == Integer.class || raw == long.class || raw == Long.class
+                || raw == short.class || raw == Short.class || raw == byte.class || raw == Byte.class
+                || raw == double.class || raw == Double.class || raw == float.class || raw == Float.class
+                || raw == java.math.BigInteger.class || raw == java.math.BigDecimal.class;
     }
 }

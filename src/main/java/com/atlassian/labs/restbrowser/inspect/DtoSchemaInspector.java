@@ -48,7 +48,7 @@ public final class DtoSchemaInspector {
         Json fullSchema = new Json().raw(injectSchemaHeader(rootSchema, ctx.defs));
         String example = includeExample
                 ? DtoExampleGenerator.writeExample(
-                        type != null ? type : rawClass, rawClass, Map.of(), 0, new HashSet<>(), ctx.typeCount)
+                        type != null ? type : rawClass, rawClass, Map.of(), 0, new HashSet<>())
                 : null;
         return new SchemaResult(fullType, fullSchema.toString(), example, ctx.typeCount, ctx.truncated);
     }

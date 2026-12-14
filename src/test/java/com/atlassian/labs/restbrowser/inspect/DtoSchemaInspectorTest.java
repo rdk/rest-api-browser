@@ -3,6 +3,7 @@ package com.atlassian.labs.restbrowser.inspect;
 import com.atlassian.labs.restbrowser.catalog.AgentMarkdown;
 import com.atlassian.labs.restbrowser.inspect.DtoSchemaInspector.SchemaResult;
 import com.atlassian.labs.restbrowser.json.JsonParser;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.servlet.http.HttpServletRequest;
 import org.junit.Test;
 
@@ -171,6 +172,50 @@ public class DtoSchemaInspectorTest {
         SchemaResult shallow = DtoSchemaInspector.inspect(Node.class, Node.class, 1, false);
         assertTrue(shallow.truncated());
         assertTrue(shallow.schemaJson().contains("\"x-truncated\":true"));
+    }
+
+    @SuppressWarnings("unused")
+    public static class ExampleDto {
+        @Schema(example = "1f")
+        public float suffixed;
+        @Schema(example = "NaN")
+        public double notANumber;
+        @Schema(example = "0x1p3")
+        public int hex;
+        @Schema(example = ".5")
+        public Double leadingDot;
+        @Schema(example = "+1")
+        public long plusSign;
+        @Schema(example = "42")
+        public int plain;
+        @Schema(example = "-1.5e3")
+        public double exponent;
+        @Schema(example = "TRUE")
+        public boolean flag;
+        @Schema(example = "say \"hi\"", description = "A greeting", required = true)
+        public String greeting;
+    }
+
+    @Test
+    public void schemaExamplesStayValidJsonAndOnlyStrictNumbersStayBare() {
+        SchemaResult res = DtoSchemaInspector.inspect(ExampleDto.class, ExampleDto.class, 2, true);
+        Map<String, Object> example = JsonParser.parseObject(res.exampleJson());
+        assertEquals("1f", example.get("suffixed"));
+        assertEquals("NaN", example.get("notANumber"));
+        assertEquals("0x1p3", example.get("hex"));
+        assertEquals(".5", example.get("leadingDot"));
+        assertEquals("+1", example.get("plusSign"));
+        assertEquals(42L, example.get("plain"));
+        assertEquals(-1500.0, ((Number) example.get("exponent")).doubleValue(), 0.0);
+        assertEquals(Boolean.TRUE, example.get("flag"));
+        assertEquals("say \"hi\"", example.get("greeting"));
+
+        Map<String, Object> schema = JsonParser.parseObject(res.schemaJson());
+        @SuppressWarnings("unchecked")
+        Map<String, Object> greeting = (Map<String, Object>) ((Map<String, Object>) schema.get("properties")).get("greeting");
+        assertEquals("A greeting", greeting.get("description"));
+        assertEquals("say \"hi\"", greeting.get("x-example"));
+        assertEquals(List.of("greeting"), schema.get("required"));
     }
 
     @Test
