@@ -19,7 +19,10 @@ export interface StartFailure {
   notStarted: boolean;
 }
 
-/** A start that ended because the store was stopped (the page went away, the session expired): nothing to show. */
+/**
+ * A start or a rebuild that ended, or was refused, because the store was stopped (the page went away, the session
+ * expired): nothing to show. Nothing restarts a stopped store.
+ */
 export class StartStopped extends Error {
   constructor() {
     super('stopped');
@@ -30,6 +33,12 @@ export class StartStopped extends Error {
 export type FetchFn = (url: string, init?: RequestInit) => Promise<Response>;
 
 export const POLL_DELAYS_MS = [1000, 2000, 4000, 8000];
+
+/**
+ * How long a read of the catalog may take: a request the network never answers would otherwise stop the polling for
+ * good. Long enough for the index of a big instance on a slow link; a read that takes longer is asked again.
+ */
+export const FETCH_TIMEOUT_MS = 60_000;
 
 /**
  * How often a visible page asks again while the catalog is complete but some modules wait to start: a read of the
@@ -57,12 +66,13 @@ function sessionExpired(path: string, status: number): Error {
  * Whether an answer is the product telling that the session expired: a 401, a login reason header saying so (OUT,
  * AUTHENTICATION_DENIED, AUTHENTICATED_FAILED), or a redirect to a login page. Where JSON was expected
  * (`jsonExpected`), an HTML page counts too: it is the login page. For a request that sent its own credentials
- * (`ownCredentials`), a 401 alone is those credentials failing, not the session.
+ * (`ownCredentials`), a 401 and the reasons AUTHENTICATION_DENIED and AUTHENTICATED_FAILED are about those
+ * credentials, not the page's session; a reason with OUT still means the session is gone.
  */
 export function isLoginAnswer(res: Response, jsonExpected = false, ownCredentials = false): boolean {
   if (res.status === 401 && !ownCredentials) return true;
   const reason = (res.headers.get('x-seraph-loginreason') ?? '').toUpperCase();
-  if (reason.includes('OUT') || reason.includes('AUTHENTICAT')) return true;
+  if (reason.includes('OUT') || (!ownCredentials && reason.includes('AUTHENTICAT'))) return true;
   const html = /text\/html/i.test(res.headers.get('content-type') ?? '');
   if (res.redirected && /login/i.test(res.url) && (html || jsonExpected)) return true;
   return jsonExpected && res.ok && html;
@@ -110,10 +120,11 @@ export class CatalogStore {
     return () => this.listeners.delete(listener);
   }
 
+  /** Reads the catalog and follows it while it changes. Nothing on a stopped store: nothing restarts one. */
   async load(): Promise<void> {
+    if (this.stopped) return;
     this.cancelPending();
     this.attempt = 0;
-    this.stopped = false;
     this.error = null;
     const generation = ++this.generation;
     try {
@@ -143,6 +154,7 @@ export class CatalogStore {
    * a message for the user; an expired session expires the store, and the page says so.
    */
   async rebuild(): Promise<void> {
+    if (this.stopped) throw this.error ?? new StartStopped();
     const path = '/rest/restbrowser/1/catalog/refresh';
     let res: Response;
     try {
@@ -329,14 +341,24 @@ export class CatalogStore {
   }
 
   private async getJson<T>(path: string): Promise<T> {
-    const res = await this.fetchFn(this.baseUrl + path, {
-      credentials: 'same-origin',
-      headers: { Accept: 'application/json' },
-    });
-    if (isLoginAnswer(res, true)) throw sessionExpired(path, res.status);
-    if (res.status === 404) throw new NotFound(path);
-    if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
-    return (await res.json()) as T;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+    try {
+      const res = await this.fetchFn(this.baseUrl + path, {
+        credentials: 'same-origin',
+        headers: { Accept: 'application/json' },
+        signal: controller.signal,
+      });
+      if (isLoginAnswer(res, true)) throw sessionExpired(path, res.status);
+      if (res.status === 404) throw new NotFound(path);
+      if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
+      return (await res.json()) as T;
+    } catch (e) {
+      if (controller.signal.aborted) throw new Error(`${path}: no answer within ${FETCH_TIMEOUT_MS / 1000} s`);
+      throw e;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   private fetchSummary(): Promise<Summary> {

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CatalogStore, isLoginAnswer, POLL_DELAYS_MS, RETRY_DELAYS_MS, START_WAIT_MS, StartStopped, WAITING_POLL_MS, type FetchFn } from './catalog';
+import { CatalogStore, FETCH_TIMEOUT_MS, isLoginAnswer, POLL_DELAYS_MS, RETRY_DELAYS_MS, START_WAIT_MS, StartStopped, WAITING_POLL_MS, type FetchFn } from './catalog';
 import { index, module, summary } from './fixtures';
 import type { Index, Module, Summary } from './types';
 
@@ -605,10 +605,45 @@ describe('CatalogStore second review', () => {
     await expect(new CatalogStore('http://host/jira', f).load()).rejects.toMatchObject({ name: 'SessionExpired' });
   });
 
-  it('isLoginAnswer: a 401 to a request with its own credentials is those credentials failing', () => {
+  it('isLoginAnswer: a 401 or a failed login to a request with its own credentials is those credentials failing', () => {
+    const reason = (r: string) => new Response('', { status: 401, headers: { 'X-Seraph-LoginReason': r } });
     expect(isLoginAnswer(new Response('', { status: 401 }))).toBe(true);
     expect(isLoginAnswer(new Response('', { status: 401 }), false, true)).toBe(false);
-    expect(isLoginAnswer(new Response('', { status: 401, headers: { 'X-Seraph-LoginReason': 'OUT' } }), false, true)).toBe(true);
+    expect(isLoginAnswer(reason('AUTHENTICATED_FAILED'), false, true)).toBe(false);
+    expect(isLoginAnswer(reason('AUTHENTICATION_DENIED'), false, true)).toBe(false);
+    // the page's session: OUT is about it whatever the request sent
+    expect(isLoginAnswer(reason('OUT'), false, true)).toBe(true);
+    expect(isLoginAnswer(reason('AUTHENTICATED_FAILED'))).toBe(true);
+  });
+
+  it('nothing restarts a stopped store: load() does nothing, rebuild() is refused without a request', async () => {
+    const calls: string[] = [];
+    const srv = server({ summary: () => summary(mods, { complete: true }), index: (h) => index([], h) });
+    const store = new CatalogStore('http://host/jira', (url, init) => {
+      calls.push(url);
+      return srv.fetchFn(url, init);
+    });
+    store.stop();
+    await store.load();
+    await expect(store.rebuild()).rejects.toBeInstanceOf(StartStopped);
+    expect(calls).toEqual([]);
+    expect(store.summary).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('gives up on a read the network never answers, and asks again', async () => {
+    let calls = 0;
+    const srv = server({ summary: () => summary(mods, { complete: true }), index: (h) => index([], h) });
+    const store = new CatalogStore('http://host/jira', (url, init) => {
+      if (++calls > 1) return srv.fetchFn(url, init);
+      return new Promise((_, reject) => init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))));
+    });
+    const loading = expect(store.load()).rejects.toThrow(/no answer within/);
+    await vi.advanceTimersByTimeAsync(FETCH_TIMEOUT_MS);
+    await loading;
+    await vi.advanceTimersByTimeAsync(POLL_DELAYS_MS[0]);
+    expect(store.summary?.complete).toBe(true);
+    store.stop();
   });
 
   it('startModule detects stop() + load() generation change and retries initial transient load() failure', async () => {
@@ -621,7 +656,7 @@ describe('CatalogStore second review', () => {
     });
     const p = store.startModule(module('p:m', 'api/1', { state: 'failed', reason: 'not-started' }));
     store.stop();
-    await store.load();
+    await store.load();   // does nothing: a stopped store stays stopped
     release();
     await expect(p).rejects.toBeInstanceOf(StartStopped);
     store.stop();

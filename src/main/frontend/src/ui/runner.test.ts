@@ -245,9 +245,13 @@ describe('RequestRunner second review', () => {
     const own = { ...req, headers: { ...req.headers, authorization: 'Bearer x' } };
     const plain = await new RequestRunner(fakeFetch(() => new Response('', { status: 401 }))).run(own);
     expect(plain.sessionExpired).toBe(false);
+    // the login those credentials tried failed: the page's session is not concerned
     const seraph = await new RequestRunner(fakeFetch(() =>
       new Response('', { status: 401, headers: { 'X-Seraph-LoginReason': 'AUTHENTICATED_FAILED' } }))).run(own);
-    expect(seraph.sessionExpired).toBe(true);
+    expect(seraph.sessionExpired).toBe(false);
+    const out = await new RequestRunner(fakeFetch(() =>
+      new Response('', { status: 401, headers: { 'X-Seraph-LoginReason': 'OUT' } }))).run(own);
+    expect(out.sessionExpired).toBe(true);
     expect((await new RequestRunner(fakeFetch(() => new Response('', { status: 401 }))).run(req)).sessionExpired).toBe(true);
   });
 
