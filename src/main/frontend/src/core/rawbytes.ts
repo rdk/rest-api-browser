@@ -1,3 +1,4 @@
+import { charsetUse } from './httpbody';
 import { formatBytes, lineCount, lineEndings } from './responsestats';
 import type { ResponseData } from './responsetext';
 
@@ -47,10 +48,11 @@ export function hexText(bytes: Uint8Array, width = HEX_WIDTH): string {
  * while the first bytes are still being read: that fact is left out until then.
  */
 export function rawFacts(r: Pick<ResponseData, 'contentType' | 'size' | 'text' | 'truncated'>, bom: string | null | undefined): string[] {
-  const charset = /;\s*charset\s*=\s*"?([^";\s]+)"?/i.exec(r.contentType)?.[1];
+  const charset = charsetUse(r.contentType);
   const facts = [formatBytes(r.size) + (r.truncated ? ' (cut at the read limit)' : '')];
   if (r.text !== undefined) {
-    facts.push(charset ? `charset ${charset}` : 'UTF-8 (no charset named)');
+    facts.push(!charset.named ? 'UTF-8 (no charset named)'
+      : charset.known ? `charset ${charset.named}` : `UTF-8 (charset ${charset.named} is unknown to the browser)`);
     const lines = lineCount(r.text);
     facts.push(`${r.text.length.toLocaleString()} character${r.text.length === 1 ? '' : 's'}`);
     facts.push(`${lines.toLocaleString()} line${lines === 1 ? '' : 's'}`);

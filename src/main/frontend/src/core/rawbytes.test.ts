@@ -29,6 +29,8 @@ describe('rawbytes', () => {
     const r = { contentType: 'text/plain; charset=ISO-8859-1', size: 2048, text: 'a\r\nb', truncated: false };
     expect(rawFacts(r, undefined)).toEqual(['2.0 KB', 'charset ISO-8859-1', '4 characters', '2 lines', 'CRLF line endings']);
     expect(rawFacts({ ...r, contentType: 'application/json' }, null)).toContain('UTF-8 (no charset named)');
+    expect(rawFacts({ ...r, contentType: 'text/plain; charset=x-no-such-charset' }, null))
+      .toContain('UTF-8 (charset x-no-such-charset is unknown to the browser)');
     expect(rawFacts(r, null).at(-1)).toBe('no byte order mark');
     expect(rawFacts(r, 'UTF-8').at(-1)).toBe('UTF-8 byte order mark');
     expect(rawFacts({ ...r, text: undefined, truncated: true }, undefined)).toEqual(['2.0 KB (cut at the read limit)']);

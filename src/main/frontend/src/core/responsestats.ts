@@ -1,4 +1,5 @@
 import { statusInfo, statusTone } from './explain';
+import { charsetUse } from './httpbody';
 import { headerLines, type RunResult, type ServerTiming, type TimingFacts } from './responsetext';
 
 export type StatTone = 'ok' | 'info' | 'warn' | 'err';
@@ -221,10 +222,12 @@ function statusCard(r: RunResult): StatCard {
   if (r.redirected && r.finalUrl) {
     facts.push({ label: 'Redirected', value: r.finalUrl, detail: 'The browser followed a redirect; the answer came from here.', mono: true, tone: 'info' });
   }
-  const charset = /;\s*charset\s*=\s*"?([^";\s]+)"?/i.exec(r.contentType)?.[1];
+  const charset = charsetUse(r.contentType);
   facts.push({ label: 'Content type', value: r.contentType.split(';')[0].trim() || 'None', mono: !!r.contentType });
   if (r.kind !== 'binary' && r.kind !== 'empty') {
-    facts.push({ label: 'Charset', value: charset ?? 'UTF-8', detail: charset ? undefined : 'Not named by the server: read as UTF-8.' });
+    facts.push(!charset.named ? { label: 'Charset', value: 'UTF-8', detail: 'Not named by the server: read as UTF-8.' }
+      : charset.known ? { label: 'Charset', value: charset.named }
+        : { label: 'Charset', value: 'UTF-8', detail: `The server named ${charset.named}, which the browser does not know: read as UTF-8.`, tone: 'warn' });
   }
   return { id: 'status', title: 'Status', facts };
 }

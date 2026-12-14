@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { RequestRunner, downloadBlob, fetchEcho, kindOf } from './runner';
+import { responseBlob } from '../core/responsetext';
+import { RequestRunner, fetchEcho } from './runner';
 
 const req = { method: 'GET', url: '/rest/api/2/x', headers: { Accept: 'application/json' } };
 const fakeFetch = (make: (init?: RequestInit) => Response | Promise<Response>) =>
@@ -115,19 +116,19 @@ describe('RequestRunner', () => {
     expect(r.sessionExpired).toBe(true);
   });
 
-  it('downloadBlob uses the binary blob or builds one from the text', async () => {
+  it('a download uses the binary blob or builds one from the text', async () => {
     const bin = await new RequestRunner(fakeFetch(() =>
       new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'application/octet-stream' } })),
     ).run(req);
-    expect(downloadBlob(bin)).toBe(bin.blob);
+    expect(responseBlob(bin)).toBe(bin.blob);
     const txt = await new RequestRunner(fakeFetch(() =>
       new Response('{"a":1}', { headers: { 'content-type': 'application/json' } })),
     ).run(req);
-    const blob = downloadBlob({ ...txt, blob: undefined })!;
+    const blob = responseBlob({ ...txt, blob: undefined })!;
     expect(blob.size).toBe(7);
     expect(blob.type).toBe('application/json');
-    expect(downloadBlob(txt)).toBe(txt.blob);
-    expect(downloadBlob({ ...txt, text: undefined, blob: undefined })).toBeNull();
+    expect(responseBlob(txt)).toBe(txt.blob);
+    expect(responseBlob({ ...txt, text: undefined, blob: undefined })).toBeNull();
   });
 });
 
@@ -203,15 +204,6 @@ describe('fetchEcho', () => {
 });
 
 describe('RequestRunner review fixes', () => {
-  it('takes only XML types for XML, so Office files stay binary', () => {
-    expect(kindOf('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 10)).toBe('binary');
-    expect(kindOf('application/vnd.openxmlformats-officedocument.wordprocessingml.document', 10)).toBe('binary');
-    expect(kindOf('application/xml; charset=UTF-8', 10)).toBe('xml');
-    expect(kindOf('text/xml', 10)).toBe('xml');
-    expect(kindOf('application/atom+xml', 10)).toBe('xml');
-    expect(kindOf('image/svg+xml', 10)).toBe('xml');
-  });
-
   it('decodes text in the charset of its Content-Type and keeps the bytes for the download', async () => {
     const bytes = new Uint8Array([0x63, 0x61, 0x66, 0xe9]);   // "café" in ISO-8859-1
     const r = await new RequestRunner(fakeFetch(() =>
@@ -219,7 +211,7 @@ describe('RequestRunner review fixes', () => {
     ).run(req);
     expect(r.kind).toBe('text');
     expect(r.text).toBe('café');
-    expect(new Uint8Array(await downloadBlob(r)!.arrayBuffer())).toEqual(bytes);
+    expect(new Uint8Array(await responseBlob(r)!.arrayBuffer())).toEqual(bytes);
     const unknown = await new RequestRunner(fakeFetch(() =>
       new Response('é', { headers: { 'content-type': 'text/plain; charset=x-no-such-charset' } })),
     ).run(req);
@@ -246,7 +238,7 @@ describe('RequestRunner second review', () => {
     const r = await new RequestRunner(fakeFetch(() => new Response(null, { status: 204 }))).run(req);
     expect(r.kind).toBe('empty');
     expect(r.text).toBeUndefined();
-    expect(downloadBlob(r)).toBeNull();
+    expect(responseBlob(r)).toBeNull();
   });
 
   it('does not take a plain 401 for an expired session when the request sent its own Authorization', async () => {
@@ -259,10 +251,7 @@ describe('RequestRunner second review', () => {
     expect((await new RequestRunner(fakeFetch(() => new Response('', { status: 401 }))).run(req)).sessionExpired).toBe(true);
   });
 
-  it('classifies YAML/form content-types as text and releases stream lock on error', async () => {
-    expect(kindOf('application/yaml', 10)).toBe('text');
-    expect(kindOf('application/x-www-form-urlencoded', 10)).toBe('text');
-
+  it('releases the stream lock on error', async () => {
     const failing = new ReadableStream<Uint8Array>({
       pull() {
         return Promise.reject(new Error('stream boom'));

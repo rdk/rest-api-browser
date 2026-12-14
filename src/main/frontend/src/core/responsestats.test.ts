@@ -77,6 +77,13 @@ describe('responsestats', () => {
     expect(text).toContain('Response headers\nHTTP 200 OK\nContent-Type: application/json\n');
   });
 
+  it('names the charset the body was read in: UTF-8 when the server named one the browser does not know', () => {
+    const charset = (contentType: string) => responseStats(runResult({ contentType }))[0].facts.find((f) => f.label === 'Charset');
+    expect(charset('text/plain; charset=ISO-8859-1')).toMatchObject({ value: 'ISO-8859-1' });
+    expect(charset('text/plain; charset=x-no-such-charset')).toMatchObject({ value: 'UTF-8', tone: 'warn' });
+    expect(charset('text/plain; charset=x-no-such-charset')?.detail).toContain('x-no-such-charset');
+  });
+
   it('says when the body came from the cache, was cut, or is binary', () => {
     const cached = responseStats(runResult({
       timing: { queued: 0, redirect: 0, dns: 0, connect: 0, tls: 0, waiting: 1, download: 0, reused: true, transferSize: 0, decodedBodySize: 26 },

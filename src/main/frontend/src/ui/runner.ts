@@ -1,7 +1,8 @@
 import { isLoginAnswer } from '../core/catalog';
 import type { BuiltRequest } from '../core/request';
 import { snapshotOf } from '../core/requestview';
-import { REQUEST_ID_HEADER, responseBlob, type ResultKind, type RunResult, type TimingFacts } from '../core/responsetext';
+import { decodeBody, kindOf, readCapped } from '../core/httpbody';
+import { REQUEST_ID_HEADER, type ResultKind, type RunResult, type TimingFacts } from '../core/responsetext';
 import { timingFacts, type ResourceTimingLike } from '../core/responsestats';
 
 export type { ResultKind, RunResult };
@@ -10,74 +11,6 @@ const DEFAULT_CAP = 20 * 1024 * 1024;
 const ENCODER = new TextEncoder();
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
-
-export function kindOf(contentType: string, size: number): ResultKind {
-  if (size === 0) return 'empty';
-  const ct = contentType.toLowerCase().split(';')[0].trim();
-  if (ct === 'application/json' || ct.endsWith('+json')) return 'json';
-  // XML itself only: Office files (application/vnd.openxmlformats-...) have "xml" in their type but are zips
-  if (ct === 'application/xml' || ct === 'text/xml' || ct.endsWith('+xml')) return 'xml';
-  if (ct === 'text/html') return 'html';
-  if (
-    ct.startsWith('text/')
-    || ct === 'application/javascript'
-    || ct === 'application/ecmascript'
-    || ct === 'application/x-www-form-urlencoded'
-    || ct === 'application/yaml'
-    || ct === 'application/x-yaml'
-    || ct === 'application/graphql'
-  ) return 'text';
-  return 'binary';
-}
-
-/** The charset a Content-Type names ("text/plain; charset=ISO-8859-1"), if any. */
-function charsetOf(contentType: string): string | undefined {
-  return /;\s*charset\s*=\s*"?([^";\s]+)"?/i.exec(contentType)?.[1];
-}
-
-// The chunks are never joined: a Blob takes them as parts and the text decoder streams over them.
-async function readCapped(res: Response, cap: number): Promise<{ chunks: Uint8Array[]; size: number; truncated: boolean }> {
-  if (!res.body) {
-    const all = new Uint8Array(await res.arrayBuffer());
-    const truncated = all.length > cap;
-    return { chunks: [truncated ? all.slice(0, cap) : all], size: Math.min(all.length, cap), truncated };
-  }
-  const reader = res.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  let truncated = false;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (size + value.length > cap) {
-        chunks.push(value.slice(0, cap - size));
-        size = cap;
-        truncated = true;
-        await reader.cancel().catch(() => undefined);
-        break;
-      }
-      chunks.push(value);
-      size += value.length;
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  return { chunks, size, truncated };
-}
-
-// In the charset of the Content-Type when the browser knows it, else UTF-8.
-function decode(chunks: Uint8Array[], contentType: string): string {
-  let decoder: TextDecoder;
-  try {
-    decoder = new TextDecoder(charsetOf(contentType) ?? 'utf-8');
-  } catch {
-    decoder = new TextDecoder('utf-8');
-  }
-  let out = '';
-  for (const c of chunks) out += decoder.decode(c, { stream: true });
-  return out + decoder.decode();
-}
 
 /**
  * The headers the server receives for a request like this one: a copy (same method and the headers the app set, no
@@ -121,11 +54,6 @@ export function fetchEcho(baseUrl: string, result: RunResult, fetchFn: typeof fe
     echoes.set(result, p);
   }
   return p;
-}
-
-// What a download should save: the bytes as received, or, for a result without them, the text as a Blob made on demand.
-export function downloadBlob(result: RunResult): Blob | null {
-  return responseBlob(result);
 }
 
 function bodyBytes(body: string | FormData | undefined): number | undefined {
@@ -254,7 +182,7 @@ export class RequestRunner {
         size,
         truncated,
         kind,
-        text: kind === 'binary' || kind === 'empty' ? undefined : decode(chunks, contentType),
+        text: kind === 'binary' || kind === 'empty' ? undefined : decodeBody(chunks, contentType),
         blob: size > 0 ? new Blob(chunks as BlobPart[], { type: contentType }) : undefined,
         // a 401 to the request's own Authorization header is those credentials failing, not the session
         sessionExpired: isLoginAnswer(res, false, hasAuthorization(Object.keys(req.headers))),
