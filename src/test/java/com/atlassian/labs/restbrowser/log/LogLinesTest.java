@@ -103,6 +103,52 @@ public class LogLinesTest {
     }
 
     @Test
+    public void hidesTheWholeAuthorizationValueWhateverItsScheme() {
+        assertEquals("Authorization: (hidden)", LogLines.redact("Authorization: NTLM TlRMTVNTUAABAAAA"));
+        assertEquals("authorization: (hidden)", LogLines.redact("authorization: token ghp_abcdefghijk"));
+        assertEquals("Headers: {Authorization=(hidden), X=1}",
+                LogLines.redact("Headers: {Authorization=[Basic dXNlcjpwYXNzd29yZA==], X=1}"));
+        assertEquals("authorization: (hidden)", LogLines.redact("authorization: [Bearer abcdefghijklmnop]"));
+        assertEquals("Authorization: (hidden); next=1",
+                LogLines.redact("Authorization: Digest username=\"a\", response=\"6629fae49393a053\"; next=1"));
+    }
+
+    @Test
+    public void hidesUrlPasswordsPemKeysAndPass() {
+        assertEquals("GET https://admin:(hidden)@host/x", LogLines.redact("GET https://admin:S3cretPw@host/x"));
+        assertEquals("see https://host:8080/x@y", LogLines.redact("see https://host:8080/x@y"));
+        String pem = LogLines.redact("key -----BEGIN RSA PRIVATE KEY-----\nMIIEvQ abc\n-----END RSA PRIVATE KEY----- done");
+        assertFalse(pem, pem.contains("MIIEvQ"));
+        assertTrue(pem, pem.endsWith("-----END RSA PRIVATE KEY----- done"));
+        String cut = LogLines.redact("private_key=-----BEGIN PRIVATE KEY----- MIIEvQ abc");
+        assertFalse(cut, cut.contains("MIIEvQ"));
+        assertEquals("user=x pass=(hidden) ok", LogLines.redact("user=x pass=hunter2 ok"));
+        assertEquals("compass=north", LogLines.redact("compass=north"));
+    }
+
+    @Test(timeout = 5_000)
+    public void redactsLongRunsOfDotsAndDashesInLinearTime() {
+        String dots = "a.".repeat(200_000);
+        String dashes = "x-".repeat(200_000) + "token=abc";
+        long t = System.nanoTime();
+        assertEquals(dots, LogLines.redact(dots));
+        assertTrue(LogLines.redact(dashes).endsWith("token=(hidden)"));
+        assertTrue("took " + (System.nanoTime() - t) / 1_000_000 + " ms", System.nanoTime() - t < 2_000_000_000L);
+    }
+
+    @Test
+    public void capsAnEntrysFirstLineAndSaysWhatItLeftOut() {
+        String head = "2026-12-10 14:33:44,123 INFO [main] " + "x".repeat(LogLines.MAX_ENTRY_CHARS);
+        List<String> lines = List.of(head, "\tat a.b(C.java:1)", "\tat a.b(C.java:2)");
+        List<LogLines.Entry> entries = LogLines.group(lines, new long[] {0, 1, 2}, ZoneOffset.UTC);
+        assertEquals(1, entries.size());
+        String text = entries.get(0).text();
+        assertTrue(text, text.length() < LogLines.MAX_ENTRY_CHARS + 200);
+        assertTrue(text, text.contains("more characters not shown"));
+        assertTrue(text, text.endsWith("… (2 more lines not shown)"));
+    }
+
+    @Test
     public void matchesConfluenceLinesByTheIdInTheThreadsNameAndSkipsOtherUrlsOnTheSameThread() {
         long start = at("2026-12-10T14:33:44.000+01:00");
         long end = at("2026-12-10T14:33:45.000+01:00");

@@ -50,19 +50,34 @@ public final class LogLines {
             "^(\\d{4}-\\d{2}-\\d{2})[ T](\\d{2}:\\d{2}:\\d{2})(?:[,.](\\d{1,9}))?(?:\\s*(Z|[+-]\\d{2}:?\\d{2}))?");
     private static final Pattern LEVEL = Pattern.compile("\\b(TRACE|DEBUG|INFO|WARN|WARNING|ERROR|FATAL|SEVERE)\\b");
 
-    /** The names that mark a value as secret, at the end of a key: {@code password}, {@code apiToken}, {@code db.secret}. */
-    private static final String SECRET_NAME =
-            "[a-z0-9_.-]*?(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credential|jsessionid|sessionid)";
+    /**
+     * The names that mark a value as secret, at the end of a key: {@code password}, {@code apiToken}, {@code db.secret}.
+     * The prefix is bounded: unbounded, a long run of dots or dashes (a token, a minified line) made it quadratic.
+     */
+    private static final String SECRET_NAME = "[a-z0-9_.-]{0,48}?(?:password|passwd|passphrase|pwd|secret|token"
+            + "|api[_-]?key|access[_-]?key|private[_-]?key|credential|jsessionid|sessionid)";
     /** A value: in double quotes or single quotes (spaces and all), or up to the next separator. */
     private static final String VALUE = "(?:\"[^\"\\r\\n]*\"|'[^'\\r\\n]*'|[^\\s,;&\"'}<]+)";
+    /**
+     * An Authorization value: quoted, in brackets (a Java map's {@code Authorization=[Basic x]}), a scheme of any name
+     * and what follows it up to the end of the line or a {@code ;}, {@code ]} or <code>}</code> (NTLM, Digest with its
+     * parameters, {@code token x}), or one word.
+     */
+    private static final String AUTH_VALUE = "(?:\"[^\"\\r\\n]*\"|'[^'\\r\\n]*'|\\[[^\\]\\r\\n]*\\]"
+            + "|[A-Za-z][\\w.+-]*[ \\t]+[^\\r\\n;\\]}]*|[^\\s,;\"'\\]}]+)";
 
     private static final Pattern[] SECRETS = {
-            // Authorization: Bearer abc / Basic abc, as a header or a key=value, quoted or not
-            Pattern.compile("(?i)\\b((?:proxy-)?authorization[\"']?\\s*[:=]\\s*)(?:\"[^\"\\r\\n]*\"|'[^'\\r\\n]*'|(?:(?:bearer|basic|digest|negotiate)\\s+)?[^\\s,;\"']+)"),
+            // a PEM private key, to its END line or the end of the text
+            Pattern.compile("(?s)(-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----).*?(?=-----END [A-Z ]{0,40}PRIVATE KEY-----|$)"),
+            // Authorization: Bearer abc / NTLM abc / [Basic abc], as a header or a key=value, quoted or not
+            Pattern.compile("(?i)\\b((?:proxy-)?authorization[\"']?\\s*[:=]\\s*)" + AUTH_VALUE),
             Pattern.compile("(?i)\\b(bearer\\s+)[A-Za-z0-9._~+/=-]{8,}"),
             Pattern.compile("(?i)\\b(cookie\\s*[:=]\\s*)[^\\r\\n]+"),
-            // password=..., password='...', "token": "two words", apiKey: ..., jsessionid=...
+            // the password in a URL's user info: https://user:secret@host
+            Pattern.compile("(?i)\\b([a-z][a-z0-9+.-]{0,15}://[^/\\s:@]{1,256}:)[^/\\s@]{1,256}(?=@)"),
+            // password=..., password='...', "token": "two words", apiKey: ..., jsessionid=..., pass=...
             Pattern.compile("(?i)\\b(" + SECRET_NAME + "[\"']?\\s*[:=]\\s*)" + VALUE),
+            Pattern.compile("(?i)\\b(pass[\"']?\\s*[:=]\\s*)" + VALUE),
             // <password>...</password>, <apiToken attr="x">...</apiToken>
             Pattern.compile("(?i)(<(" + SECRET_NAME + ")\\b[^>]*>)[^<]*(</\\2\\s*>)"),
     };
@@ -70,38 +85,58 @@ public final class LogLines {
     private LogLines() {
     }
 
-    /** The entries of a run of lines; lines before the first timestamp make an entry of their own, without a time. */
+    /**
+     * The entries of a run of lines; lines before the first timestamp make an entry of their own, without a time. An
+     * entry keeps at most {@link #MAX_ENTRY_CHARS} characters (its first line included) and says what it left out.
+     */
     public static List<Entry> group(List<String> lines, long[] starts, ZoneId zone) {
         List<Entry> out = new ArrayList<>();
         StringBuilder text = null;
         String level = "";
         long time = -1;
         long offset = 0;
+        int cutLines = 0;
         for (int i = 0; i < lines.size(); i++) {
             String line = lines.get(i);
             Matcher m = START.matcher(line);
             if (m.find()) {
                 if (text != null) {
-                    out.add(new Entry(level, time, text.toString(), offset));
+                    out.add(new Entry(level, time, finish(text, cutLines), offset));
                 }
-                text = new StringBuilder(line);
+                text = new StringBuilder(capped(line));
+                cutLines = 0;
                 time = timeOf(m, zone);
                 Matcher lv = LEVEL.matcher(line);
                 level = lv.find() ? normalLevel(lv.group(1)) : "";
                 offset = starts[i];
             } else if (text == null) {
-                text = new StringBuilder(line);
+                text = new StringBuilder(capped(line));
+                cutLines = 0;
                 level = "";
                 time = -1;
                 offset = starts[i];
-            } else if (text.length() < MAX_ENTRY_CHARS) {
+            } else if (text.length() + 1 + line.length() <= MAX_ENTRY_CHARS) {
                 text.append('\n').append(line);
+            } else {
+                cutLines++;
             }
         }
         if (text != null) {
-            out.add(new Entry(level, time, text.toString(), offset));
+            out.add(new Entry(level, time, finish(text, cutLines), offset));
         }
         return out;
+    }
+
+    private static String capped(String line) {
+        return line.length() <= MAX_ENTRY_CHARS ? line
+                : line.substring(0, MAX_ENTRY_CHARS) + "… (" + (line.length() - MAX_ENTRY_CHARS) + " more characters not shown)";
+    }
+
+    private static String finish(StringBuilder text, int cutLines) {
+        if (cutLines > 0) {
+            text.append("\n… (").append(cutLines).append(cutLines == 1 ? " more line" : " more lines").append(" not shown)");
+        }
+        return text.toString();
     }
 
     private static String normalLevel(String level) {
