@@ -1,17 +1,32 @@
-# REST API Browser
+<h1 align="center">REST API Browser</h1>
+
+<p align="center">
+  Browse and call the REST API of an Atlassian Data Center instance, and see the code behind it.
+</p>
+
+<p align="center">
+  <a href="https://github.com/rdk/rest-api-browser/releases/latest"><img src="https://img.shields.io/github/v/release/rdk/rest-api-browser?label=release" alt="Latest release" /></a>
+  <a href="https://github.com/rdk/rest-api-browser/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/rdk/rest-api-browser/build.yml?branch=master&label=build" alt="Build status" /></a>
+  <a href="#compatibility"><img src="https://img.shields.io/badge/Jira-11%20%7C%2012-0052CC?logo=jira&logoColor=white" alt="Jira 11 and 12" /></a>
+  <a href="#compatibility"><img src="https://img.shields.io/badge/Confluence-10%20%7C%2011-0052CC?logo=confluence&logoColor=white" alt="Confluence 10 and 11" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue" alt="License: Apache 2.0" /></a>
+</p>
 
 > [!NOTE]
 > An unofficial, maintained fork of Atlassian's archived REST API Browser, for Jira 11 and 12, Confluence 10 and 11 and
 > the other Data Center products of Platforms 8 and 9. See [About this fork](#about-this-fork).
 
-REST API Browser is an app for **Atlassian Data Center** products (Jira, Confluence, Bitbucket, Bamboo, Crowd).
-Installed in a product, it lists the REST endpoints that instance serves: the product's own, those of its bundled apps
-and those of the apps you installed, documented or not. Pick one to read its parameters, send a request with your own
-session and look at the answer.
+REST API Browser is an app for **Atlassian Data Center** products: Jira, Confluence, Bitbucket, Bamboo and Crowd. It
+lists the REST endpoints of the instance it is installed in, documented or not: the product's own, those of its
+bundled apps and those of the apps you added. For each one you can read its parameters, send a request with your own
+session and inspect the answer, without leaving the browser.
 
-The list comes from the running product, not from documentation, so it shows what this instance and this version
-offer. It is meant for administrators, app developers and support engineers. It does not run on Atlassian Cloud, whose
-APIs are documented on [developer.atlassian.com](https://developer.atlassian.com).
+The list is built from the running product rather than from documentation, so it matches the version and the apps
+you have. System administrators can also open the Java code behind an endpoint in a built-in decompiler, and scripts
+and AI agents can read the same information through a REST API and a read-only MCP server.
+
+It is meant for administrators, app developers and support engineers. It does not run on Atlassian Cloud, whose APIs
+are documented on [developer.atlassian.com](https://developer.atlassian.com).
 
 ## Screenshots
 
@@ -27,7 +42,7 @@ APIs are documented on [developer.atlassian.com](https://developer.atlassian.com
 
 ## What it offers
 
-- **The instance's whole REST API.** Operations grouped by module, with search and filters by method, origin (product,
+- **The instance's REST API.** Operations grouped by module, with search and filters by method, origin (product,
   bundled app, installed app), access and deprecation. Each one shows the access its code declares (anonymous,
   licensed user, administrator, system administrator), whether it is public API of the product, and the
   documentation its code carries.
