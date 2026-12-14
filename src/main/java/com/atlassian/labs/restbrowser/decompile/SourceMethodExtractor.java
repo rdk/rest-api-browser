@@ -117,13 +117,32 @@ public final class SourceMethodExtractor {
         return chosen.isEmpty() ? null : String.join("\n\n", chosen);
     }
 
+    private static final String STRING_LITERAL = "\"(?:[^\"\\\\]|\\\\.)*\"";
+    private static final String CHAR_LITERAL = "'(?:[^'\\\\]|\\\\.)*'";
+
+    /** {@code (...)} with string and char literals, and parentheses nested up to {@code levels} deep inside. */
+    private static String balancedParens(int levels) {
+        String inner = "[^()\"']|" + STRING_LITERAL + "|" + CHAR_LITERAL;
+        String group = "\\((?:" + inner + ")*\\)";
+        for (int i = 0; i < levels; i++) {
+            group = "\\((?:" + inner + "|" + group + ")*\\)";
+        }
+        return group;
+    }
+
+    /**
+     * Annotation arguments, which may hold nested annotations and strings with parentheses:
+     * {@code @Foo(a = @Bar("x)"), b = @Baz(@Qux(1)))}.
+     */
+    private static final String ANNOTATION = "@(?:[\\w$.]+)(?:" + balancedParens(2) + ")?\\s+";
+
     private static Pattern methodHeaderPattern(String methodName) {
         // Allows arbitrary indentation, optional modifiers, nested `<...>` generic method type params (up to 2 levels),
         // inline `@Annotation` on return type, return type OR constructor (empty return type).
         return Pattern.compile("^\\s*(?:(?:public|protected|private|static|final|abstract|synchronized|native|default|strictfp)\\s+)*"
-                + "(?:@(?:[\\w$.]+)(?:\\([^)]*\\))?\\s+)*"
+                + "(?:" + ANNOTATION + ")*"
                 + "(?:<(?:[^<>]|<[^>]*>)*>\\s+)?"
-                + "(?:(?:@(?:[\\w$.]+)(?:\\([^)]*\\))?\\s+)*(?:[\\w$.<>?, \\[\\]]+?)\\s+)?"
+                + "(?:(?:" + ANNOTATION + ")*(?:[\\w$.<>?, \\[\\]]+?)\\s+)?"
                 + Pattern.quote(methodName) + "\\s*\\(");
     }
 

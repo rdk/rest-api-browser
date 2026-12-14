@@ -118,6 +118,27 @@ public class SourceMethodExtractorAndSlicerTest {
     }
 
     @Test
+    public void headerWithNestedAnnotationArgumentsOnTheSameLineIsFound() {
+        String src = """
+                public class Demo {
+                    @Foo(a = @Bar("x")) public void m() {
+                        return;
+                    }
+
+                    @Foo(a = @Bar(value = "y)", b = @Baz(1))) @Qux(')') public String n(int x) {
+                        return "n";
+                    }
+                }
+                """;
+        assertEquals(2, SourceMethodExtractor.findMethodLine(src, "m"));
+        String m = SourceMethodExtractor.extractMethod(src, "m");
+        assertTrue(m, m != null && m.startsWith("@Foo(a = @Bar(\"x\")) public void m() {") && m.contains("return;"));
+        assertEquals(6, SourceMethodExtractor.findMethodLine(src, "n", 1));
+        String n = SourceMethodExtractor.extractMethod(src, "n", 1);
+        assertTrue(n, n != null && n.contains("return \"n\";") && !n.contains("void m()"));
+    }
+
+    @Test
     public void lineSlicerClampsBoundsAndCountsTrailingLines() {
         LineSlicer.Slice s = LineSlicer.slice("a\nb\nc\nd", 4, 2, 2);
         assertEquals("b\nc", s.text());
