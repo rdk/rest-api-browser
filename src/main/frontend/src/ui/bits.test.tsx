@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { act } from 'preact/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { clearEscapeStack } from '../lib/overlay';
-import { CheckMark, CopyButton, MaximizeButton, MethodBadge, PathText, pinnedKind, RichTip, SearchInput, Tabs, usePin, type PinKind } from './bits';
+import { BusyButton, CheckMark, CopyButton, MaximizeButton, MethodBadge, PathText, pinnedKind, RichTip, SearchInput, Tabs, useBusyFlash, usePin, type PinKind } from './bits';
 import { unmountAll } from './testing';
 
 afterEach(() => {
@@ -167,6 +167,74 @@ describe('ui/bits components', () => {
     while (Date.now() < end && btn.dataset.state !== 'done') await new Promise((r) => setTimeout(r, 15));
     expect(writeText).toHaveBeenCalledWith('https://example.test');
     expect(btn.dataset.state).toBe('done');
+  });
+});
+
+describe('CopyButton and BusyButton', () => {
+  const settle = () => act(async () => {
+    await new Promise((r) => setTimeout(r, 0));
+  });
+
+  it('one copy button for every look: icon-only looks name themselves; null fails, undefined does nothing', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    let answer: string | null | undefined = undefined;
+    act(() => render(<div>
+      <CopyButton look="tool" label="Copy the body" testId="tool" text={async () => answer} />
+      <CopyButton look="site" label="Copy URL" testId="site" text={() => 'u'} />
+    </div>, document.body));
+    const tool = document.querySelector('[data-testid=tool]') as HTMLButtonElement;
+    expect(tool.getAttribute('aria-label')).toBe('Copy the body');
+    expect(tool.className).toBe('rab-n-tool');
+    expect(tool.type).toBe('button');   // never submits a form it stands in
+    tool.click();
+    await settle();
+    expect(tool.dataset.state).toBe('idle');   // undefined: what it was for changed meanwhile
+    answer = null;
+    tool.click();
+    await settle();
+    expect(tool.dataset.state).toBe('failed');
+    expect(writeText).not.toHaveBeenCalled();
+    const site = document.querySelector('[data-testid=site]') as HTMLButtonElement;
+    site.click();
+    await settle();
+    expect(site.className).toBe('rab-n-site-action copied');
+    expect(site.textContent).toBe('Copied');
+  });
+
+  it('BusyButton: busy and disabled while its task runs, once at a time, then Saved or Failed', async () => {
+    const tasks: { resolve: (v: 'done' | undefined) => void; reject: (e: Error) => void }[] = [];
+    let calls = 0;
+    function Saver() {
+      const save = useBusyFlash();
+      return <BusyButton class="rab-n-button" testId="save" phase={save.phase} idle="OpenAPI" busy="Exporting…"
+                         onClick={() => void save.run(() => {
+                           calls++;
+                           return new Promise((resolve, reject) => tasks.push({ resolve, reject }));
+                         })} />;
+    }
+    act(() => render(<Saver />, document.body));
+    const btn = () => document.querySelector('[data-testid=save]') as HTMLButtonElement;
+    act(() => btn().click());
+    expect(btn().textContent).toBe('Exporting…');
+    expect(btn().disabled).toBe(true);
+    act(() => btn().click());
+    expect(calls).toBe(1);
+    tasks[0].resolve('done');
+    await settle();
+    expect(btn().textContent).toBe('Saved');
+    expect(btn().dataset.state).toBe('done');
+    expect(btn().className).toBe('rab-n-button copied');
+
+    act(() => btn().click());
+    tasks[1].reject(new Error('HTTP 500'));
+    await settle();
+    expect(btn().textContent).toBe('Failed');
+    act(() => btn().click());
+    tasks[2].resolve(undefined);   // its result no longer matters: back to idle, no flash
+    await settle();
+    expect(btn().textContent).toBe('Failed');   // the earlier flash still showing
+    expect(btn().disabled).toBe(false);
   });
 });
 

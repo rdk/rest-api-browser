@@ -8,7 +8,7 @@ import type { ResizeDir } from '../../core/sourcewindow';
 import { tipProps } from '../../core/uitips';
 import { ESCAPE_PRIORITY, useEscape } from '../../lib/overlay';
 import { formatBytes } from '../../core/bytes';
-import { MaximizeButton, plural } from '../bits';
+import { BusyButton, MaximizeButton, plural, type BusyPhase } from '../bits';
 import type { LineTracker, TabMeta } from './SourceTabPane';
 
 export const RESIZE_DIRS: { dir: ResizeDir; testId?: string }[] = [
@@ -80,8 +80,7 @@ export function SourceDialogHeader({
   active,
   tabstripRef,
   showOpenInput,
-  zipping,
-  zipFlash,
+  zipPhase,
   lastUndo,
   maximized,
   onStartDrag,
@@ -100,8 +99,7 @@ export function SourceDialogHeader({
   active: SourceTab | undefined;
   tabstripRef: RefObject<HTMLDivElement | null>;
   showOpenInput: boolean;
-  zipping: boolean;
-  zipFlash: 'idle' | 'done' | 'failed';
+  zipPhase: BusyPhase;
   lastUndo: ClosedSnapshot | undefined;
   maximized: boolean;
   onStartDrag: (e: PointerEvent) => void;
@@ -191,22 +189,25 @@ export function SourceDialogHeader({
         +
       </button>
       <div class="rab-n-modal-win-tools">
-        <button
-          type="button"
-          class={'rab-n-modal-hbtn' + (zipFlash === 'done' ? ' done' : zipFlash === 'failed' ? ' failed' : '')}
-          data-testid="source-dialog-download-zip"
-          disabled={tabs.length === 0 || zipping}
+        <BusyButton
+          class="rab-n-modal-hbtn"
+          doneClass=" done"
+          testId="source-dialog-download-zip"
+          phase={zipPhase}
+          disabled={tabs.length === 0}
           onClick={onDownloadAllZip}
-          {...tipProps({
+          tip={{
             title: 'Download all as ZIP',
             body: `Export ${plural(tabs.length, 'open class', 'open classes')} as .java source files plus a metadata.json manifest.`,
-          })}
-        >
-          <svg class="rab-n-svg" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-            <path d="M8 2.5v7.5M5 7.2L8 10.2l3-3M2.8 12.8h10.4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-          {zipping ? 'Zipping…' : zipFlash === 'done' ? 'Saved' : zipFlash === 'failed' ? 'Failed' : 'ZIP'}
-        </button>
+          }}
+          icon={(
+            <svg class="rab-n-svg" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M8 2.5v7.5M5 7.2L8 10.2l3-3M2.8 12.8h10.4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          )}
+          idle="ZIP"
+          busy="Zipping…"
+        />
         <button
           type="button"
           class="rab-n-modal-hbtn"

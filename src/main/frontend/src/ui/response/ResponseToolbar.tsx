@@ -3,7 +3,7 @@ import { statusInfo } from '../../core/explain';
 import type { ResponseViewKind, TextOptions } from '../../core/responsetext';
 import { downloadOf, textOf } from '../../core/responseviews';
 import { tipProps } from '../../core/uitips';
-import { clearOnEscape, copyText, download, plural, useFlash } from '../bits';
+import { clearOnEscape, CopyButton, download, plural } from '../bits';
 import { fetchEcho, type RunResult } from '../runner';
 
 /** The rich tooltip of the response's status code. */
@@ -29,48 +29,21 @@ function whatOf(view: ResponseViewKind, formatted: boolean, reveal: boolean): st
 export function CopyContentButton({ view, result, baseUrl, formatted, options = {} }: {
   view: ResponseViewKind; result: RunResult; baseUrl: string; formatted: boolean; options?: TextOptions;
 }) {
-  const [state, setState] = useState<'idle' | 'done' | 'failed'>('idle');
-  const flash = useFlash<'done' | 'failed'>(setState);
-  const mounted = useRef(true);
   const current = useRef({ view, result });
   current.current = { view, result };
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-
   const body = view === 'reply' || view === 'raw';
   const off = body && (result.size === 0 || result.kind === 'binary');
   const what = whatOf(view, formatted, !!options.reveal);
   const label = off ? (result.kind === 'binary' ? 'A binary body cannot be copied: download it' : 'Nothing to copy: the body is empty')
-    : state === 'done' ? 'Copied' : state === 'failed' ? 'The browser did not allow copying' : 'Copy ' + what;
+    : 'Copy ' + what;
   return (
-    <button class={'rab-n-tool' + (state === 'done' ? ' done' : state === 'failed' ? ' failed' : '')} disabled={off} aria-label={label}
-            data-testid="copy-content" data-state={state}
-            {...tipProps({ title: 'Copy content', body: label, tone: off ? 'warn' : undefined })}
-            onClick={async () => {
-              const text = await textOf(view, result, baseUrl, fetchEcho, options);
-              if (!mounted.current || current.current.view !== view || current.current.result !== result) return;
-              flash(text !== null && (await copyText(text)) ? 'done' : 'failed');
-            }}>
-      {state === 'done' ? (
-        <svg class="rab-n-svg" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-          <path d="M3.2 8.4l3 3 6.6-6.6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-      ) : state === 'failed' ? (
-        <svg class="rab-n-svg" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-          <path d="M8 2.4l6 10.6H2L8 2.4z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
-          <path d="M8 6.6v2.9M8 11.4v.1" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-        </svg>
-      ) : (
-        <svg class="rab-n-svg" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-          <rect x="5.5" y="5.5" width="7.5" height="7.5" rx="1.5" stroke="currentColor" strokeWidth="1.4" />
-          <path d="M10.5 5.5V4a1.5 1.5 0 00-1.5-1.5H4A1.5 1.5 0 002.5 4v5A1.5 1.5 0 004 10.5h1.5" stroke="currentColor" strokeWidth="1.4" />
-        </svg>
-      )}
-    </button>
+    <CopyButton look="tool" label={label} doneLabel="Copied" failedLabel="The browser did not allow copying" disabled={off}
+                testId="copy-content" tip={{ title: 'Copy content', body: label, tone: off ? 'warn' : undefined }}
+                text={async () => {
+                  const text = await textOf(view, result, baseUrl, fetchEcho, options);
+                  // the tab or the response changed while the text was made: it is not what the user asked for
+                  return current.current.view !== view || current.current.result !== result ? undefined : text;
+                }} />
   );
 }
 

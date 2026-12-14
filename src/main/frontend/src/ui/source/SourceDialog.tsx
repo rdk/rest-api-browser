@@ -7,7 +7,7 @@ import { isUndoCloseKey, type ClassSearchRequest, type OpenTabRequest, type Sour
 import { clampBounds, DEFAULT_OUTLINE_W, defaultBounds, resizeBounds, type ResizeDir, type WindowBounds } from '../../core/sourcewindow';
 import type { Module, Operation } from '../../core/types';
 import { acquireInert, ESCAPE_PRIORITY, isInsideInert, useEscape, usePointerDrag } from '../../lib/overlay';
-import { download, useFlash } from '../bits';
+import { download, useBusyFlash } from '../bits';
 import { createLineTracker, SourceTabPane, type TabMeta } from './SourceTabPane';
 import { RESIZE_DIRS, SourceDialogEmpty, SourceDialogHeader, SourceDialogQuickOpen, StatusBar } from './SourceDialogChrome';
 
@@ -66,9 +66,7 @@ export const SourceDialog = memo(function SourceDialog({
   showOpenInputRef.current = showOpenInput;
   const [quickClass, setQuickClass] = useState('');
   const [meta, setMeta] = useState<TabMeta | null>(null);
-  const [zipping, setZipping] = useState(false);
-  const [zipFlash, setZipFlash] = useState<'idle' | 'done' | 'failed'>('idle');
-  const flashZip = useFlash<'done' | 'failed'>(setZipFlash);
+  const zip = useBusyFlash();
   const lineTracker = useMemo(() => createLineTracker(), []);
 
   const modalRef = useRef<HTMLDivElement>(null);
@@ -300,62 +298,55 @@ export const SourceDialog = memo(function SourceDialog({
     setShowOpenInput(false);
   };
 
-  const downloadAllZip = async () => {
-    if (zipping || !state.tabs.length) return;
-    setZipping(true);
-    try {
-      const seenPaths = new Set<string>();
-      const results = await Promise.all(state.tabs.map(async (tab) => {
-        const q = {
-          op: tab.opKey,
-          classCandidates: tab.candidates,
-          fromBundle: tab.fromBundle,
-          scope: 'class' as const,
-          decompiler,
-        };
+  const downloadAllZip = () => zip.run(async () => {
+    if (!state.tabs.length) return;
+    const seenPaths = new Set<string>();
+    const results = await Promise.all(state.tabs.map(async (tab) => {
+      const q = {
+        op: tab.opKey,
+        classCandidates: tab.candidates,
+        fromBundle: tab.fromBundle,
+        scope: 'class' as const,
+        decompiler,
+      };
+      try {
+        const src = await fetchSource(baseUrl, q);
+        let classInfo: ClassInfo | undefined;
         try {
-          const src = await fetchSource(baseUrl, q);
-          let classInfo: ClassInfo | undefined;
-          try {
-            classInfo = await fetchClassInfo(baseUrl, {
-              classCandidates: [src.class],
-              fromBundle: src.bundleId,
-              op: tab.opKey,
-            });
-          } catch {
-            // Optional metadata enrichment
-          }
-          return { ok: true as const, tab, src, classInfo };
-        } catch (err) {
-          return {
-            ok: false as const,
-            errorMeta: { requested: tab.id, candidates: tab.candidates, error: describeDetailsError(err, 'source') } satisfies ExportErrorMeta,
-          };
+          classInfo = await fetchClassInfo(baseUrl, {
+            classCandidates: [src.class],
+            fromBundle: src.bundleId,
+            op: tab.opKey,
+          });
+        } catch {
+          // Optional metadata enrichment
         }
-      }));
-
-      const entries = [];
-      const metaClasses: (ExportClassMeta | ExportErrorMeta)[] = [];
-      for (const r of results) {
-        if (!r.ok) {
-          metaClasses.push(r.errorMeta);
-        } else {
-          const item = buildSourceExportItem(r.tab, r.src, { pretty: isPretty, decompiler, classInfo: r.classInfo, seenPaths });
-          entries.push(item.entry);
-          metaClasses.push(item.meta);
-        }
+        return { ok: true as const, tab, src, classInfo };
+      } catch (err) {
+        return {
+          ok: false as const,
+          errorMeta: { requested: tab.id, candidates: tab.candidates, error: describeDetailsError(err, 'source') } satisfies ExportErrorMeta,
+        };
       }
+    }));
 
-      const { bytes, filename } = buildSourceArchive(entries, metaClasses, { decompiler, tabCount: state.tabs.length });
-      if (!mountedRef.current) return;
-      download(new Blob([bytes.buffer as ArrayBuffer], { type: 'application/zip' }), filename);
-      flashZip('done');
-    } catch {
-      if (mountedRef.current) flashZip('failed');
-    } finally {
-      if (mountedRef.current) setZipping(false);
+    const entries = [];
+    const metaClasses: (ExportClassMeta | ExportErrorMeta)[] = [];
+    for (const r of results) {
+      if (!r.ok) {
+        metaClasses.push(r.errorMeta);
+      } else {
+        const item = buildSourceExportItem(r.tab, r.src, { pretty: isPretty, decompiler, classInfo: r.classInfo, seenPaths });
+        entries.push(item.entry);
+        metaClasses.push(item.meta);
+      }
     }
-  };
+
+    const { bytes, filename } = buildSourceArchive(entries, metaClasses, { decompiler, tabCount: state.tabs.length });
+    if (!mountedRef.current) return;
+    download(new Blob([bytes.buffer as ArrayBuffer], { type: 'application/zip' }), filename);
+    return 'done';
+  });
 
   const onTabListKeyDown = (e: KeyboardEvent) => {
     if (e.ctrlKey || e.metaKey || e.altKey || !state.tabs.length) return;
@@ -409,8 +400,7 @@ export const SourceDialog = memo(function SourceDialog({
             active={active}
             tabstripRef={tabstripRef}
             showOpenInput={showOpenInput}
-            zipping={zipping}
-            zipFlash={zipFlash}
+            zipPhase={zip.phase}
             lastUndo={lastUndo}
             maximized={maximized}
             onStartDrag={startDrag}

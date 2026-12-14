@@ -469,36 +469,133 @@ export async function copyText(value: string): Promise<boolean> {
   }
 }
 
-export function CopyButton({ text, label, testId, quiet, disabled, title, tip }: {
-  text: () => string; label: string; testId?: string; quiet?: boolean;
+type FlashState = 'idle' | 'done' | 'failed';
+
+/** The copy icon, a check once copied, a warning sign when the browser refused. */
+export function CopyIcon({ state, size = 13 }: { state: FlashState; size?: number }) {
+  return (
+    <svg class="rab-n-svg" width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      {state === 'done' ? (
+        <path d="M3.2 8.4l3 3 6.6-6.6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+      ) : state === 'failed' ? (
+        <>
+          <path d="M8 2.4l6 10.6H2L8 2.4z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
+          <path d="M8 6.6v2.9M8 11.4v.1" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+        </>
+      ) : (
+        <>
+          <rect x="5.5" y="5.5" width="7.5" height="7.5" rx="1.5" stroke="currentColor" strokeWidth="1.4" />
+          <path d="M10.5 5.5V4a1.5 1.5 0 00-1.5-1.5H4A1.5 1.5 0 002.5 4v5A1.5 1.5 0 004 10.5h1.5" stroke="currentColor" strokeWidth="1.4" />
+        </>
+      )}
+    </svg>
+  );
+}
+
+/**
+ * How a copy button looks where it stands: a button with its label (`button`, `quiet`), the response toolbar's icon
+ * (`tool`), the site dialog's action with a label (`site`) or its icon after a value (`site-icon`).
+ */
+export type CopyLook = 'button' | 'quiet' | 'tool' | 'site' | 'site-icon';
+
+const COPY_LOOKS: Record<CopyLook, { cls: string; done: string; icon: number; text: boolean }> = {
+  button: { cls: 'rab-n-button rab-n-copy', done: ' copied', icon: 13, text: true },
+  quiet: { cls: 'rab-n-quiet rab-n-copy', done: ' copied', icon: 13, text: true },
+  tool: { cls: 'rab-n-tool', done: ' done', icon: 14, text: false },
+  site: { cls: 'rab-n-site-action', done: ' copied', icon: 12, text: true },
+  'site-icon': { cls: 'rab-n-site-copy-icon', done: ' copied', icon: 12, text: false },
+};
+
+/**
+ * The one copy button: copies what `text` gives (a promise too), then says Copied or that it failed, for a moment.
+ * Empty text or null is a failure; undefined means nothing is to be done any more (what it was for changed while
+ * the text was being made). `label` is the text shown, or the accessible name of a button that shows an icon only.
+ */
+export function CopyButton({ text, label, testId, quiet, look = quiet ? 'quiet' : 'button', disabled, title, tip, doneLabel = 'Copied', failedLabel = 'Copy failed' }: {
+  text: () => string | null | undefined | Promise<string | null | undefined>;
+  label: string; testId?: string;
+  /** Same as look="quiet". */
+  quiet?: boolean;
+  look?: CopyLook;
   /** Nothing to copy: the button is disabled and `title` or `tip` says why. */
-  disabled?: boolean; title?: string; tip?: UiTipSpec;
+  disabled?: boolean; title?: string; tip?: UiTipSpec | null;
+  doneLabel?: string; failedLabel?: string;
 }) {
-  const [state, setState] = useState<'idle' | 'done' | 'failed'>('idle');
+  const [state, setState] = useState<FlashState>('idle');
   const flash = useFlash<'done' | 'failed'>(setState);
   const copy = async () => {
-    const value = text();
-    flash(value !== '' && (await copyText(value)) ? 'done' : 'failed');
+    const value = await text();
+    if (value === undefined) return;
+    flash(value !== null && value !== '' && (await copyText(value)) ? 'done' : 'failed');
   };
-  const resolvedTip: UiTipSpec = tip ?? {
+  const style = COPY_LOOKS[look];
+  const shown = state === 'done' ? doneLabel : state === 'failed' ? failedLabel : label;
+  const resolvedTip: UiTipSpec | null = tip !== undefined ? tip : {
     title: label,
     body: title ?? `Copy ${label.replace(/^Copy\s+/i, '').toLowerCase()} to your clipboard.`,
     tone: disabled ? 'warn' : undefined,
   };
   return (
-    <button class={(quiet ? 'rab-n-quiet' : 'rab-n-button') + ' rab-n-copy' + (state === 'done' ? ' copied' : state === 'failed' ? ' failed' : '')}
-            onClick={copy} disabled={disabled} data-testid={testId} data-state={state} {...tipProps(resolvedTip)}>
-      {state === 'done' ? (
-        <svg class="rab-n-svg" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-          <path d="M3.2 8.4l3 3 6.6-6.6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-      ) : (
-        <svg class="rab-n-svg" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-          <rect x="5.5" y="5.5" width="7.5" height="7.5" rx="1.5" stroke="currentColor" strokeWidth="1.4" />
-          <path d="M10.5 5.5V4a1.5 1.5 0 00-1.5-1.5H4A1.5 1.5 0 002.5 4v5A1.5 1.5 0 004 10.5h1.5" stroke="currentColor" strokeWidth="1.4" />
-        </svg>
-      )}
-      {state === 'done' ? 'Copied' : state === 'failed' ? 'Copy failed' : label}
+    <button type="button" class={style.cls + (state === 'done' ? style.done : state === 'failed' ? ' failed' : '')}
+            onClick={copy} disabled={disabled} data-testid={testId} data-state={state}
+            aria-label={style.text ? undefined : shown} {...tipProps(resolvedTip)}>
+      <CopyIcon state={state} size={style.icon} />
+      {style.text && (look === 'site' ? <span>{shown}</span> : shown)}
+    </button>
+  );
+}
+
+/** What a busy-then-flash button shows: working, then done or failed for a moment, else idle. */
+export type BusyPhase = 'idle' | 'busy' | 'done' | 'failed';
+
+/**
+ * Runs a task one at a time, for a button that is busy while it runs and then says Saved or Failed for a moment
+ * (useFlash). The task answers 'done' or 'failed', or nothing when its result no longer matters (the operation
+ * changed); a task that throws failed. Nothing is set after the component is gone.
+ */
+export function useBusyFlash(): { phase: BusyPhase; run: (task: () => Promise<'done' | 'failed' | void>) => Promise<void> } {
+  const [busy, setBusy] = useState(false);
+  const [state, setState] = useState<FlashState>('idle');
+  const flash = useFlash<'done' | 'failed'>(setState);
+  const running = useRef(false);
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
+  const run = async (task: () => Promise<'done' | 'failed' | void>) => {
+    if (running.current) return;
+    running.current = true;
+    setBusy(true);
+    try {
+      const result = await task();
+      if (result) flash(result);
+    } catch {
+      flash('failed');
+    } finally {
+      running.current = false;
+      if (live.current) setBusy(false);
+    }
+  };
+  return { phase: busy ? 'busy' : state, run };
+}
+
+/**
+ * The one button that saves something and says so: disabled and `busy` while it works, then `done` or `failed`
+ * for a moment, else `idle` (the labels). `doneClass` marks the done state for the button's own style.
+ */
+export function BusyButton({ phase, idle, busy, done = 'Saved', failed = 'Failed', class: base, doneClass = ' copied', testId, disabled, tip, onClick, icon }: {
+  phase: BusyPhase; idle: string; busy: string; done?: string; failed?: string;
+  class: string; doneClass?: string; testId?: string; disabled?: boolean; tip?: UiTipSpec; onClick: () => void;
+  icon?: ComponentChildren;
+}) {
+  return (
+    <button type="button" class={base + (phase === 'done' ? doneClass : phase === 'failed' ? ' failed' : '')}
+            data-testid={testId} data-state={phase} disabled={disabled || phase === 'busy'} onClick={onClick} {...tipProps(tip)}>
+      {icon}
+      {phase === 'busy' ? busy : phase === 'done' ? done : phase === 'failed' ? failed : idle}
     </button>
   );
 }

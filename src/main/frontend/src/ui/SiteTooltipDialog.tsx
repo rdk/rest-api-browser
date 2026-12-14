@@ -8,7 +8,7 @@ import type { Summary } from '../core/types';
 import { tipProps } from '../core/uitips';
 import { ESCAPE_PRIORITY, isInsideInert, useEscape } from '../lib/overlay';
 import { safeHref } from '../lib/text';
-import { copyText, plural, useFlash, usePin } from './bits';
+import { CopyButton, plural, usePin } from './bits';
 
 const ENV_REFRESH_MS = 15_000;
 
@@ -21,57 +21,6 @@ export interface SiteTooltipDialogProps {
   summary: Summary | null;
   operationsCount: number;
   user?: string;
-}
-
-function CopyGlyph({ state }: { state: 'idle' | 'done' | 'failed' }) {
-  if (state === 'done') {
-    return (
-      <svg class="rab-n-svg" width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-        <path d="M3.2 8.4l3 3 6.6-6.6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-    );
-  }
-  if (state === 'failed') {
-    return (
-      <svg class="rab-n-svg" width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-        <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
-      </svg>
-    );
-  }
-  return (
-    <svg class="rab-n-svg" width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-      <rect x="5.5" y="5.5" width="7.5" height="7.5" rx="1.5" stroke="currentColor" strokeWidth="1.4" />
-      <path d="M10.5 5.5V4a1.5 1.5 0 00-1.5-1.5H4A1.5 1.5 0 002.5 4v5A1.5 1.5 0 004 10.5h1.5" stroke="currentColor" strokeWidth="1.4" />
-    </svg>
-  );
-}
-
-function InlineCopyButton({ value, label, textLabel, doneLabel = 'Copied', testId }: {
-  value: string | (() => string); label: string; textLabel?: string; doneLabel?: string; testId?: string;
-}) {
-  const [state, setState] = useState<'idle' | 'done' | 'failed'>('idle');
-  const flash = useFlash<'done' | 'failed'>(setState);
-  const onCopy = async () => {
-    const resolved = typeof value === 'function' ? value() : value;
-    flash(resolved !== '' && (await copyText(resolved)) ? 'done' : 'failed');
-  };
-  const cls = textLabel ? 'rab-n-site-action' : 'rab-n-site-copy-icon';
-  const stateCls = state === 'done' ? ' copied' : state === 'failed' ? ' failed' : '';
-  return (
-    <button
-      type="button"
-      class={cls + stateCls}
-      aria-label={label}
-      data-testid={testId}
-      data-state={state}
-      onClick={onCopy}
-    >
-      <CopyGlyph state={state} />
-      {textLabel && (
-        <span>{state === 'done' ? doneLabel : state === 'failed' ? 'Copy failed' : textLabel}</span>
-      )}
-    </button>
-  );
 }
 
 function nodeStateTagClass(state: string): string {
@@ -402,9 +351,11 @@ export function SiteTooltipDialog({
             ) : (
               <code class="rab-n-site-url-code">{urlParts.full || urlParts.display}</code>
             )}
-            <InlineCopyButton
-              value={urlParts.full || urlParts.display}
+            <CopyButton
+              look="site-icon"
+              text={() => urlParts.full || urlParts.display}
               label="Copy instance URL"
+              tip={null}
               testId="site-dialog-copy-url-icon"
             />
           </div>
@@ -424,17 +375,19 @@ export function SiteTooltipDialog({
                 Open instance
               </a>
             )}
-            <InlineCopyButton
-              value={urlParts.full || urlParts.display}
+            <CopyButton
+              look="site"
+              text={() => urlParts.full || urlParts.display}
               label="Copy URL"
-              textLabel="Copy URL"
+              tip={null}
               testId="site-dialog-copy-url"
             />
-            <InlineCopyButton
-              value={summaryText}
-              label="Copy diagnostic summary"
-              textLabel="Copy summary"
+            <CopyButton
+              look="site"
+              text={summaryText}
+              label="Copy summary"
               doneLabel="Copied summary"
+              tip={{ title: 'Copy diagnostic summary', body: 'Copy what this dialog shows as text, for a support ticket or a chat.' }}
               testId="site-dialog-copy-summary"
             />
             {scalpelEnabled && (
@@ -535,7 +488,7 @@ export function SiteTooltipDialog({
                     <div class="rab-n-site-node-meta">
                       {n.address && <span class="rab-n-card-mono rab-n-card-note">{n.address}</span>}
                       <span class={nodeStateTagClass(n.state || 'ACTIVE')}>{(n.state || 'ACTIVE').toUpperCase()}</span>
-                      {n.id && <InlineCopyButton value={n.id} label={`Copy node ID ${n.id}`} />}
+                      {n.id && <CopyButton look="site-icon" text={() => n.id} label={`Copy node ID ${n.id}`} tip={null} />}
                     </div>
                   </div>
                 ))}
@@ -550,7 +503,7 @@ export function SiteTooltipDialog({
                 <dd class="rab-n-site-fact-copy">
                   <span class="rab-n-card-mono">{env.host}</span>
                   {env.pid > 0 && <span class="rab-n-card-note"> · PID {env.pid}</span>}
-                  <InlineCopyButton value={env.host} label="Copy hostname" />
+                  <CopyButton look="site-icon" text={() => env.host} label="Copy hostname" tip={null} />
                 </dd>
               </>
             )}
@@ -590,7 +543,7 @@ export function SiteTooltipDialog({
                 <dt>Catalog</dt>
                 <dd class="rab-n-site-fact-copy">
                   <span class="rab-n-card-mono">{summary.hash.slice(0, 12)}</span>
-                  <InlineCopyButton value={summary.hash} label="Copy catalog hash" />
+                  <CopyButton look="site-icon" text={() => summary.hash} label="Copy catalog hash" tip={null} />
                   <span class="rab-n-card-note">
                     {stats.supported} supported · {stats.internal} internal · {stats.app} app
                   </span>
@@ -614,7 +567,7 @@ export function SiteTooltipDialog({
                   <div key={row.label} class="rab-n-site-path-row">
                     <span class="rab-n-site-path-label">{row.label}</span>
                     <code class="rab-n-site-path-val">{row.value}</code>
-                    <InlineCopyButton value={row.value} label={`Copy ${row.label}`} />
+                    <CopyButton look="site-icon" text={() => row.value} label={`Copy ${row.label}`} tip={null} />
                   </div>
                 ))}
               </div>

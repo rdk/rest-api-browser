@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 import { accessFact } from '../../core/facts';
 import { fetchModuleOpenApi, moduleOpenApiFilename } from '../../core/openapi';
 import { toCurl, type BuiltRequest, type CurlAuthMode, type UrlPart } from '../../core/request';
@@ -8,7 +8,7 @@ import { tipProps, type UiTipSpec } from '../../core/uitips';
 import { isSendGestureClick, type Draft } from '../../core/operationform';
 import type { OpenTabRequest } from '../../core/sourcetabs';
 import { formatBytes } from '../../core/bytes';
-import { CopyButton, download, MethodBadge, PathText, useFlash, WRITE_METHODS } from '../bits';
+import { BusyButton, CopyButton, download, MethodBadge, PathText, useBusyFlash, WRITE_METHODS } from '../bits';
 import { AppLozenge } from '../java/AppLozenge';
 import { JavaTypeExpr } from '../java/JavaTypeLinks';
 
@@ -121,34 +121,18 @@ export function OperationHeader({
   const hasBadges = module?.stability === 'supported' || isApp || !!op.access || !!op.deprecated;
   const absolute = (url: string) => (url.startsWith('/') ? location.origin + url : url);
 
-  const [exportingApi, setExportingApi] = useState(false);
-  const [apiState, setApiState] = useState<'idle' | 'done' | 'failed'>('idle');
-  const flashApi = useFlash<'done' | 'failed'>(setApiState);
-  const mountedRef = useRef(true);
+  const apiExport = useBusyFlash();
   const modIdRef = useRef(module?.id);
   modIdRef.current = module?.id;
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
 
-  const exportModuleOpenApi = async () => {
-    if (!module || module.state !== 'ok' || exportingApi) return;
+  const exportModuleOpenApi = () => apiExport.run(async () => {
+    if (!module || module.state !== 'ok') return;
     const mod = module;
-    setExportingApi(true);
-    try {
-      const json = await fetchModuleOpenApi(baseUrl, mod.id);
-      if (!mountedRef.current || modIdRef.current !== mod.id) return;
-      download(new Blob([json], { type: 'application/json;charset=utf-8' }), moduleOpenApiFilename(mod));
-      flashApi('done');
-    } catch {
-      if (mountedRef.current && modIdRef.current === mod.id) flashApi('failed');
-    } finally {
-      if (mountedRef.current) setExportingApi(false);
-    }
-  };
+    const json = await fetchModuleOpenApi(baseUrl, mod.id);
+    if (modIdRef.current !== mod.id) return;   // another operation's module now: not this one's download
+    download(new Blob([json], { type: 'application/json;charset=utf-8' }), moduleOpenApiFilename(mod));
+    return 'done';
+  });
 
   return (
     <div class="rab-n-op-head">
@@ -200,20 +184,18 @@ export function OperationHeader({
           text={() => buildOperationShareUrl(location.origin, location.pathname, op, draft)}
         />
         {module && module.state === 'ok' && (
-          <button
-            type="button"
-            class={'rab-n-button' + (apiState === 'done' ? ' copied' : apiState === 'failed' ? ' failed' : '')}
-            data-testid="export-module-openapi"
-            data-state={apiState}
-            disabled={exportingApi}
+          <BusyButton
+            class="rab-n-button"
+            testId="export-module-openapi"
+            phase={apiExport.phase}
             onClick={() => void exportModuleOpenApi()}
-            {...tipProps({
+            tip={{
               title: 'Export module OpenAPI 3.1',
               body: `Download an OpenAPI 3.1.0 JSON spec for module ${module.path}${sysadmin ? ' (including DTO schemas)' : ''}.`,
-            })}
-          >
-            {exportingApi ? 'Exporting…' : apiState === 'done' ? 'Saved' : apiState === 'failed' ? 'Failed' : 'OpenAPI'}
-          </button>
+            }}
+            idle="OpenAPI"
+            busy="Exporting…"
+          />
         )}
         {sysadmin && liveScalpel && (
           <a

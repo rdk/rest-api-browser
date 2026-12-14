@@ -4,7 +4,7 @@ import { buildExport, EXPORT_FORMATS, previewOf, type ExportFormatId, type Expor
 import type { RunResult } from '../../core/responsetext';
 import { formatBytes } from '../../core/bytes';
 import { tipProps } from '../../core/uitips';
-import { copyText, download, useFlash } from '../bits';
+import { CopyButton, download } from '../bits';
 
 let lastFormat: ExportFormatId = 'markdown';
 
@@ -18,8 +18,6 @@ export function ExportView({ result, baseUrl }: { result: RunResult; baseUrl: st
   const [format, setFormat] = useState<ExportFormatId>(lastFormat);
   const [credentials, setCredentials] = useState(false);
   const [built, setBuilt] = useState<{ key: string; output?: ExportOutput; error?: string } | null>(null);
-  const [copyState, setCopyState] = useState<'idle' | 'done' | 'failed'>('idle');
-  const flash = useFlash<'done' | 'failed'>(setCopyState);
   const key = `${format}:${credentials}`;
 
   useEffect(() => {
@@ -69,17 +67,11 @@ export function ExportView({ result, baseUrl }: { result: RunResult; baseUrl: st
                    onChange={(e) => setCredentials((e.target as HTMLInputElement).checked)} />
             Include credentials
           </label>
-          <button type="button" class={'rab-n-button' + (copyState === 'done' ? ' copied' : copyState === 'failed' ? ' failed' : '')}
-                  data-testid="export-copy" disabled={!output || tooBig}
-                  {...tipProps(tooBig
-                    ? { title: 'Copy', body: `Too big for the clipboard (${formatBytes(output!.size)}): download it.`, tone: 'warn' }
-                    : { title: 'Copy', body: `Copy the ${info.label} export.` })}
-                  onClick={async () => {
-                    if (!output) return;
-                    flash((await copyText(output.parts.join(''))) ? 'done' : 'failed');
-                  }}>
-            {copyState === 'done' ? 'Copied' : copyState === 'failed' ? 'Failed' : 'Copy'}
-          </button>
+          <CopyButton label="Copy" testId="export-copy" disabled={!output || tooBig}
+                      tip={tooBig
+                        ? { title: 'Copy', body: `Too big for the clipboard (${formatBytes(output!.size)}): download it.`, tone: 'warn' }
+                        : { title: 'Copy', body: `Copy the ${info.label} export.` }}
+                      text={() => (output ? output.parts.join('') : undefined)} />
           <button type="button" class="rab-n-button" data-testid="export-download" disabled={!output}
                   {...tipProps({ title: 'Download', body: output ? `Save ${output.name} (${formatBytes(output.size)}).` : 'Building the export…' })}
                   onClick={() => output && download(new Blob(output.parts, { type: output.mime }), output.name)}>

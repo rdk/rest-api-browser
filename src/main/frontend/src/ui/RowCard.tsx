@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useLayoutEffect, useRef } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import type { Module, Operation } from '../core/types';
-import { download, MethodBadge, PathText, PinHint, useFlash } from './bits';
+import { BusyButton, download, MethodBadge, PathText, PinHint, useBusyFlash } from './bits';
 import { accessFact, moduleFact, originLabel, paramSummary, sourceLabel, stabilityLabel, type Fact } from '../core/facts';
 import { fetchModuleOpenApi, moduleOpenApiFilename } from '../core/openapi';
 import { cardLabel, moduleReason } from '../core/explain';
@@ -88,34 +88,18 @@ function ModuleFacts({ m, count, startFailure, baseUrl, pinned }: {
 }) {
   const source = sourceLabel(m.source);
   const reason = moduleReason(m);
-  const [exporting, setExporting] = useState(false);
-  const [flashState, setFlashState] = useState<'idle' | 'done' | 'failed'>('idle');
-  const flash = useFlash<'done' | 'failed'>(setFlashState);
-  const mounted = useRef(true);
+  const exportState = useBusyFlash();
   const idRef = useRef(m.id);
   idRef.current = m.id;
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
 
-  const exportSpec = async () => {
-    if (baseUrl === undefined || exporting) return;
+  const exportSpec = () => exportState.run(async () => {
+    if (baseUrl === undefined) return;
     const mod = m;
-    setExporting(true);
-    try {
-      const json = await fetchModuleOpenApi(baseUrl, mod.id);
-      if (!mounted.current || idRef.current !== mod.id) return;
-      download(new Blob([json], { type: 'application/json;charset=utf-8' }), moduleOpenApiFilename(mod));
-      flash('done');
-    } catch {
-      if (mounted.current && idRef.current === mod.id) flash('failed');
-    } finally {
-      if (mounted.current) setExporting(false);
-    }
-  };
+    const json = await fetchModuleOpenApi(baseUrl, mod.id);
+    if (idRef.current !== mod.id) return;   // another module's card now: not this one's download
+    download(new Blob([json], { type: 'application/json;charset=utf-8' }), moduleOpenApiFilename(mod));
+    return 'done';
+  });
   return (
     <>
       <div class="rab-n-card-head">
@@ -139,9 +123,8 @@ function ModuleFacts({ m, count, startFailure, baseUrl, pinned }: {
         {source && <Row name="Read from">{source}</Row>}
         {pinned && m.state === 'ok' && baseUrl !== undefined && (
           <Row name="OpenAPI 3.1">
-            <button type="button" class="rab-n-link" data-testid="card-export-openapi" disabled={exporting} onClick={() => void exportSpec()}>
-              {exporting ? 'Exporting…' : flashState === 'done' ? 'Downloaded OpenAPI JSON' : flashState === 'failed' ? 'Export failed' : 'Download specification'}
-            </button>
+            <BusyButton class="rab-n-link" doneClass="" testId="card-export-openapi" phase={exportState.phase} onClick={() => void exportSpec()}
+                        idle="Download specification" busy="Exporting…" done="Downloaded OpenAPI JSON" failed="Export failed" />
           </Row>
         )}
       </dl>
