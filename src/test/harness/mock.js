@@ -27,8 +27,10 @@
     {
       id: 'com.example.app:internal',
       path: 'internal/1',
+      // a user-installed plugin's module that is not on the product's supported list: the server says 'app'
+      // (ProductAdapter.stability); 'internal' is for the product's and bundled plugins' modules
       origin: 'user',
-      stability: 'internal',
+      stability: 'app',
       source: 'jersey',
       state: 'ok',
       opCount: 1,
@@ -149,6 +151,10 @@
   var STATUS_TEXT = {
     200: 'OK',
     201: 'Created',
+    202: 'Accepted',
+    204: 'No Content',
+    400: 'Bad Request',
+    409: 'Conflict',
     401: 'Unauthorized',
     403: 'Forbidden',
     404: 'Not Found',
@@ -164,6 +170,72 @@
         'X-Node-Id': 'MOCK-NODE-1',
       },
     }));
+  }
+
+  function emptyResponse(status) {
+    return Promise.resolve(new Response(null, {
+      status: status,
+      statusText: STATUS_TEXT[status] || '',
+      headers: { 'Cache-Control': 'no-store', 'X-Node-Id': 'MOCK-NODE-1' },
+    }));
+  }
+
+  function headerOf(init, name) {
+    var h = init && init.headers;
+    if (!h) return null;
+    if (typeof h.get === 'function') return h.get(name);
+    var lower = name.toLowerCase();
+    var keys = Object.keys(h);
+    for (var i = 0; i < keys.length; i++) {
+      if (keys[i].toLowerCase() === lower) return h[keys[i]];
+    }
+    return null;
+  }
+
+  // The POSTs of the catalog (CatalogResource) answer 403 without the XSRF header, as the server does.
+  function xsrfDenied(init) {
+    if (headerOf(init, 'X-Atlassian-Token') === 'no-check') return null;
+    return jsonResponse({ error: 'xsrf-check-failed', hint: 'Add header X-Atlassian-Token: no-check' }, 403);
+  }
+
+  // GET /code/plugin (AtlassianPluginInspector.writeStandalonePluginInspection, full view)
+  function makePluginInfo(key) {
+    var mod = MODULES.find(function (m) { return m.plugin.key === key; });
+    if (!mod) return null;
+    var p = mod.plugin;
+    return {
+      format: 1,
+      key: p.key,
+      name: p.name,
+      version: p.version,
+      vendor: mod.origin === 'user' ? 'Example Vendor' : 'Atlassian',
+      vendorUrl: mod.origin === 'user' ? 'https://example.invalid' : 'https://www.atlassian.com',
+      description: p.name + ' (mock)',
+      origin: mod.origin,
+      state: 'ENABLED',
+      pluginsVersion: 2,
+      artifact: p.key + '-' + p.version + '.jar',
+      installed: '2026-12-01T09:00:00Z',
+      loaded: '2026-12-10T08:00:00Z',
+      enabled: '2026-12-10T08:00:05Z',
+      dependsOn: ['com.atlassian.plugins.rest.atlassian-rest-module'],
+      optionallyDependsOn: [],
+      moduleCount: 3,
+      enabledModuleCount: 3,
+      bundle: {
+        id: 42,
+        symbolicName: p.key,
+        version: p.version,
+        state: 'ACTIVE',
+        location: 'reference:file:/opt/atlassian/plugins/' + p.key + '.jar',
+        lastModified: 1730000000000,
+        lastModifiedIso: '2024-10-27T03:33:20Z',
+        headers: { 'Bundle-SymbolicName': p.key, 'Bundle-Version': p.version },
+        importCount: 1,
+        exportCount: 1,
+      },
+      inspectMs: 2,
+    };
   }
 
   function makeDetails(opKey) {
@@ -354,6 +426,29 @@
           },
         },
       });
+    }
+
+    // POST /catalog/started?module= (licensed): 204 when the module runs, 202 while it is read, 200 with the module's
+    // entry once read, 404 unknown-module, 409 for a module that is not waiting to start
+    if (sub === '/catalog/started' && method === 'POST') {
+      var denied = xsrfDenied(init);
+      if (denied) return denied;
+      var startMod = MODULES.find(function (m) { return m.id === sp.get('module'); });
+      if (!startMod) return jsonResponse({ error: 'unknown-module' }, 404);
+      if (startMod.state === 'ok') return emptyResponse(204);
+      if (startMod.state === 'pending') return emptyResponse(202);
+      if (startMod.reason !== 'not-started' && startMod.reason !== 'not-startable') {
+        return jsonResponse({ error: 'not-waiting-to-start' }, 409);
+      }
+      startMod.state = 'ok';
+      delete startMod.reason;
+      return jsonResponse({ state: 'ok', reason: null, opCount: startMod.opCount });
+    }
+
+    // POST /catalog/refresh (system administrators): 204, the client then reads the catalog again
+    if (sub === '/catalog/refresh' && method === 'POST') {
+      if (!sysadmin) return jsonResponse({ error: 'system-admin-only', hint: 'Requires SYSTEM_ADMIN.' }, 403);
+      return xsrfDenied(init) || emptyResponse(204);
     }
 
     if (sub === '/echo') {
@@ -596,6 +691,13 @@
         truncated: false,
         results: found,
       });
+    }
+
+    if (sub === '/code/plugin' && method === 'GET') {
+      var pluginKey = (sp.get('key') || '').trim();
+      if (!pluginKey) return jsonResponse({ error: 'missing-plugin', hint: 'Pass ?key={pluginKey}.' }, 400);
+      var info = makePluginInfo(pluginKey);
+      return info ? jsonResponse(info) : jsonResponse({ error: 'plugin-not-found' }, 404);
     }
 
     if (sub === '/code/plugins' && method === 'GET') {

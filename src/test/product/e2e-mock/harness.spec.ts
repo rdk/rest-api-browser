@@ -421,4 +421,20 @@ test.describe('Offline mock harness UI & code intelligence', () => {
 
     expect(errors).toEqual([]);
   });
+
+  test('an installed app\'s module shows as App API, with its plugin details from /code/plugin', async ({ page }) => {
+    const errors = trackPageErrors(page);
+    await page.goto(harnessUrl('op=' + encodeURIComponent('com.example.app:internal:GET:ping')));
+    await expect(page.getByTestId('operation-path')).toHaveText('internal/1/ping');
+
+    await page.getByTestId('app-lozenge').hover();
+    const tip = page.getByTestId('app-lozenge-tip');
+    await expect(tip).toContainText('Installed app · App API');
+    await expect(tip).toContainText('Example Vendor');
+    await expect(tip).toContainText('3/3 modules enabled');
+    await expect(tip).toContainText('#42 com.example.app 1.0.0');
+    await expect(tip).not.toContainText('Extra details unavailable');
+
+    expect(errors).toEqual([]);
+  });
 });

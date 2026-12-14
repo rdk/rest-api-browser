@@ -6,6 +6,10 @@
     <link rel="icon" href="data:," />
     <title>REST API Browser — Offline Dev Harness</title>
     <link rel="stylesheet" href="../../../target/classes/assets/next/next.css" />
+    <!-- As in the product (next.vm, a web resource): the IIFE bundle as a classic script in the head, which mounts once
+         the document is parsed. The mock goes first, so it is in place before the app's first request. -->
+    <script src="./mock.js"></script>
+    <script src="../../../target/classes/assets/next/next.js"></script>
     <style>
       html, body {
         margin: 0;
@@ -106,8 +110,6 @@
            data-site-url="http://127.0.0.1"
            data-user="admin"></div>
     </div>
-    <script src="./mock.js"></script>
-    <script type="module" src="../../../target/classes/assets/next/next.js"></script>
     <script src="./controls.js"></script>
   </body>
 </html>
