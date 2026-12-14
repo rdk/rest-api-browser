@@ -144,7 +144,7 @@ public class CatalogService implements InitializingBean, DisposableBean {
     public record Started(StartOutcome outcome, ModuleEntry entry) {
     }
 
-    private final Map<String, Future<ModuleEntry>> startedReads = new ConcurrentHashMap<>();
+    private final Map<String, Future<Started>> startedReads = new ConcurrentHashMap<>();
     private final Semaphore startWaiters = new Semaphore(4);
 
     public CatalogService(ModuleDiscovery discovery, List<SpecSource> sources, ProductAdapter product,
@@ -256,26 +256,19 @@ public class CatalogService implements InitializingBean, DisposableBean {
         }
     }
 
+    /**
+     * Reads one module that was waiting to start, on the build thread (discovery and the started check included, so a
+     * request that repeats it costs nothing but a wait): {@link StartOutcome#STILL_NOT_STARTED} when it has not.
+     */
     public Started readStarted(String moduleId, long waitMs) {
         if (moduleId == null || moduleId.isBlank()) {
             return new Started(StartOutcome.UNKNOWN, null);
         }
-        RestModule module = findModule(discovery.discover(), moduleId);
-        if (module == null) {
-            notStartable.remove(moduleId);
-            return new Started(StartOutcome.UNKNOWN, null);
-        }
-        JerseyModelSource jersey = jersey();
-        if (jersey != null && !jersey.started(module)) {
-            markNotStartable(moduleId);
-            return new Started(StartOutcome.STILL_NOT_STARTED, null);
-        }
-        notStartable.remove(moduleId);
         ScheduledExecutorService thread = buildThread;
         if (thread == null || thread.isShutdown()) {
             return new Started(StartOutcome.FAILED, null);
         }
-        Future<ModuleEntry> read;
+        Future<Started> read;
         try {
             read = startedReads.computeIfAbsent(moduleId, id -> thread.submit(() -> readOne(id)));
         } catch (RejectedExecutionException e) {
@@ -285,8 +278,7 @@ public class CatalogService implements InitializingBean, DisposableBean {
             return new Started(StartOutcome.QUEUED, null);
         }
         try {
-            ModuleEntry entry = read.get(waitMs, TimeUnit.MILLISECONDS);
-            return entry == null ? new Started(StartOutcome.UNKNOWN, null) : new Started(StartOutcome.READ, entry);
+            return read.get(waitMs, TimeUnit.MILLISECONDS);
         } catch (CancellationException e) {
             return new Started(StartOutcome.FAILED, null);
         } catch (TimeoutException e) {
@@ -306,26 +298,37 @@ public class CatalogService implements InitializingBean, DisposableBean {
      * Runs on the build thread only. Always removes {@code moduleId} from {@link #startedReads} inside
      * {@code finally} — even if discovery or describe throws — so {@link #moreQueued()} can never stay stuck true.
      */
-    private ModuleEntry readOne(String moduleId) {
+    private Started readOne(String moduleId) {
         List<RestModule> modules = null;
         boolean needRediscover = false;
         try {
             modules = discovery.discover();
             RestModule fresh = findModule(modules, moduleId);
-            Built previous = built.get(moduleId);
-            if (fresh == null || (previous != null && !waitingToStart(previous.entry()))) {
-                return fresh == null ? null : previous.entry();
+            if (fresh == null) {
+                notStartable.remove(moduleId);
+                return new Started(StartOutcome.UNKNOWN, null);
             }
+            Built previous = built.get(moduleId);
+            if (previous != null && !waitingToStart(previous.entry())) {
+                return new Started(StartOutcome.READ, previous.entry());
+            }
+            JerseyModelSource jersey = jersey();
+            if (jersey != null && !jersey.started(fresh)) {
+                markNotStartable(moduleId);
+                return new Started(StartOutcome.STILL_NOT_STARTED, null);
+            }
+            notStartable.remove(moduleId);
             Built b = describe(fresh);
             if (Thread.currentThread().isInterrupted()) {
-                return previous == null ? null : previous.entry();
+                return previous == null ? new Started(StartOutcome.UNKNOWN, null)
+                        : new Started(StartOutcome.READ, previous.entry());
             }
             needRediscover = true;
             built.put(moduleId, b);
             if (!JerseyModelSource.NOT_STARTED.equals(b.entry().reason())) {
                 notStartable.remove(moduleId);
             }
-            return b.entry();
+            return new Started(StartOutcome.READ, b.entry());
         } finally {
             startedReads.remove(moduleId);
             if (!Thread.currentThread().isInterrupted()) {
@@ -461,7 +464,10 @@ public class CatalogService implements InitializingBean, DisposableBean {
     }
 
     private void markNotStartable(String moduleId) {
-        notStartable.put(moduleId, System.nanoTime());
+        // a repeat inside the mark's lifetime keeps the first time: asking again does not extend it
+        if (!isNotStartable(moduleId)) {
+            notStartable.put(moduleId, System.nanoTime());
+        }
         String ver = ownVersion.get();
         current.updateAndGet(s -> s == null ? null
                 : s.withModuleReason(moduleId, JerseyModelSource.NOT_STARTED, JerseyModelSource.NOT_STARTABLE, ver));

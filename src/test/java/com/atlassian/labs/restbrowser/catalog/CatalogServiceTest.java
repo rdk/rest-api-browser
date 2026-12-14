@@ -263,6 +263,16 @@ public class CatalogServiceTest {
         assertEquals(JerseyModelSource.NOT_STARTABLE, entry(service.current(null), "b").reason());
         Thread.sleep(60);
         assertEquals(JerseyModelSource.NOT_STARTED, entry(service.current(null), "b").reason());
+
+        // Asking again while marked does not extend the mark: it ends a lifetime after the first answer
+        service.setTimingForTests(50, 0, new long[]{20, 40}, 600L);
+        assertEquals(CatalogService.StartOutcome.STILL_NOT_STARTED, service.readStarted("b", 10_000).outcome());
+        Thread.sleep(400);
+        String hash = service.current(null).hash();
+        assertEquals(CatalogService.StartOutcome.STILL_NOT_STARTED, service.readStarted("b", 10_000).outcome());
+        assertEquals("a repeat changes nothing", hash, service.current(null).hash());
+        Thread.sleep(400);
+        assertEquals(JerseyModelSource.NOT_STARTED, entry(service.current(null), "b").reason());
     }
 
     @Test
@@ -829,7 +839,7 @@ public class CatalogServiceTest {
         FakeDiscovery flaky = new FakeDiscovery() {
             @Override
             public List<RestModule> discover() {
-                if (armedCalls.get() >= 0 && armedCalls.incrementAndGet() == 2) {
+                if (armedCalls.get() >= 0 && armedCalls.incrementAndGet() == 1) {
                     throw new IllegalStateException("discovery hiccup");
                 }
                 return super.discover();
@@ -843,7 +853,7 @@ public class CatalogServiceTest {
         completeSnapshot();
         source.failures.remove("b");
         armedCalls.set(0);
-        // Call 1 after arming is readStarted() finding module b; call 2 is inside readOne() and throws
+        // Call 1 after arming is inside readOne() (on the build thread) and throws
         assertEquals(CatalogService.StartOutcome.FAILED, service.readStarted("b", 5_000).outcome());
         assertEquals(CatalogService.StartOutcome.READ, service.readStarted("b", 5_000).outcome());
         assertTrue(service.current(null).complete());
