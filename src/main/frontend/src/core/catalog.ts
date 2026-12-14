@@ -8,7 +8,7 @@ import { reasonInfo } from './explain';
  * longer than the server reads a module at most (CatalogService.MODULE_TIMEOUT_MS, 30 s), so that a read ends while it
  * is followed. A read queued behind a build is shown by the store's own polling: the catalog is incomplete till then.
  */
-export const START_PATH = 'rest-api-browser-start';
+const START_PATH = 'rest-api-browser-start';
 export const START_WAIT_MS = 45_000;
 const START_POLL_MS = 1000;
 const DID_NOT_START = 'it did not start on that request; some modules start only for their own kind of login (OAuth tokens)';

@@ -105,7 +105,7 @@ export function logLineCount(text: string): number {
 }
 
 /** The cluster node that answered the request, from its response headers (Jira, Confluence), or undefined. */
-export function answeringNode(r: Pick<ResponseData, 'headers'>): string | undefined {
+function answeringNode(r: Pick<ResponseData, 'headers'>): string | undefined {
   for (const [k, v] of r.headers) {
     const name = k.toLowerCase();
     if (name === 'x-anodeid' || name === 'x-confluence-cluster-node') return v.trim() || undefined;

@@ -13,7 +13,7 @@ import { tipProps } from '../../core/uitips';
 import { CopyButton, download, plural, SearchInput } from '../bits';
 
 /** At most this many entries are drawn; Copy and Download take them all. */
-export const LOG_SHOWN_MAX = 1000;
+const LOG_SHOWN_MAX = 1000;
 
 const browserFetch: typeof fetch = (...a) => fetch(...a);
 

@@ -34,16 +34,6 @@ export function hexRow(bytes: Uint8Array, row: number, width = HEX_WIDTH): { off
   return { offset: from.toString(16).padStart(8, '0'), hex, ascii };
 }
 
-/** A hex dump as text, as the Raw view shows it. */
-export function hexText(bytes: Uint8Array, width = HEX_WIDTH): string {
-  let out = '';
-  for (let row = 0; row * width < bytes.length; row++) {
-    const r = hexRow(bytes, row, width);
-    out += `${r.offset}  ${r.hex}  |${r.ascii}|\n`;
-  }
-  return out;
-}
-
 /**
  * What the line above the Raw view says about the body: what is needed to trust it as received. `bom` is undefined
  * while the first bytes are still being read: that fact is left out until then.

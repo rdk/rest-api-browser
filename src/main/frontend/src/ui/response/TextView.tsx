@@ -47,7 +47,7 @@ function useColumns(ref: { current: HTMLElement | null }, digits: number): numbe
 }
 
 /** Unwrapped, a line shows this many characters at most: a 20 MB line in one row would stall the page. */
-export const UNWRAPPED_MAX = 10_000;
+const UNWRAPPED_MAX = 10_000;
 
 const RawLineRow = memo(function RawLineRow({
   lineLabel, slice, isMatch, isCurrent, more,

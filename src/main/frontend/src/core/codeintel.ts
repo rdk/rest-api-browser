@@ -164,30 +164,6 @@ export interface ServletFiltersResponse {
   filters: ServletFilterEntry[];
 }
 
-export interface PluginListEntry {
-  key: string;
-  name: string;
-  version?: string;
-  vendor?: string;
-  origin: string;
-  state: string;
-  enabled: boolean;
-  moduleCount: number;
-  enabledModuleCount: number;
-  bundleId: number;
-}
-
-export interface PluginsResponse {
-  format: number;
-  totalPlugins: number;
-  enabledCount: number;
-  userInstalledCount: number;
-  totalMatches: number;
-  limit: number;
-  truncated: boolean;
-  plugins: PluginListEntry[];
-}
-
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 async function fetchCodeJson<T>(url: string, fetchFn: typeof fetch): Promise<T> {
@@ -306,18 +282,4 @@ export function fetchServletFilters(
   if (q.limit) params.set('limit', String(q.limit));
   const qs = params.toString();
   return fetchCodeJson(`${baseUrl}/rest/restbrowser/1/code/filters${qs ? `?${qs}` : ''}`, fetchFn);
-}
-
-export function fetchPlugins(
-  baseUrl: string,
-  q: { query?: string; origin?: string; enabled?: boolean; limit?: number },
-  fetchFn: typeof fetch = (...a) => fetch(...a),
-): Promise<PluginsResponse> {
-  const params = new URLSearchParams();
-  if (q.query?.trim()) params.set('q', q.query.trim());
-  if (q.origin?.trim()) params.set('origin', q.origin.trim());
-  if (q.enabled !== undefined) params.set('enabled', String(q.enabled));
-  if (q.limit) params.set('limit', String(q.limit));
-  const qs = params.toString();
-  return fetchCodeJson(`${baseUrl}/rest/restbrowser/1/code/plugins${qs ? `?${qs}` : ''}`, fetchFn);
 }

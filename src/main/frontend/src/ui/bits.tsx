@@ -72,7 +72,7 @@ export function MaximizeButton({ on, onToggle, what, testId, shortcut, tip }: {
 }
 
 /** The key that pins a rich tooltip: Alt+P (by key position, so Option+P on a Mac works too). */
-export const isPinKey = (e: KeyboardEvent) => e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyP';
+const isPinKey = (e: KeyboardEvent) => e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyP';
 
 /** What a pin holds: a rich tooltip or card, or a dialog (the site dialog's Pin button). */
 export type PinKind = 'tip' | 'dialog';

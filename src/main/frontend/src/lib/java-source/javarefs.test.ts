@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   classLabel, createRefContext, extractAnnotationClassMap, extractClassOutline,
-  findEnclosingOutlineLine, findMethodHeaderLine, linkSourceLine, linkSourceTokens,
+  findEnclosingOutlineLine, findMethodHeaderLine, linkSourceLine, linkTokensWithContext,
   normalizeRestPath, parseJavaTypeParts, splitSourceLines, tokenizeSource,
 } from '.';
+
+type Tokens = ReturnType<typeof tokenizeSource>;
+const linkSourceTokens = (tokens: Tokens, source: string, currentClass: string, refs: string[] = []) =>
+  linkTokensWithContext(tokens, createRefContext(source, currentClass, refs));
 
 describe('javarefs', () => {
   it('resolves simple types from imports and constant-pool refs, keeping generics unlinked', () => {

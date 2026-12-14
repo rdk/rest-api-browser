@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bomOf, hexRow, hexText, rawFacts } from './rawbytes';
+import { bomOf, hexRow, rawFacts } from './rawbytes';
 
 const bytes = (...b: number[]) => new Uint8Array(b);
 
@@ -20,9 +20,6 @@ describe('rawbytes', () => {
       ascii: 'Hello, world!..A',
     });
     expect(hexRow(b, 1).hex).toBe('42 43 44 45 46 47'.padEnd(16 * 3));   // every row as wide as a full one
-    expect(hexText(b).split('\n')).toHaveLength(3);
-    expect(hexText(b)).toContain('00000010  42 43 44 45 46 47');
-    expect(hexText(bytes())).toBe('');
   });
 
   it('states size, charset, characters, lines, line endings and the byte order mark once known', () => {

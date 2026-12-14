@@ -4,7 +4,7 @@ import type { RunResult } from '../../core/responsetext';
 import { runJob, type Job, type LineModel } from '../../lib/json-lines';
 
 /** How long one slice of formatting may hold the page, in milliseconds. */
-export const SLICE_MS = 8;
+const SLICE_MS = 8;
 
 /** Runs `fn` after the current task, before timers (a message to ourselves), or on a timer where there is no channel. */
 function nextTask(fn: () => void): () => void {

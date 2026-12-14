@@ -1,7 +1,7 @@
 import { formatState } from './router';
 
-export const MIN_MODAL_W = 500;
-export const MIN_MODAL_H = 320;
+const MIN_MODAL_W = 500;
+const MIN_MODAL_H = 320;
 export const DEFAULT_OUTLINE_W = 240;
 export const MIN_OUTLINE_W = 150;
 export const MAX_OUTLINE_SHARE = 0.65;

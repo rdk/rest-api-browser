@@ -96,7 +96,7 @@ export function normalizeSpacing(line: string): string {
     .replace(/\b(else|try|finally)\{/g, '$1 {'));
 }
 
-export function transformCodeSegments(line: string, fn: (code: string) => string): string {
+function transformCodeSegments(line: string, fn: (code: string) => string): string {
   let res = '';
   let buf = '';
   let inStr = false;
@@ -198,7 +198,7 @@ export function splitCompressedLine(line: string): string[] {
   return [head, ...stmts, '}'];
 }
 
-export function findTopLevelChar(line: string, target: string): number {
+function findTopLevelChar(line: string, target: string): number {
   let inStr = false;
   let inChr = false;
   let paren = 0;
@@ -223,7 +223,7 @@ export function findTopLevelChar(line: string, target: string): number {
   return -1;
 }
 
-export function findMatchingCloseBrace(line: string, open: number): number {
+function findMatchingCloseBrace(line: string, open: number): number {
   let depth = 0;
   let inStr = false;
   let inChr = false;
@@ -250,7 +250,7 @@ export function findMatchingCloseBrace(line: string, open: number): number {
   return -1;
 }
 
-export function splitTopLevelSemicolons(body: string): string[] {
+function splitTopLevelSemicolons(body: string): string[] {
   const out: string[] = [];
   let cur = '';
   let inStr = false;

@@ -179,7 +179,7 @@ export const historyUrl = (summary: Summary, op: Operation, values: RequestValue
   urlMaskingPathSecrets(summary, op, values, '');
 
 /** Whether the operation (or its chosen content type / attached files) encodes form parameters as multipart/form-data. */
-export function isMultipart(op: Operation, values?: RequestValues): boolean {
+function isMultipart(op: Operation, values?: RequestValues): boolean {
   if (values?.files) {
     const formNames = declared(op, 'form');
     for (const [name, list] of Object.entries(values.files)) {

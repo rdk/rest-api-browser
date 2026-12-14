@@ -9,7 +9,7 @@ import { tipProps } from '../../core/uitips';
 import { useFind, type Step } from '../response/useFind';
 import { VirtualList } from '../VirtualList';
 
-export const SOURCE_LINE_HEIGHT = 20;
+const SOURCE_LINE_HEIGHT = 20;
 
 const NO_STEP: Step = { n: 0, dir: 1 };
 const NOOP_FOUND = () => undefined;

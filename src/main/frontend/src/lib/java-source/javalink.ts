@@ -181,11 +181,6 @@ function toDollarNested(fqcn: string): string {
   return segs.slice(0, firstUpper + 1).join('.') + '$' + segs.slice(firstUpper + 1).join('$');
 }
 
-/** Turns tokens from `tokenizeSource` into clickable spans for every Java class and annotation reference. */
-export function linkSourceTokens(tokens: Token[], source: string, currentClass: string, refs: string[] = []): SourceSpan[] {
-  return linkTokensWithContext(tokens, createRefContext(source, currentClass, refs));
-}
-
 /** Lazily tokenizes and links a single line of decompiled source for virtualized rendering. */
 export function linkSourceLine(line: string, startsInComment: boolean, ctx: RefContext, startsInTextBlock = false): SourceSpan[] {
   if (!line) return [];

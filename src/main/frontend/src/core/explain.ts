@@ -20,7 +20,7 @@ export interface ReasonInfo {
 }
 
 /** What the list's row and the hover card say of each kind (a failure adds its code to the row). */
-export const KIND_TEXT: Record<ReasonKind, { row: string; card: string }> = {
+const KIND_TEXT: Record<ReasonKind, { row: string; card: string }> = {
   waiting: { row: 'not started', card: 'Not started yet on this node' },
   skipped: { row: 'not described', card: 'Not described (left out on purpose)' },
   failed: { row: 'failed', card: 'Could not be described' },

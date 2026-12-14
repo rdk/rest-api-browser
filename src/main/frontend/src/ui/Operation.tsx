@@ -30,7 +30,6 @@ interface Props {
   summary: Summary;
   op: Operation;
   module?: Module;
-  initialDraft?: Draft;
   getInitialDraft?: (op: Operation) => Draft;
   onDraft: (key: string, d: Draft) => void;
   runner: RequestRunner;
@@ -55,7 +54,7 @@ interface Props {
 const formOf = (d: FormState): FormState => ({ values: d.values, custom: d.custom, noXsrfHeader: d.noXsrfHeader });
 
 export function OperationView({
-  summary, op, module, initialDraft, getInitialDraft, onDraft, runner, userStore, split, onSplit,
+  summary, op, module, getInitialDraft, onDraft, runner, userStore, split, onSplit,
   matcher, onFollowRestLink, onOpenClass, onSearchClass,
   decompiler, onDecompiler, prettySource, onTogglePrettySource, javaPage, onJavaPage,
   tab: controlledTab, onTab,
@@ -71,7 +70,7 @@ export function OperationView({
   maxRef.current = max;
   const [running, setRunning] = useState(false);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
-  const [draft, setDraftState] = useState<Draft>(() => initialDraft ?? getInitialDraft?.(op) ?? emptyDraft(op));
+  const [draft, setDraftState] = useState<Draft>(() => getInitialDraft?.(op) ?? emptyDraft(op));
   const [liveSplit, setLiveSplit] = useState<number | null>(null);
   const effectiveSplit = liveSplit ?? split;
 
