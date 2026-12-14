@@ -159,6 +159,49 @@ describe('ui/OperationView', () => {
     expect(run).toHaveBeenCalledTimes(1);
   });
 
+  it('sends once per gesture: a held Ctrl+Enter does not resend, and the second click of a double click does not cancel', async () => {
+    const mod = module('jira:api2', 'api/2');
+    const postOp = op('jira:api2', 'POST', 'issue');
+    let finish: (() => void) | undefined;
+    const run = vi.fn(() => new Promise((resolve) => {
+      finish = () => resolve({
+        method: 'POST', url: '/jira/rest/api/2/issue', status: 201, statusText: 'Created', ok: true, durationMs: 5,
+        size: 0, truncated: false, kind: 'empty' as const, contentType: '', headers: [], requestHeaders: [], sessionExpired: false,
+      });
+    }));
+    const abort = vi.fn();
+    const runner = { running: false, abort, run } as unknown as RequestRunner;
+    act(() => render(
+      <div class="rab-n">
+        <OperationView summary={summary([mod])} op={postOp} module={mod} onDraft={() => undefined} runner={runner}
+                       userStore={new UserStore('test-gesture', null)} split={0.45} onSplit={() => undefined} />
+      </div>,
+      document.body,
+    ));
+    const send = document.querySelector('[data-testid=send]') as HTMLButtonElement;
+    act(() => {
+      send.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    });
+    expect(run).toHaveBeenCalledTimes(1);
+    const cancel = document.querySelector('[data-testid=cancel]') as HTMLButtonElement;
+    expect(cancel).not.toBe(send);
+    // the double click's second click lands where Send was
+    act(() => {
+      cancel.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 }));
+    });
+    expect(abort).not.toHaveBeenCalled();
+    await act(async () => {
+      finish!();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(document.querySelector('[data-testid=send]')).not.toBeNull();
+
+    // a held key: only the first keydown sends
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, repeat: true, bubbles: true }));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
   it('renders normal, required, hyphenated, long, and enum parameter rows in the params grid', async () => {
     const mod = module('example:rest', 'example/1.0');
     const complexOp = op('example:rest', 'GET', 'items/{id}', {

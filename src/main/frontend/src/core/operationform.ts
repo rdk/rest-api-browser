@@ -79,6 +79,16 @@ export function countFormWarnings(visibleParams: Param[], values: RequestValues,
   }, 0);
 }
 
+/** How long after Cancel takes Send's place a click on it still counts as part of the click that sent. */
+export const CANCEL_GRACE_MS = 400;
+
+/**
+ * Whether a click on Cancel belongs to the gesture that sent the request (the second click of a double click on
+ * Send lands on Cancel, which takes its place): the click count says so, or the click comes right after Cancel showed.
+ */
+export const isSendGestureClick = (detail: number, msSinceShown: number): boolean =>
+  detail > 1 || msSinceShown < CANCEL_GRACE_MS;
+
 export function tryBuild(summary: Summary, op: Operation, draft: Draft): {
   request?: BuiltRequest; url: string; parts: UrlPart[]; error?: string;
 } {

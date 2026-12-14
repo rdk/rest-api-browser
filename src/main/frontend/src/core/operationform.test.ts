@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  checkAt, countFormWarnings, emptyDraft, regexOf, templateRegexes, tryBuild, valuesOf, withTemplateParams,
+  CANCEL_GRACE_MS, checkAt, countFormWarnings, emptyDraft, isSendGestureClick, regexOf, templateRegexes, tryBuild, valuesOf, withTemplateParams,
 } from './operationform';
 import type { Operation, Summary } from './types';
 
@@ -64,5 +64,13 @@ describe('operationform', () => {
     draft.custom = [{ name: 'X-Extra', value: 'yes' }];
     const ok = tryBuild(summary, op, draft);
     expect(ok.request?.headers['X-Extra']).toBe('yes');
+  });
+
+  it('counts a click on Cancel as part of the gesture that sent: a second click, or one right after Cancel showed', () => {
+    expect(isSendGestureClick(2, 1000)).toBe(true);
+    expect(isSendGestureClick(1, 10)).toBe(true);
+    expect(isSendGestureClick(1, CANCEL_GRACE_MS)).toBe(false);
+    // a click from the keyboard has detail 0
+    expect(isSendGestureClick(0, 1000)).toBe(false);
   });
 });

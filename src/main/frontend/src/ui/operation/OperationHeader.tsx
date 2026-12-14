@@ -5,7 +5,7 @@ import { toCurl, type BuiltRequest, type CurlAuthMode, type UrlPart } from '../.
 import { buildOperationShareUrl, buildScalpelTraceUrl } from '../../core/router';
 import type { Module, Operation } from '../../core/types';
 import { tipProps, type UiTipSpec } from '../../core/uitips';
-import type { Draft } from '../../core/operationform';
+import { isSendGestureClick, type Draft } from '../../core/operationform';
 import type { OpenTabRequest } from '../../core/sourcetabs';
 import { CopyButton, download, formatBytes, MethodBadge, PathText, useFlash, WRITE_METHODS } from '../bits';
 import { AppLozenge } from '../java/AppLozenge';
@@ -70,6 +70,26 @@ const CURL_CHOICES: { mode: CurlAuthMode; label: string; testId: string; title: 
     body: 'Copy this request as a runnable curl command with -u "$USER:$PASSWORD".',
   },
 ];
+
+/**
+ * Cancel, in Send's place while a request runs. A node of its own (its key), and deaf to the rest of the gesture
+ * that sent: a double click on Send must not cancel what its first click sent.
+ */
+function CancelButton({ onCancel }: { onCancel: () => void }) {
+  const shownAt = useRef(Date.now());
+  return (
+    <button
+      class="rab-n-button rab-n-cancel-btn"
+      data-testid="cancel"
+      onClick={(e) => {
+        if (!isSendGestureClick(e.detail, Date.now() - shownAt.current)) onCancel();
+      }}
+      {...tipProps({ title: 'Cancel request', body: 'Abort the currently running HTTP request.', shortcut: 'Esc' })}
+    >
+      Cancel
+    </button>
+  );
+}
 
 export function OperationHeader({
   baseUrl, sysadmin, liveScalpel, op, module, draft, built, running, compact, max, onSend, onCancel, onViewMaxResponse, onOpenClass,
@@ -241,15 +261,10 @@ export function OperationHeader({
       {/* Send has a row of its own: the URL keeps the header's whole width, and Send stays put whatever its length. */}
       <div class="rab-n-sendbar" data-testid="sendbar">
         {running ? (
-          <button
-            class="rab-n-button rab-n-cancel-btn"
-            onClick={onCancel}
-            {...tipProps({ title: 'Cancel request', body: 'Abort the currently running HTTP request.', shortcut: 'Esc' })}
-          >
-            Cancel
-          </button>
+          <CancelButton key="cancel" onCancel={onCancel} />
         ) : (
           <button
+            key="send"
             class={'rab-n-button rab-n-send' + (write ? ' write' : '') + (isDelete ? ' danger' : '')}
             onClick={onSend}
             disabled={!built.request}

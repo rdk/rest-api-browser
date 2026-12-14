@@ -166,12 +166,14 @@ export function OperationView({
     return false;
   }, ESCAPE_PRIORITY.BASE);
 
-  // Ctrl+Enter sends the active operation unless covered by a modal/maximized inert layer.
+  // Ctrl+Enter sends the active operation unless covered by a modal/maximized inert layer; once per key press (a held
+  // key repeats, and would send again after each answer).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (isInsideInert(rootRef.current)) return;
       if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
         e.preventDefault();
+        if (e.repeat) return;
         sendRef.current();
       }
     };
