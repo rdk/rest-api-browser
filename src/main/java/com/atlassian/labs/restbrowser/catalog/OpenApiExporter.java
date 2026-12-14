@@ -31,7 +31,7 @@ public final class OpenApiExporter {
     /** Generates an OpenAPI 3.1.0 document describing REST API Browser's own API (role-filtered). */
     public static String selfSpecJson(String baseUrl, String pluginVersion, boolean includeSysadmin) {
         String root = stripTrailingSlash(baseUrl);
-        String ver = (pluginVersion == null || pluginVersion.isBlank()) ? "4.4.0" : pluginVersion;
+        String ver = (pluginVersion == null || pluginVersion.isBlank()) ? "unknown" : pluginVersion;
 
         Json j = new Json().beginObject()
                 .field("openapi", "3.1.0")
@@ -73,8 +73,13 @@ public final class OpenApiExporter {
                 List.of("meta"), List.of(), false);
         addSelf(paths, "/mcp", "post", "mcpRpc", "Read-only JSON-RPC 2.0 Model Context Protocol endpoint", List.of("mcp"), List.of(), false);
         addSelf(paths, "/echo", "get", "echoHeaders", "Echo request headers with credentials redacted", List.of("utility"), List.of(), false);
+        addSelf(paths, "/echo", "post", "echoRequest", "Echo request headers with credentials redacted (PUT, PATCH and DELETE answer the same)", List.of("utility"), List.of(), false);
 
         if (includeSysadmin) {
+            addSelf(paths, "/catalog/details", "get", "getOperationDetails", "Handler class, method, annotations, and providing bundle of one operation", List.of("catalog", "sysadmin"),
+                    List.of("op"), false);
+            addSelf(paths, "/catalog/details/source", "get", "getOperationDetailsSource", "Decompiled source of an operation's handler or of a class it names", List.of("catalog", "sysadmin"),
+                    List.of("op", "class", "fromBundle", "scope", "decompiler"), false);
             addSelf(paths, "/catalog/refresh", "post", "refreshCatalog", "Rebuild full catalog or a single module", List.of("catalog", "sysadmin"), List.of("module"), true);
             addSelf(paths, "/environment", "get", "getEnvironment", "Instance, cluster topology, JVM, heap, runtime paths, and OSGi bundle summary", List.of("meta", "sysadmin"), List.of("format"), false);
             addSelf(paths, "/log", "get", "getRequestLog", "Application log lines this node wrote while serving a request sent with X-RAB-Request-Id", List.of("meta", "sysadmin"),
