@@ -256,7 +256,9 @@ final class DtoTypeResolver {
                 if (example == null) {
                     example = cleanNonBlank(annString(a, "example"));
                 }
-                if (Boolean.TRUE.equals(annMember(a, "required"))) {
+                Object requiredMode = annMember(a, "requiredMode");
+                if (Boolean.TRUE.equals(annMember(a, "required"))
+                        || (requiredMode instanceof Enum<?> mode && "REQUIRED".equals(mode.name()))) {
                     required = true;
                 }
                 if (Boolean.TRUE.equals(annMember(a, "nullable"))) {

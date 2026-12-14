@@ -218,6 +218,32 @@ public class DtoSchemaInspectorTest {
         assertEquals(List.of("greeting"), schema.get("required"));
     }
 
+    @SuppressWarnings("unused")
+    public static class NullableDto {
+        @Schema(nullable = true)
+        public String nickname;
+        public Optional<Integer> age;
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED)
+        public String id;
+        @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        public String optionalNote;
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void nullableIsATypeArrayAndRequiredModeIsRead() {
+        SchemaResult res = DtoSchemaInspector.inspect(NullableDto.class, NullableDto.class, 2, false);
+        Map<String, Object> schema = JsonParser.parseObject(res.schemaJson());
+        Map<String, Object> props = (Map<String, Object>) schema.get("properties");
+        Map<String, Object> nickname = (Map<String, Object>) props.get("nickname");
+        assertEquals(List.of("string", "null"), nickname.get("type"));
+        assertFalse(res.schemaJson(), res.schemaJson().contains("\"nullable\""));
+        Map<String, Object> age = (Map<String, Object>) props.get("age");
+        assertEquals(List.of("integer", "null"), age.get("type"));
+        assertEquals("string", ((Map<String, Object>) props.get("id")).get("type"));
+        assertEquals(List.of("id"), schema.get("required"));
+    }
+
     @Test
     public void serializedFieldNameAndMarkdownRenderersWorkCleanly() throws Exception {
         assertNull(DtoSchemaInspector.serializedFieldName(null));

@@ -133,16 +133,16 @@ public final class DtoSchemaInspector {
 
         if (raw != null && raw.isArray()) {
             if (raw.getComponentType() == byte.class || raw.getComponentType() == Byte.class) {
-                return finishObjectMeta(new Json().beginObject().field("type", "string").field("format", "byte"), meta);
+                return finishObjectMeta(typed("string", meta).field("format", "byte"), meta);
             }
             Class<?> comp = raw.getComponentType();
             String items = writeTypeSchema(comp, comp, scopeVars, depth + 1, null, ctx);
-            Json j = new Json().beginObject().field("type", "array").name("items").raw(items);
+            Json j = typed("array", meta).name("items").raw(items);
             return finishArrayMeta(j, meta);
         }
         if (resolved instanceof GenericArrayType ga) {
             String items = writeTypeSchema(ga.getGenericComponentType(), null, scopeVars, depth + 1, null, ctx);
-            Json j = new Json().beginObject().field("type", "array").name("items").raw(items);
+            Json j = typed("array", meta).name("items").raw(items);
             return finishArrayMeta(j, meta);
         }
         if (raw != null && Collection.class.isAssignableFrom(raw)) {
@@ -153,7 +153,7 @@ public final class DtoSchemaInspector {
             String items = elem != null
                     ? writeTypeSchema(elem, null, scopeVars, depth + 1, null, ctx)
                     : "{\"type\":\"object\"}";
-            Json j = new Json().beginObject().field("type", "array").name("items").raw(items);
+            Json j = typed("array", meta).name("items").raw(items);
             return finishArrayMeta(j, meta);
         }
         if (raw != null && Map.class.isAssignableFrom(raw)) {
@@ -161,14 +161,13 @@ public final class DtoSchemaInspector {
             String valSchema = kv.length >= 2
                     ? writeTypeSchema(kv[1], null, scopeVars, depth + 1, null, ctx)
                     : "{\"type\":\"object\"}";
-            Json j = new Json().beginObject()
-                    .field("type", "object")
+            Json j = typed("object", meta)
                     .name("additionalProperties").raw(valSchema);
             return finishObjectMeta(j, meta);
         }
 
         if (raw == null || DtoTypeResolver.isOpaqueLibraryType(raw)) {
-            Json j = new Json().beginObject().field("type", "object");
+            Json j = typed("object", meta);
             if (raw != null) {
                 j.field("x-javaType", raw.getName());
             }
@@ -177,8 +176,7 @@ public final class DtoSchemaInspector {
 
         if (ctx.typeCount >= MAX_TYPES || depth >= ctx.maxDepth) {
             ctx.truncated = true;
-            Json j = new Json().beginObject()
-                    .field("type", "object")
+            Json j = typed("object", meta)
                     .field("x-javaType", raw.getName())
                     .field("x-truncated", true);
             return finishObjectMeta(j, meta);
@@ -197,8 +195,7 @@ public final class DtoSchemaInspector {
         try {
             Map<TypeVariable<?>, Type> nextVars = DtoTypeResolver.bindTypeArgs(raw, resolved, scopeVars);
             List<PropSpec> props = DtoTypeResolver.extractProperties(raw, nextVars);
-            Json j = new Json().beginObject()
-                    .field("type", "object")
+            Json j = typed("object", meta)
                     .field("x-javaType", raw.getName());
             addMetaFields(j, meta);
             List<String> subTypes = DtoTypeResolver.polymorphicSubtypes(raw);
@@ -242,8 +239,7 @@ public final class DtoSchemaInspector {
             return finishObjectMeta(new Json().beginObject().field("x-javaType", "java.lang.Object"), meta);
         }
         if (raw.isEnum()) {
-            Json j = new Json().beginObject()
-                    .field("type", "string")
+            Json j = typed("string", meta)
                     .field("x-javaType", raw.getName());
             List<String> vals = DtoTypeResolver.enumConstants(raw, MAX_ENUM_VALUES);
             if (!vals.isEmpty()) {
@@ -252,57 +248,66 @@ public final class DtoSchemaInspector {
             return finishObjectMeta(j, meta);
         }
         if (raw == boolean.class || raw == Boolean.class) {
-            return finishObjectMeta(new Json().beginObject().field("type", "boolean"), meta);
+            return finishObjectMeta(typed("boolean", meta), meta);
         }
         if (raw == int.class || raw == Integer.class || raw == short.class || raw == Short.class
                 || raw == byte.class || raw == Byte.class) {
-            return finishNumericMeta(new Json().beginObject().field("type", "integer").field("format", "int32"), meta);
+            return finishNumericMeta(typed("integer", meta).field("format", "int32"), meta);
         }
         if (raw == long.class || raw == Long.class) {
-            return finishNumericMeta(new Json().beginObject().field("type", "integer").field("format", "int64"), meta);
+            return finishNumericMeta(typed("integer", meta).field("format", "int64"), meta);
         }
         if (raw == java.math.BigInteger.class) {
-            return finishNumericMeta(new Json().beginObject().field("type", "integer"), meta);
+            return finishNumericMeta(typed("integer", meta), meta);
         }
         if (raw == float.class || raw == Float.class) {
-            return finishNumericMeta(new Json().beginObject().field("type", "number").field("format", "float"), meta);
+            return finishNumericMeta(typed("number", meta).field("format", "float"), meta);
         }
         if (raw == double.class || raw == Double.class) {
-            return finishNumericMeta(new Json().beginObject().field("type", "number").field("format", "double"), meta);
+            return finishNumericMeta(typed("number", meta).field("format", "double"), meta);
         }
         if (raw == java.math.BigDecimal.class || raw == Number.class) {
-            return finishNumericMeta(new Json().beginObject().field("type", "number"), meta);
+            return finishNumericMeta(typed("number", meta), meta);
         }
         if (raw == String.class || raw == CharSequence.class || raw == char.class || raw == Character.class) {
-            return finishStringMeta(new Json().beginObject().field("type", "string"), meta);
+            return finishStringMeta(typed("string", meta), meta);
         }
         String n = raw.getName();
         if ("java.util.UUID".equals(n)) {
-            return finishStringMeta(new Json().beginObject().field("type", "string").field("format", "uuid"), meta);
+            return finishStringMeta(typed("string", meta).field("format", "uuid"), meta);
         }
         if ("java.net.URI".equals(n) || "java.net.URL".equals(n)) {
-            return finishStringMeta(new Json().beginObject().field("type", "string").field("format", "uri"), meta);
+            return finishStringMeta(typed("string", meta).field("format", "uri"), meta);
         }
         if ("java.time.LocalDate".equals(n) || "java.sql.Date".equals(n)) {
-            return finishStringMeta(new Json().beginObject().field("type", "string").field("format", "date"), meta);
+            return finishStringMeta(typed("string", meta).field("format", "date"), meta);
         }
         if ("java.time.Duration".equals(n)) {
-            return finishStringMeta(new Json().beginObject().field("type", "string").field("format", "duration"), meta);
+            return finishStringMeta(typed("string", meta).field("format", "duration"), meta);
         }
         if ("java.util.Date".equals(n) || "java.time.Instant".equals(n) || "java.time.OffsetDateTime".equals(n)
                 || "java.time.ZonedDateTime".equals(n) || "java.time.LocalDateTime".equals(n)
                 || "java.sql.Timestamp".equals(n) || java.util.Calendar.class.isAssignableFrom(raw)) {
-            return finishStringMeta(new Json().beginObject().field("type", "string").field("format", "date-time"), meta);
+            return finishStringMeta(typed("string", meta).field("format", "date-time"), meta);
         }
         if ("com.fasterxml.jackson.databind.JsonNode".equals(n)
                 || "com.fasterxml.jackson.databind.node.ObjectNode".equals(n)
                 || "org.codehaus.jackson.JsonNode".equals(n)) {
-            return finishObjectMeta(new Json().beginObject().field("type", "object").field("x-javaType", n), meta);
+            return finishObjectMeta(typed("object", meta).field("x-javaType", n), meta);
         }
         if ("com.fasterxml.jackson.databind.node.ArrayNode".equals(n)) {
-            return finishArrayMeta(new Json().beginObject().field("type", "array").field("x-javaType", n), meta);
+            return finishArrayMeta(typed("array", meta).field("x-javaType", n), meta);
         }
         return null;
+    }
+
+    /**
+     * Opens a schema object with its {@code type}. A nullable value is {@code "type": [X, "null"]}: Draft 2020-12 (and
+     * OpenAPI 3.1) has no {@code nullable} keyword, that was OpenAPI 3.0.
+     */
+    private static Json typed(String type, PropSpec meta) {
+        Json j = new Json().beginObject();
+        return meta != null && meta.nullable() ? j.strings("type", List.of(type, "null")) : j.field("type", type);
     }
 
     private static void addMetaFields(Json j, PropSpec meta) {
@@ -311,9 +316,6 @@ public final class DtoSchemaInspector {
         }
         j.optional("description", meta.description())
                 .optional("x-example", meta.example());
-        if (meta.nullable()) {
-            j.field("nullable", true);
-        }
     }
 
     private static String finishObjectMeta(Json j, PropSpec meta) {
