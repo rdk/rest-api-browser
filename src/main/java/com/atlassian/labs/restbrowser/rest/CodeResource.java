@@ -468,7 +468,7 @@ public class CodeResource {
         try {
             items = parseBatchItems(bodyText);
         } catch (IllegalArgumentException e) {
-            return RestAuth.error(Response.Status.BAD_REQUEST, "invalid-json");
+            return RestAuth.error(Response.Status.BAD_REQUEST, "invalid-json", e.getMessage());
         }
         if (items.isEmpty()) {
             return RestAuth.error(Response.Status.BAD_REQUEST, "missing-classes",
@@ -516,24 +516,40 @@ public class CodeResource {
         } catch (IllegalArgumentException e) {
             return RestAuth.error(Response.Status.BAD_REQUEST, "invalid-json");
         }
-        String op = optionalString(obj.get("op"), null, "op");
-        String url = optionalString(obj.get("url"), null, "url");
+        String op;
+        String url;
+        String method;
+        Integer maxLinesObj;
+        Integer schemaDepthObj;
+        Integer maxChars;
+        boolean includeSchemas;
+        boolean includeImplementations;
+        boolean includeSource;
+        boolean lineNumbers;
+        String decompiler;
+        String format;
+        try {
+            op = optionalString(obj.get("op"), null, "op");
+            url = optionalString(obj.get("url"), null, "url");
+            method = optionalString(obj.get("method"), null, "method");
+            maxLinesObj = toOptionalInt(obj.get("maxLines"), "maxLines");
+            schemaDepthObj = toOptionalInt(obj.get("schemaDepth"), "schemaDepth");
+            Integer bodyMaxChars = toOptionalInt(obj.get("maxChars"), "maxChars");
+            maxChars = queryMaxChars != null ? queryMaxChars : bodyMaxChars;
+            includeSchemas = optionalBoolean(obj.get("includeSchemas"), true, "includeSchemas");
+            includeImplementations = optionalBoolean(obj.get("includeImplementations"), true, "includeImplementations");
+            includeSource = optionalBoolean(obj.get("includeSource"), true, "includeSource");
+            lineNumbers = optionalBoolean(obj.get("lineNumbers"), true, "lineNumbers");
+            decompiler = optionalString(obj.get("decompiler"), "vineflower", "decompiler");
+            format = (queryFormat != null && !queryFormat.isBlank())
+                    ? queryFormat : optionalString(obj.get("format"), null, "format");
+        } catch (IllegalArgumentException e) {
+            return RestAuth.error(Response.Status.BAD_REQUEST, "invalid-field", e.getMessage());
+        }
         if ((op == null || op.isBlank()) && (url == null || url.isBlank())) {
             return RestAuth.error(Response.Status.BAD_REQUEST, "missing-target",
                     "Pass {\"op\":\"...\"} or {\"url\":\"/rest/...\"}.");
         }
-        String method = optionalString(obj.get("method"), null, "method");
-        Integer maxLinesObj = toOptionalInt(obj.get("maxLines"));
-        Integer schemaDepthObj = toOptionalInt(obj.get("schemaDepth"));
-        Integer bodyMaxChars = toOptionalInt(obj.get("maxChars"));
-        Integer maxChars = queryMaxChars != null ? queryMaxChars : bodyMaxChars;
-        boolean includeSchemas = optionalBoolean(obj.get("includeSchemas"), true, "includeSchemas");
-        boolean includeImplementations = optionalBoolean(obj.get("includeImplementations"), true, "includeImplementations");
-        boolean includeSource = optionalBoolean(obj.get("includeSource"), true, "includeSource");
-        boolean lineNumbers = optionalBoolean(obj.get("lineNumbers"), true, "lineNumbers");
-        String decompiler = optionalString(obj.get("decompiler"), "vineflower", "decompiler");
-        String format = (queryFormat != null && !queryFormat.isBlank())
-                ? queryFormat : optionalString(obj.get("format"), null, "format");
 
         OperationDetails.Result r = source.investigationContext(
                 catalog.current(request.getServletContext()),
@@ -574,18 +590,14 @@ public class CodeResource {
         }
     }
 
-    record BatchRequest(List<String> classes, long fromBundle, String op, String decompiler,
-                        boolean includeSource, boolean includeMeta, Integer maxLines) {
-    }
-
     static List<BatchItem> parseBatchItems(String body) {
         if (body == null || body.isBlank()) {
             return List.of();
         }
         Map<String, Object> obj = JsonParser.parseObject(body);
-        long defFromBundle = toLong(obj.get("fromBundle"), -1L);
-        Integer defStartLine = toOptionalInt(obj.get("startLine"));
-        Integer defMaxLines = toOptionalInt(obj.get("maxLines"));
+        long defFromBundle = toLong(obj.get("fromBundle"), -1L, "fromBundle");
+        Integer defStartLine = toOptionalInt(obj.get("startLine"), "startLine");
+        Integer defMaxLines = toOptionalInt(obj.get("maxLines"), "maxLines");
         String defOp = optionalString(obj.get("op"), null, "op");
         String defDecompiler = optionalString(obj.get("decompiler"), "vineflower", "decompiler");
         String defScope = optionalString(obj.get("scope"), "class", "scope");
@@ -612,15 +624,15 @@ public class CodeResource {
                 if ((cls == null || cls.isBlank()) && (op == null || op.isBlank())) {
                     throw new JsonParseException("item requires class or op");
                 }
-                long fromBundle = toLong(m.get("fromBundle"), defFromBundle);
+                long fromBundle = toLong(m.get("fromBundle"), defFromBundle, "fromBundle");
                 String scope = optionalString(m.get("scope"), defScope, "scope");
                 String method = optionalString(m.get("method"), defMethod, "method");
                 String decompiler = optionalString(m.get("decompiler"), defDecompiler, "decompiler");
                 boolean incSrc = optionalBoolean(m.get("includeSource"), defIncludeSource, "includeSource");
                 boolean incMeta = optionalBoolean(m.get("includeMeta"), defIncludeMeta, "includeMeta");
                 boolean incSchema = optionalBoolean(m.get("includeSchema"), defIncludeSchema, "includeSchema");
-                Integer startLine = m.containsKey("startLine") ? toOptionalInt(m.get("startLine")) : defStartLine;
-                Integer maxLines = m.containsKey("maxLines") ? toOptionalInt(m.get("maxLines")) : defMaxLines;
+                Integer startLine = m.containsKey("startLine") ? toOptionalInt(m.get("startLine"), "startLine") : defStartLine;
+                Integer maxLines = m.containsKey("maxLines") ? toOptionalInt(m.get("maxLines"), "maxLines") : defMaxLines;
                 boolean lineNums = optionalBoolean(m.get("lineNumbers"), defLineNumbers, "lineNumbers");
                 items.add(new BatchItem(cls, fromBundle, op, scope, method, decompiler,
                         incSrc, incMeta, incSchema, startLine, maxLines, lineNums));
@@ -628,45 +640,23 @@ public class CodeResource {
             return items;
         }
 
-        BatchRequest req = parseBatchRequest(obj);
-        List<BatchItem> items = new ArrayList<>(req.classes().size());
-        for (String cls : req.classes()) {
-            items.add(new BatchItem(cls, req.fromBundle(), req.op(), defScope, defMethod, req.decompiler(),
-                    req.includeSource(), req.includeMeta(), defIncludeSchema, defStartLine, req.maxLines(), defLineNumbers));
-        }
-        return items;
-    }
-
-    static BatchRequest parseBatchRequest(String body) {
-        if (body == null || body.isBlank()) {
-            return new BatchRequest(List.of(), -1L, null, "vineflower", true, false, null);
-        }
-        return parseBatchRequest(JsonParser.parseObject(body));
-    }
-
-    private static BatchRequest parseBatchRequest(Map<String, Object> obj) {
-        List<String> classes = new ArrayList<>();
+        List<BatchItem> items = new ArrayList<>();
         Object rawClasses = obj.get("classes");
         if (rawClasses != null) {
             if (!(rawClasses instanceof List<?> list)) {
                 throw new JsonParseException("expected array for classes");
             }
             for (Object item : list) {
-                if (!(item instanceof String s)) {
+                if (!(item instanceof String cls)) {
                     throw new JsonParseException("expected string in classes");
                 }
-                if (!s.isBlank()) {
-                    classes.add(s);
+                if (!cls.isBlank()) {
+                    items.add(new BatchItem(cls, defFromBundle, defOp, defScope, defMethod, defDecompiler,
+                            defIncludeSource, defIncludeMeta, defIncludeSchema, defStartLine, defMaxLines, defLineNumbers));
                 }
             }
         }
-        long fromBundle = toLong(obj.get("fromBundle"), -1L);
-        Integer maxLines = toOptionalInt(obj.get("maxLines"));
-        String op = optionalString(obj.get("op"), null, "op");
-        String decompiler = optionalString(obj.get("decompiler"), "vineflower", "decompiler");
-        boolean includeSource = optionalBoolean(obj.get("includeSource"), true, "includeSource");
-        boolean includeMeta = optionalBoolean(obj.get("includeMeta"), false, "includeMeta");
-        return new BatchRequest(classes, fromBundle, op, decompiler, includeSource, includeMeta, maxLines);
+        return items;
     }
 
     private static String optionalString(Object v, String fallback, String field) {
@@ -689,27 +679,40 @@ public class CodeResource {
         throw new JsonParseException("expected boolean for " + field);
     }
 
-    private static long toLong(Object v, long fallback) {
+    private static long toLong(Object v, long fallback, String field) {
         if (v == null) {
             return fallback;
         }
-        if (v instanceof Long l) {
-            return l;
+        Long l = wholeNumber(v);
+        if (l == null) {
+            throw new JsonParseException("expected integer for " + field);
         }
-        throw new JsonParseException("expected integer");
+        return l;
     }
 
-    private static Integer toOptionalInt(Object v) {
+    private static Integer toOptionalInt(Object v, String field) {
         if (v == null) {
             return null;
         }
-        if (v instanceof Long l) {
-            if (l < Integer.MIN_VALUE || l > Integer.MAX_VALUE) {
-                throw new JsonParseException("maxLines out of int range");
-            }
-            return l.intValue();
+        Long l = wholeNumber(v);
+        if (l == null) {
+            throw new JsonParseException("expected integer for " + field);
         }
-        throw new JsonParseException("expected integer");
+        if (l < Integer.MIN_VALUE || l > Integer.MAX_VALUE) {
+            throw new JsonParseException(field + " out of int range");
+        }
+        return l.intValue();
+    }
+
+    /** A JSON number without a fraction ({@code 250} or {@code 250.0}), or null. */
+    private static Long wholeNumber(Object v) {
+        if (v instanceof Long l) {
+            return l;
+        }
+        if (v instanceof Double d && !d.isInfinite() && d == Math.rint(d) && Math.abs(d) <= Long.MAX_VALUE) {
+            return d.longValue();
+        }
+        return null;
     }
 
     static boolean wantsPlainText(String accept) {

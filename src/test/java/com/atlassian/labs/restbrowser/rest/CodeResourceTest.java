@@ -291,6 +291,18 @@ public class CodeResourceTest {
         assertEquals(403, resource.context(bytes("{\"url\":\"/rest/x\"}"), null, request).getStatus());
         when(request.getHeader("X-Atlassian-Token")).thenReturn("no-check");
         assertEquals(400, resource.context(bytes("{}"), null, request).getStatus());
+        // a wrongly typed field is the caller's mistake (400 naming it), not an uncaught exception (500)
+        for (String bad : List.of("{\"op\":\"x\",\"maxLines\":\"250\"}", "{\"url\":5}",
+                "{\"op\":\"x\",\"includeSource\":\"true\"}", "{\"op\":\"x\",\"schemaDepth\":2.5}")) {
+            Response r = resource.context(bytes(bad), null, request);
+            assertEquals(bad, 400, r.getStatus());
+            assertTrue(bad, String.valueOf(r.getEntity()).contains("invalid-field"));
+        }
+        assertTrue(String.valueOf(resource.context(bytes("{\"op\":\"x\",\"maxLines\":\"1\"}"), null, request).getEntity())
+                .contains("maxLines"));
+        assertEquals(1, CodeResource.parseBatchItems("{\"classes\":[\"a.B\"],\"maxLines\":250.0}").size());
+        assertEquals(Integer.valueOf(250),
+                CodeResource.parseBatchItems("{\"classes\":[\"a.B\"],\"maxLines\":250.0}").get(0).maxLines());
 
         OperationSource mockSource = mock(OperationSource.class);
         when(mockSource.investigationContext(any(), eq("demo:GET:ping"), eq(null), eq(null),
