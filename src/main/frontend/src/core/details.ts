@@ -31,6 +31,8 @@ export interface RestModuleInfo {
   key: string; path: string; basePath: string; version: string; rest: string; description?: string; descriptor?: string;
 }
 export type DecompilerId = 'cfr' | 'vineflower';
+/** The decompiler the server uses when a request names none (CodeResource: @DefaultValue("vineflower")). */
+export const DEFAULT_DECOMPILER: DecompilerId = 'vineflower';
 export type SourceScope = 'method' | 'class';
 
 export interface OperationSource {
@@ -355,7 +357,7 @@ function sourceCacheKey(q: SourceQuery): string {
     q.classCandidates ?? [],
     q.fromBundle ?? -1,
     q.scope ?? (q.classCandidates?.length ? 'class' : 'method'),
-    q.decompiler ?? 'vineflower',
+    q.decompiler ?? DEFAULT_DECOMPILER,
   ]);
 }
 
@@ -438,7 +440,7 @@ export function forgetSource(keyOrQuery: string | SourceQuery, baseUrl?: string)
   }
   const rawKey = sourceCacheKey(keyOrQuery);
   const wantScope = keyOrQuery.scope ?? 'class';
-  const wantDecompiler = keyOrQuery.decompiler ?? 'cfr';
+  const wantDecompiler = keyOrQuery.decompiler ?? DEFAULT_DECOMPILER;
   const cands = new Set(keyOrQuery.classCandidates ?? []);
   const aliasRawKeys = new Set<string>([rawKey]);
   for (const [k, v] of resolvedSources.entries()) {
@@ -447,7 +449,7 @@ export function forgetSource(keyOrQuery: string | SourceQuery, baseUrl?: string)
     const raw = k.slice(sep + 1);
     if (baseUrl !== undefined && b !== baseUrl) continue;
     const entryScope = v.scope ?? 'class';
-    const entryDecompiler = v.decompilerId ?? 'cfr';
+    const entryDecompiler = v.decompilerId ?? DEFAULT_DECOMPILER;
     if (raw === rawKey || (v.class && cands.has(v.class) && entryScope === wantScope && entryDecompiler === wantDecompiler)) {
       aliasRawKeys.add(raw);
       if (v.class) {

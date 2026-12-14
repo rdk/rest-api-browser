@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { memo } from 'preact/compat';
 import { CatalogStore, StartStopped, isSessionExpired } from '../core/catalog';
-import { clearDetails, type DecompilerId } from '../core/details';
+import { clearDetails, DEFAULT_DECOMPILER, type DecompilerId } from '../core/details';
 import { describeCatalogError } from '../core/detailserror';
 import { isWaiting } from '../core/explain';
 import { emptyDraft, type Draft } from '../core/operationform';
@@ -159,7 +159,7 @@ export function App({ baseUrl, classicUrl, product, version, siteUrl, user }: Pr
 
   const [sourceTabs, setSourceTabs] = useState<SourceTabsState>(() => hydrateSourceTabs(stored.sourceTabs));
   const [decompiler, setDecompilerState] = useState<DecompilerId>(
-    stored.decompiler === 'cfr' ? 'cfr' : 'vineflower',
+    stored.decompiler === 'cfr' || stored.decompiler === 'vineflower' ? stored.decompiler : DEFAULT_DECOMPILER,
   );
   const [prettySource, setPrettySource] = useState(!!stored.prettySource);
   const [javaPage, setJavaPage] = useState<JavaPage>('method');

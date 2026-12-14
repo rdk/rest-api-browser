@@ -191,6 +191,16 @@ describe('details second review', () => {
     forgetSource(query, '/jira');
     expect(peekSource(query, '/jira')).toBeNull();
     expect(peekSource(canonical, '/jira')).toBeNull();
+
+    // a query naming no decompiler gets the server's default, Vineflower, and forgetSource takes the same default
+    const { decompiler: _q, ...plain } = query;
+    const { decompiler: _c, ...plainCanonical } = canonical;
+    await fetchSource('/jira', plain, f);
+    expect(peekSource(plainCanonical, '/jira')).not.toBeNull();
+    expect(peekSource(canonical, '/jira')).not.toBeNull();
+    forgetSource({ ...plainCanonical, classCandidates: ['com.example.Real', 'com.example.Other'] }, '/jira');
+    expect(peekSource(plain, '/jira')).toBeNull();
+    expect(peekSource(plainCanonical, '/jira')).toBeNull();
   });
 
   it('fetchClassInfo and fetchPluginInfo cache per baseUrl, evict on failure, and validate response shapes', async () => {

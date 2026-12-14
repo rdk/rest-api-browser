@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import type { DecompilerId } from '../core/details';
+import { DEFAULT_DECOMPILER, type DecompilerId } from '../core/details';
 import { changedField, NO_HISTORY, record, redo as redoStep, undo as undoStep, type FormHistory, type FormState } from '../core/formhistory';
 import {
   countFormWarnings, emptyDraft, templateRegexes, tryBuild, withTemplateParams, type Draft,
@@ -335,7 +335,7 @@ export function OperationView({
                 opKey={op.key}
                 requestPath={requestPath}
                 revision={summary.hash}
-                decompiler={decompiler ?? 'vineflower'}
+                decompiler={decompiler ?? DEFAULT_DECOMPILER}
                 onDecompiler={onDecompiler ?? (() => undefined)}
                 pretty={prettySource}
                 onPretty={onTogglePrettySource}
