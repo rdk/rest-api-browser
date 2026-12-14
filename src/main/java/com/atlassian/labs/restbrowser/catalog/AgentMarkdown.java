@@ -26,10 +26,38 @@ public final class AgentMarkdown {
             return text;
         }
         String note = "\n\n… [truncated to " + limit + " chars; pass maxChars=0 or narrow scope/maxLines to inspect further]\n";
-        int cutMax = Math.max(80, limit - note.length());
+        String closeFence = "\n```";
+        int cutMax = Math.max(80, limit - note.length() - closeFence.length());
         int nl = text.lastIndexOf('\n', cutMax);
         int cut = nl > cutMax / 2 ? nl : cutMax;
-        return text.substring(0, cut) + note;
+        if (cut > 0 && Character.isHighSurrogate(text.charAt(cut - 1))) {
+            cut--;   // never half a character
+        }
+        String kept = text.substring(0, cut);
+        // a code block left open would swallow the note
+        return kept + (openFences(kept) % 2 == 1 ? closeFence : "") + note;
+    }
+
+    /** How many lines of the text open or close a fenced code block (start with three backticks). */
+    private static int openFences(String text) {
+        int n = 0;
+        for (int at = 0; at < text.length(); ) {
+            int end = text.indexOf('\n', at);
+            int stop = end < 0 ? text.length() : end;
+            if (text.startsWith("```", at) || text.startsWith("```", skipIndent(text, at, stop))) {
+                n++;
+            }
+            at = stop + 1;
+        }
+        return n;
+    }
+
+    private static int skipIndent(String text, int at, int stop) {
+        int i = at;
+        while (i < stop && i - at < 3 && text.charAt(i) == ' ') {
+            i++;
+        }
+        return i;
     }
 
     public static String renderSourceJson(String sourceJson) {

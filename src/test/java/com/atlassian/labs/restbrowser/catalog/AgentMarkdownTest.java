@@ -34,6 +34,20 @@ public class AgentMarkdownTest {
     }
 
     @Test
+    public void truncateToCharsNeverSplitsACharacterAndClosesAnOpenCodeBlock() {
+        String emoji = "\uD83D\uDE00".repeat(300);   // no newline: cut anywhere
+        String cut = AgentMarkdown.truncateToChars(emoji, 300);
+        String kept = cut.substring(0, cut.indexOf("\n\n…"));
+        assertFalse(Character.isHighSurrogate(kept.charAt(kept.length() - 1)));
+
+        String md = "# Source\n\n```java\n" + "int x = 1;\n".repeat(100) + "```\n";
+        String capped = AgentMarkdown.truncateToChars(md, 400);
+        assertTrue(capped.length() <= 400);
+        assertEquals(0, (capped.split("\n```", -1).length - 1 + (capped.startsWith("```") ? 1 : 0)) % 2);
+        assertTrue(capped.contains("\n```\n\n… [truncated"));
+    }
+
+    @Test
     public void rendersSourceAndClassMarkdownFromJson() {
         String srcJson = "{\"format\":1,\"class\":\"demo.Hello\",\"scope\":\"method\",\"method\":\"run\","
                 + "\"decompiler\":\"Vineflower\",\"startLine\":10,\"endLine\":12,\"totalLines\":40,"

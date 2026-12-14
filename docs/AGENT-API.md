@@ -88,7 +88,7 @@ All `/code/*` endpoints require a **system administrator** (`@SystemAdminOnly`).
 
 ### Tools Exposed
 
-All 21 tools accept an optional `maxChars` integer (`200..200000`) to cap returned text/Markdown payloads cleanly at a line boundary.
+All 21 tools accept an optional `maxChars` integer (`200..200000`) to cap returned text/Markdown payloads, at a line boundary when one lies in the last half of the budget (an open code block is closed before the note). JSON cut this way is no longer valid JSON: ask for less (`limit`, `maxLines`) when the answer must parse.
 
 - **Licensed users (4 tools)**:
   - `search_operations` — search indexed operations (`q`, `method`, `path`, `module`, `plugin`, `access`, `deprecated`, `usesClass`, `limit`, `offset`, `fields`, `format`, `maxChars`)
