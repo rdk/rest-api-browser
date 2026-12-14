@@ -3,17 +3,25 @@ name: Build
 on:
   push:
     branches: [master]
+    # a change of documentation only builds nothing new (a push with code in it runs as usual)
+    paths-ignore: ['**/*.md', 'docs/**']
   pull_request:
+    paths-ignore: ['**/*.md', 'docs/**']
   workflow_dispatch:
     inputs:
       full:
-        description: 'Run full packaging, mock Playwright E2E, and upload JAR'
+        description: 'Run full packaging (jar and OBR) and upload the jar'
         required: false
         type: boolean
         default: true
 
 permissions:
   contents: read
+
+# A newer push to a branch or PR supersedes its running check; a manual run is never cancelled.
+concurrency:
+  group: build-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:

@@ -207,8 +207,8 @@ creates a draft release with it.
 
 ## Testing
 
-The release workflow (and a manual full run of the Build workflow) and local `npm run test:mock` exercise the built
-Preact UI without a running Jira/Confluence server via the offline browser harness
+Every CI build (push, pull request, release) and local `npm run test:mock` exercise the built Preact UI without a
+running Jira/Confluence server via the offline browser harness
 ([`src/test/harness/index.html`](src/test/harness/index.html)) and
 [`src/test/product/e2e-mock/`](src/test/product/e2e-mock/harness.spec.ts). To check the plugin on a real Jira Data
 Center (Jira 11.3.13 by default), see [src/test/product/README.md](src/test/product/README.md); with
