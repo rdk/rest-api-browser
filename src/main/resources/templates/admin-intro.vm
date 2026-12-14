@@ -129,7 +129,7 @@
               <td><button type="button" class="aui-button rab-copy-btn" data-copy-text="$apiBase/catalog/openapi?module={moduleId}" aria-label="Copy Module OpenAPI URL">Copy</button></td>
             </tr>
             <tr>
-              <td><span class="rab-method rab-method-post">POST</span> <strong>MCP Endpoint</strong><br/><span class="rab-admin-muted">4 licensed + 12 sysadmin tools (with <code>maxChars</code>)</span></td>
+              <td><span class="rab-method rab-method-post">POST</span> <strong>MCP Endpoint</strong><br/><span class="rab-admin-muted">catalog tools for licensed users, code tools for system administrators</span></td>
               <td><code>$apiBase/mcp</code></td>
               <td><button type="button" class="aui-button rab-copy-btn" data-copy-text="$apiBase/mcp" aria-label="Copy MCP endpoint URL">Copy</button></td>
             </tr>
@@ -150,7 +150,7 @@
           </div>
           <p class="rab-admin-muted">
             Built-in strictly read-only Streamable HTTP JSON-RPC 2.0 server (no sidecar adapter needed). Use a System
-            Administrator PAT to unlock all 16 tools including bytecode grep, callers, DTO schemas, bundle resources,
+            Administrator PAT to unlock the code tools as well: bytecode grep, callers, DTO schemas, bundle resources,
             and Vineflower/CFR source decompilation.
           </p>
           <pre id="rab-mcp-config" class="rab-admin-code">$mcpConfigJson</pre>

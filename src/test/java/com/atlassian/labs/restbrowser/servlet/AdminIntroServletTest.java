@@ -211,4 +211,14 @@ public class AdminIntroServletTest {
         assertTrue(xml.contains("<web-resource key=\"admin-assets\">"));
         assertTrue(xml.contains("<link linkId=\"restapi-browser-link\">/plugins/servlet/rest-api-browser/admin</link>"));
     }
+
+    @Test
+    public void adminPageStatesNoToolCountThatGoesStale() throws IOException {
+        String vm;
+        try (InputStream in = AdminIntroServlet.class.getResourceAsStream("/templates/admin-intro.vm")) {
+            vm = new String(requireNonNull(in, "admin-intro.vm missing").readAllBytes(), StandardCharsets.UTF_8);
+        }
+        assertFalse(java.util.regex.Pattern.compile("\\d+\\s+(?:[a-z]+\\s+)?tools", java.util.regex.Pattern.CASE_INSENSITIVE)
+                .matcher(vm).find());
+    }
 }
