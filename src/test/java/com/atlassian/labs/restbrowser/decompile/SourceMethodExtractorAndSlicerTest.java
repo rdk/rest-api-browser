@@ -125,9 +125,24 @@ public class SourceMethodExtractorAndSlicerTest {
         assertEquals(3, s.endLine());
         assertTrue(s.truncated());
 
-        LineSlicer.Slice tail = LineSlicer.slice("a\nb", 2, 99, 5);
+        LineSlicer.Slice tail = LineSlicer.slice("a\nb", 2, 2, 5);
         assertEquals("b", tail.text());
         assertEquals(2, tail.startLine());
         assertEquals(2, tail.endLine());
+        assertTrue(tail.truncated());
+    }
+
+    @Test
+    public void lineSlicerStartPastTheEndIsEmptyNotTheLastLine() {
+        LineSlicer.Slice past = LineSlicer.slice("a\nb", 2, 99, 5);
+        assertEquals("", past.text());
+        assertEquals(99, past.startLine());
+        assertEquals(98, past.endLine());
+        assertTrue(past.truncated());
+        assertEquals("", LineSlicer.formatWithLineNumbers(past.text(), past.startLine()));
+
+        LineSlicer.Slice justPast = LineSlicer.slice("a\nb", 2, 3, null);
+        assertEquals("", justPast.text());
+        assertEquals(3, justPast.startLine());
     }
 }

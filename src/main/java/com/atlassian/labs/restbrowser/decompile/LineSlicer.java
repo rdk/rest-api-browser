@@ -5,6 +5,10 @@ package com.atlassian.labs.restbrowser.decompile;
  */
 public final class LineSlicer {
 
+    /**
+     * Lines {@code startLine..endLine} of the source. A start past the last line gives an empty slice: empty text,
+     * {@code endLine == startLine - 1}, and {@code truncated} (the lines before it were left out).
+     */
     public record Slice(String text, int startLine, int endLine, boolean truncated) {
     }
 
@@ -18,7 +22,10 @@ public final class LineSlicer {
         }
         String[] lines = source.split("\n", -1);
         int total = lines.length;
-        int start = rawStart == null ? 1 : Math.max(1, Math.min(total, rawStart));
+        if (rawStart != null && rawStart > total) {
+            return new Slice("", rawStart, rawStart - 1, true);
+        }
+        int start = rawStart == null ? 1 : Math.max(1, rawStart);
         int max = rawMax == null ? total : Math.max(1, rawMax);
         int end = (int) Math.min(total, (long) start + max - 1L);
         StringBuilder sb = new StringBuilder();
@@ -33,7 +40,7 @@ public final class LineSlicer {
 
     /** Formats text with 1-based right-aligned line numbers starting at {@code startLine}. */
     public static String formatWithLineNumbers(String text, int startLine) {
-        if (text == null) {
+        if (text == null || text.isEmpty()) {
             return "";
         }
         int base = Math.max(1, startLine);
