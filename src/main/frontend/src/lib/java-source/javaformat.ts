@@ -96,7 +96,8 @@ export function formatJavaSource(source: string): string {
         joined += ' ' + next;
         pDepth += parenDelta(next);
       }
-      if (pDepth === 0 && isStandaloneAnnotation(joined)) {
+      // An annotation with a text block keeps its lines: joined or trimmed, the block's text would change.
+      if (pDepth === 0 && !joined.includes('"""') && isStandaloneAnnotation(joined)) {
         if (joined.length > MAX_ANNOTATION_LINE || i > start) {
           const prettyAnn = layoutAnnotation(joined);
           if (prettyAnn) {
@@ -110,6 +111,13 @@ export function formatJavaSource(source: string): string {
         continue;
       }
       for (let k = start; k <= i; k++) {
+        if (inTextBlock) {   // a line of a text block (its closing one too) stays as written: its spaces are its text
+          logical.push({ kind: 'raw', text: rawLines[k] });
+          const st = blockStateAfterLine(rawLines[k], false, 0, 0, true);
+          inBlockComment = st.inBlock;
+          inTextBlock = st.inTextBlock;
+          continue;
+        }
         const piece = rawLines[k].trim();
         const code = normalizeSpacing(piece);
         const pieces = piece.includes('"""') ? [code] : splitCompressedLine(code);
@@ -122,10 +130,15 @@ export function formatJavaSource(source: string): string {
       continue;
     }
 
-    const code = normalizeSpacing(trimmed);
-    const pieces = trimmed.includes('"""') ? [code] : splitCompressedLine(code);
+    // A method header this formatter wrapped (one parameter a line) is read as the one line it came from, so that
+    // formatting its own output again gives the same text.
+    const header = trimmed.endsWith('(') && isMethodHeaderLine(trimmed) ? joinWrappedHeader(rawLines, i) : null;
+    const line = header ? header.text : trimmed;
+    if (header) i = header.last;
+    const code = normalizeSpacing(line);
+    const pieces = line.includes('"""') ? [code] : splitCompressedLine(code);
     logical.push(...pieces.map((text): LogicalLine => ({ kind: 'line', text })));
-    const endState = blockStateAfterLine(trimmed, false);
+    const endState = blockStateAfterLine(line, false);
     inBlockComment = endState.inBlock;
     inTextBlock = endState.inTextBlock;
     i++;
@@ -289,6 +302,24 @@ function layoutAnnotation(text: string): LogicalLine[] | null {
   const lines = toLines(toks);
   if (!lines.length) return null;
   return lines.map((l) => ({ kind: 'ann', rel: l.indent, text: l.tokens.map((t) => t.text).join('') }));
+}
+
+/**
+ * The header starting at `rawLines[first]` (ending in "(") joined with its parameter lines up to the line with its
+ * closing parenthesis, and the index of that line; null when it is not a plain wrapped header: a comment or a text
+ * block in it, more than 255 lines, or no "{" or ";" at its end.
+ */
+function joinWrappedHeader(rawLines: string[], first: number): { text: string; last: number } | null {
+  let text = rawLines[first].trim();
+  let depth = parenDelta(text);
+  for (let k = first + 1; k < rawLines.length && k - first < 256; k++) {
+    const part = rawLines[k].trim();
+    if (!part || part.includes('//') || part.includes('/*') || part.includes('"""')) return null;
+    text += text.endsWith('(') || part.startsWith(')') ? part : ' ' + part;
+    depth += parenDelta(part);
+    if (depth <= 0) return depth === 0 && /[{;]$/.test(text) && isMethodHeaderLine(text) ? { text, last: k } : null;
+  }
+  return null;
 }
 
 function isMethodHeaderLine(t: string): boolean {

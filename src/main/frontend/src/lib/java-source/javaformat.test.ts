@@ -45,6 +45,8 @@ describe('javaformat', () => {
     expect(pretty).toContain('String s = "if(a){b();}";');
     expect(pretty).toContain('    public Response fetch(\n        @QueryParam("pluginKey") String pluginKey,\n        @QueryParam("expand") String expand,\n        @QueryParam("maxResults") int maxResults\n    ) {');
     expect(pretty).toContain('    public void noop() {}');
+    // its own output, formatted again, stays as it is: the wrapped header is read back as one line
+    expect(formatJavaSource(pretty)).toBe(pretty);
   });
 
   it('tracks braces on /* synthetic */ declarations and mid-line block comments', () => {
@@ -83,5 +85,22 @@ describe('javaformat', () => {
     expect(pretty).toContain('              SELECT id /* keep */\n                FROM users WHERE brace = "{}"\n\n              """;');
     expect(pretty).toContain('if (a<b) {');
     expect(pretty).toContain('\n    public void trailingMethod() {}');
+  });
+
+  it('keeps a text block in a multi-line annotation as written, and formatting twice changes nothing', () => {
+    const block = ['        {', '          "a": 1', '        }', '        """)'];
+    const raw = [
+      'class A {',
+      '    @Schema(description = "d", example = """',
+      ...block,
+      '    String x;',
+      '    @ApiResponses({@ApiResponse(content=@Content(schema=@Schema(implementation=RestUsageInfoResponse.class)), description="A JSON response", responseCode="200")})',
+      '    public void m(){if(a){b();}}',
+      '}',
+    ].join('\n');
+    const once = formatJavaSource(raw);
+    // the block's lines and its closing delimiter keep their spaces: they decide the string's text
+    expect(once).toContain('example = """\n' + block.join('\n') + '\n    String x;');
+    expect(formatJavaSource(once)).toBe(once);
   });
 });
