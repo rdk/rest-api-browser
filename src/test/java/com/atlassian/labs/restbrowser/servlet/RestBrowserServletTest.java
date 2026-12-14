@@ -122,7 +122,8 @@ public class RestBrowserServletTest {
     @SuppressWarnings("unchecked")
     public void emitsEscapedJsonConfigNormalizesSlashesAndOmitsUnusedContext() {
         when(appProps.getDisplayName()).thenReturn("Bamboo</script>\"");
-        when(appProps.getBaseUrl(UrlMode.CANONICAL)).thenReturn("https://example.test/ctx\"</script>/");
+        when(appProps.getBaseUrl(UrlMode.CANONICAL)).thenReturn("https://elsewhere.example/ctx");
+        when(appProps.getBaseUrl(UrlMode.RELATIVE)).thenReturn("/ctx\"</script>/");
         when(discovery.discover()).thenReturn(List.of(
                 new RestModule("com.test:rest", "api/2.0", "api", "2.0", true,
                         "com.test", "Test Plugin", "1.0.0", "Desc", null, null),
@@ -134,7 +135,7 @@ public class RestBrowserServletTest {
         assertFalse(ctx.containsKey("applicationProperties"));
         assertFalse(ctx.containsKey("restDescriptors"));
         assertFalse(ctx.containsKey("rabConfigJson"));
-        assertEquals("https://example.test/ctx\"</script>", ctx.get("baseUrl"));
+        assertEquals("/ctx\"</script>", ctx.get("baseUrl"));   // the page's own origin, not the canonical one
         assertFalse(ctx.containsKey("isBamboo"));
 
         String b64 = (String) ctx.get("rabConfigBase64");
@@ -146,11 +147,11 @@ public class RestBrowserServletTest {
         List<Map<String, Object>> services = (List<Map<String, Object>>) parsed.get("services");
         assertEquals(2, services.size());
         assertEquals("api/2.0", services.get(0).get("relativeResource"));
-        assertEquals("https://example.test/ctx\"</script>/rest/api/2.0", services.get(0).get("path"));
-        assertEquals("https://example.test/ctx\"</script>/rest/api/2.0/application.wadl", services.get(0).get("wadl"));
+        assertEquals("/ctx\"</script>/rest/api/2.0", services.get(0).get("path"));
+        assertEquals("/ctx\"</script>/rest/api/2.0/application.wadl", services.get(0).get("wadl"));
         // Un-HTML-encoded raw ampersands preserved cleanly inside JSON
         assertEquals("a&b/1", services.get(1).get("relativeResource"));
-        assertEquals("https://example.test/ctx\"</script>/rest/a&b/1", services.get(1).get("path"));
+        assertEquals("/ctx\"</script>/rest/a&b/1", services.get(1).get("path"));
 
     }
 

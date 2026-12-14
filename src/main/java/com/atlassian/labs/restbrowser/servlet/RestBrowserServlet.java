@@ -45,7 +45,8 @@ public class RestBrowserServlet extends RequiresLoginServlet {
 
     @Override
     protected Map<String, Object> getContext(final HttpServletRequest req) {
-        final String baseUrl = stripTrailingSlashes(nullToEmpty(applicationProperties.getBaseUrl(UrlMode.CANONICAL)));
+        // relative, as the other pages: a canonical URL on another host or scheme than the page made every call cross-origin
+        final String baseUrl = stripTrailingSlashes(nullToEmpty(applicationProperties.getBaseUrl(UrlMode.RELATIVE)));
         final String product = nullToEmpty(applicationProperties.getDisplayName());
         final List<RestDescriptor> descriptors = getRestDescriptors();
         final String configJson = buildConfigJson(product, baseUrl, descriptors);
