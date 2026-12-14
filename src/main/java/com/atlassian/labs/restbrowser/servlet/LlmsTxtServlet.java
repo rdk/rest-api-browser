@@ -117,7 +117,7 @@ public class LlmsTxtServlet extends HttpServlet {
 
         md.append("## Deep Links & Companion Live Scalpel Workflow\n\n");
         md.append("- **Direct decompiler deep-link**: Open `").append(ui).append("?class=<fqcn>&method=<name>&line=<1-based>` (or `?supportedOnly=1`) to launch the floating tabbed decompiler straight on a stack-trace frame.\n");
-        md.append("- **Zero-dependency Python CLI**: Run `python3 client/rab.py env`, `brief`, `search`, `resolve`, `context`, `source`, `plugins`, `filters`, `listeners --class C`, `package --name P`, or `log --get /rest/...` with `RAB_URL` + `RAB_TOKEN` (defaults to `--max-chars 6000`).\n");
+        md.append("- **Zero-dependency Python CLI**: Run `python3 client/rab.py env`, `brief`, `search`, `resolve`, `context`, `source`, `plugins`, `filters`, `listeners --class C`, `package --name P`, `classes`, `batch`, or `log --get /rest/...` with `RAB_URL` + `RAB_TOKEN` (text answers are cut at `--max-chars`, 6000 by default; JSON is never cut).\n");
         md.append("- **Dual-MCP loop with Live Scalpel**: Pair `/rest/scalpel/1/mcp` (runtime traces, JFR, jobs, caches) with `").append(api).append("/mcp` (`get_environment`, `list_plugins`, `find_servlet_filters`, `decompile_source`, `read_bundle_resource`) to move straight from hot stack frames to exact decompiled lines and before/after trace diffs.\n\n");
 
         md.append("## MCP Streamable HTTP Configuration\n\n");
