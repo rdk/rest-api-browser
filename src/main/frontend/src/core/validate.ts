@@ -1,4 +1,5 @@
-import { isBlank } from './request';
+import { spansSegments } from '../lib/jaxrs-router';
+import { hasDotSegment, isBlank } from './request';
 import type { Param } from './types';
 
 /** What the form shows beside a value: a warning, a check mark once it is fine, or nothing for an empty optional one. */
@@ -23,13 +24,15 @@ const warn = (message: string): Check => ({ state: 'warn', message });
 
 /**
  * The check of one value against what the catalog knows of its parameter: required, the Java type (whole numbers and
- * their range, decimals, booleans, UUIDs), the listed options, and the regex of its path template ("{mode: view|edit}").
+ * their range, decimals, booleans, UUIDs), the listed options, a path value's dot segments, and the regex of its path template ("{mode: view|edit}").
  * A blank value is not filled in, as for the request (isBlank). A typed value is checked as it is sent, spaces
  * included.
  */
 export function checkValue(p: Param, value: string, regex?: string): Check {
   // a path value has no default to fall back on (the URL needs the segment), and an empty default is none
   if (isBlank(value)) return p.required && (p.in === 'path' || !p.default) ? warn('Required') : null;
+  // the browser resolves "." and ".." before sending: the request would go to another endpoint, as buildRequest refuses
+  if (p.in === 'path' && hasDotSegment(value, spansSegments(regex))) return warn('A "." or ".." segment would change the endpoint');
   const v = value.trim();
   const type = p.type.toLowerCase();
   const range = Object.prototype.hasOwnProperty.call(RANGES, type) ? RANGES[type] : undefined;

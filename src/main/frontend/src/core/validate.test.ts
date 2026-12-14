@@ -69,4 +69,15 @@ describe('checkValue second review', () => {
     expect(checkValue(param({ type: 'BigInteger' }), '1.5')?.message).toBe('Expected a whole number');
     expect(checkValue(param({ type: 'BigInteger' }), ' 1')?.message).toBe('Leading or trailing spaces');
   });
+
+  it('warns about a path value with a "." or ".." segment, as the request refuses it', () => {
+    const path = param({ in: 'path', required: true });
+    expect(checkValue(path, '..')?.message).toMatch(/change the endpoint/);
+    expect(checkValue(path, '../x')?.state).toBe('ok');   // one segment: its slash is encoded
+    expect(checkValue(path, '../../plugins/servlet/x', '.+')?.state).toBe('warn');
+    expect(checkValue(path, 'a/./b', '.*')?.state).toBe('warn');
+    expect(checkValue(path, 'a/..b', '.+')?.state).toBe('ok');
+    // a query value is not a path segment
+    expect(checkValue(param({}), '..')?.state).toBe('ok');
+  });
 });

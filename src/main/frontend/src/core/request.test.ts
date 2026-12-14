@@ -34,6 +34,19 @@ describe('buildRequest', () => {
     expect(buildRequest(s, o, vals({ path: { id: '123', path: 'a/b c' } })).url).toBe('/jira/rest/api/2/f/123/a/b%20c');
   });
 
+  it('refuses a path value with a "." or ".." segment: the browser would send the request to another endpoint', () => {
+    const spans = op('jira:api2', 'GET', 'file/{path: .+}');
+    expect(() => buildRequest(s, spans, vals({ path: { path: '../../../../plugins/servlet/x' } }))).toThrow(/path.*"\.\."/);
+    expect(() => buildRequest(s, spans, vals({ path: { path: 'a/./b' } }))).toThrow(/segment/);
+    expect(urlParts(s, spans, vals({ path: { path: 'a/..' } })).error).toMatch(/another endpoint/);
+    // the dots are part of a name, or the value is one segment with its slashes encoded
+    expect(buildRequest(s, spans, vals({ path: { path: 'a/..b/.c' } })).url).toBe('/jira/rest/api/2/file/a/..b/.c');
+    const one = op('jira:api2', 'GET', 'issue/{key}');
+    expect(buildRequest(s, one, vals({ path: { key: '../x' } })).url).toBe('/jira/rest/api/2/issue/..%2Fx');
+    expect(() => buildRequest(s, one, vals({ path: { key: '..' } }))).toThrow(/segment/);
+    expect(() => buildRequest(s, one, vals({ path: { key: '.' } }))).toThrow(/segment/);
+  });
+
   it('throws for a missing required path value, naming it', () => {
     const o = op('jira:api2', 'GET', 'issue/{key}', { params: [{ name: 'key', in: 'path', type: 'string', required: true }] });
     expect(() => buildRequest(s, o, empty)).toThrow(/key/);

@@ -29,6 +29,14 @@ export interface BuiltRequest {
 const encodePath = (value: string, spans: boolean) =>
   spans ? value.split('/').map(encodeURIComponent).join('/') : encodeURIComponent(value);
 
+/**
+ * Whether a path value would be a "." or ".." segment in the URL: the browser resolves those before sending, so the
+ * request would go to another endpoint ("../../plugins/servlet/x"). Only a value whose template spans segments keeps
+ * its slashes; any other is one segment, its slashes encoded.
+ */
+export const hasDotSegment = (value: string, spans: boolean): boolean =>
+  (spans ? value.split('/') : [value]).some((s) => s === '.' || s === '..');
+
 /** A value that is empty or only spaces counts as not filled in, here and in the form's check (validate.ts). */
 export const isBlank = (value: string | undefined): boolean => !value || !value.trim();
 
@@ -86,7 +94,8 @@ export function pathParamsOf(op: Operation, values: RequestValues): [string, str
  * The request URL in parts; joined, they are the URL buildRequest sends. `missing` names the required path values
  * that are empty or blank. Only the parameters the operation declares are in it (path templates count as declared).
  * `error` says why no request can be built: the operation's module is not in the summary (it can be missing for a
- * moment while the catalog is rebuilt); its path then shows as "{module}", like a value still to fill in.
+ * moment while the catalog is rebuilt); its path then shows as "{module}", like a value still to fill in. Or a path
+ * value has a dot segment (hasDotSegment): the browser would send the request elsewhere.
  */
 export function urlParts(summary: Summary, op: Operation, values: RequestValues): { parts: UrlPart[]; missing: string[]; error?: string } {
   const module = summary.modules.find((m) => m.id === op.module);
@@ -105,6 +114,7 @@ export function urlParts(summary: Summary, op: Operation, values: RequestValues)
   };
   push(`${summary.baseUrl}/rest/`, 'base');
   const missing: string[] = [];
+  const dotted: string[] = [];
   let i = 0;
   for (const t of findTemplates(opPath)) {
     const start = head.length + t.start;
@@ -112,11 +122,13 @@ export function urlParts(summary: Summary, op: Operation, values: RequestValues)
     const raw = own(values.path, t.name);
     const value = isBlank(raw) ? '' : raw!;
     const param = op.params.find((p) => p.in === 'path' && p.name === t.name);
+    const spans = spansSegments(t.regex);
     if (value === '' && (!param || param.required)) {
       missing.push(t.name);
       push(opPath.slice(t.start, t.end), 'param');
     } else {
-      push(encodePath(value, spansSegments(t.regex)), 'value');
+      if (hasDotSegment(value, spans)) dotted.push(t.name);
+      push(encodePath(value, spans), 'value');
     }
     i = head.length + t.end;
   }
@@ -143,7 +155,9 @@ export function urlParts(summary: Summary, op: Operation, values: RequestValues)
       first = false;
     }
   }
-  const error = module ? undefined : `The catalog has no module ${op.module} right now (it may be being rebuilt): try again in a moment`;
+  const error = !module ? `The catalog has no module ${op.module} right now (it may be being rebuilt): try again in a moment`
+    : dotted.length ? `The path parameter ${dotted[0]} has a "." or ".." segment: it would send the request to another endpoint`
+      : undefined;
   return error ? { parts, missing, error } : { parts, missing };
 }
 
