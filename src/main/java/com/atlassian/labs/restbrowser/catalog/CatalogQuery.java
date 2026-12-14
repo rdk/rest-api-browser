@@ -513,7 +513,7 @@ public final class CatalogQuery {
             }
             ModuleEntry mod = snapshot.module(op.moduleId()).orElse(null);
             String fp = fullPath(mod, spec);
-            List<String> tplSegs = splitSegments(fp);
+            List<String> tplSegs = PathTemplate.segments(fp);
             SegmentMatch matched = matchSegments(tplSegs, targetSegs);
             if (matched != null) {
                 matches.add(new ResolvedMatch(op, mod, fp, matched.params, matched.score));
@@ -527,89 +527,92 @@ public final class CatalogQuery {
         return new UrlResolution(method, normalized, queryParams, matches);
     }
 
-    private record SegmentMatch(Map<String, String> params, int score) {
+    record SegmentMatch(Map<String, String> params, int score) {
     }
 
+    /** Matches a template's segments (see {@link PathTemplate#segments}) against a URL's; null when they do not match. */
     static SegmentMatch matchSegments(List<String> tpl, List<String> target) {
-        Map<String, String> params = new LinkedHashMap<>();
-        int score = 0;
-        int ti = 0;
-        int vi = 0;
-        while (ti < tpl.size()) {
-            String pat = tpl.get(ti);
-            if (ti == tpl.size() - 1 && isCatchAllTemplate(pat)) {
-                String varName = templateVarName(pat);
-                String joined = vi >= target.size() ? "" : String.join("/", target.subList(vi, target.size()));
-                if (pat.endsWith(":.+}") && joined.isEmpty()) {
-                    return null;
-                }
-                params.put(varName, decodeComponent(joined));
-                return new SegmentMatch(params, score + 1);
-            }
-            if (vi >= target.size()) {
-                return null;
-            }
-            String actual = target.get(vi);
-            Integer segScore = matchSingleSegment(pat, actual, params);
-            if (segScore == null) {
-                return null;
-            }
-            score += segScore;
-            ti++;
-            vi++;
+        return matchFrom(tpl, 0, target, 0, new LinkedHashMap<>(), 0);
+    }
+
+    private static SegmentMatch matchFrom(List<String> tpl, int ti, List<String> target, int vi,
+                                          Map<String, String> params, int score) {
+        if (ti == tpl.size()) {
+            return vi == target.size() ? new SegmentMatch(params, score) : null;
         }
-        return vi == target.size() ? new SegmentMatch(params, score) : null;
+        String pat = tpl.get(ti);
+        PathTemplate.Part spanning = spanningVariable(pat);
+        if (spanning != null) {
+            // {path: .*} takes as many segments as the rest of the template leaves, longest first
+            boolean allowEmpty = !spanning.regex().trim().startsWith(".+") && !spanning.regex().trim().startsWith("(.+");
+            int rest = tpl.size() - ti - 1;
+            for (int end = target.size() - rest; end >= vi + (allowEmpty ? 0 : 1); end--) {
+                Map<String, String> p = new LinkedHashMap<>(params);
+                p.put(spanning.name(), decodePath(String.join("/", target.subList(vi, end))));
+                SegmentMatch m = matchFrom(tpl, ti + 1, target, end, p, score + 1);
+                if (m != null) {
+                    return m;
+                }
+            }
+            return null;
+        }
+        if (vi >= target.size()) {
+            return null;
+        }
+        Map<String, String> p = new LinkedHashMap<>(params);
+        Integer segScore = matchSingleSegment(pat, target.get(vi), p);
+        return segScore == null ? null : matchFrom(tpl, ti + 1, target, vi + 1, p, score + segScore);
+    }
+
+    /** The segment's variable when the segment is one variable whose expression takes slashes too, else null. */
+    private static PathTemplate.Part spanningVariable(String segment) {
+        List<PathTemplate.Part> parts = PathTemplate.parse(segment);
+        if (parts.size() != 1 || !parts.get(0).isVariable()) {
+            return null;
+        }
+        PathTemplate.Part v = parts.get(0);
+        return PathTemplate.matchesAnything(v.regex()) ? v : null;
     }
 
     private static Integer matchSingleSegment(String pat, String actual, Map<String, String> params) {
-        if (!pat.contains("{")) {
-            return pat.equals(actual) ? 10 : null;
+        List<PathTemplate.Part> parts = PathTemplate.parse(pat);
+        if (parts.size() == 1 && !parts.get(0).isVariable()) {
+            if (pat.equals(actual)) {
+                return 10;
+            }
+            // Jira and Confluence serve their newest REST version under "latest" too: /rest/api/latest/issue
+            return "latest".equals(actual) && VERSION_SEGMENT.matcher(pat).matches() ? 9 : null;
         }
-        if (pat.startsWith("{") && pat.endsWith("}") && pat.indexOf('{', 1) < 0) {
-            int colon = pat.indexOf(':');
-            String varName = (colon > 1 ? pat.substring(1, colon) : pat.substring(1, pat.length() - 1)).trim();
-            String decoded = decodeComponent(actual);
+        String decoded = decodePath(actual);
+        if (parts.size() == 1) {
+            PathTemplate.Part v = parts.get(0);
             if (decoded.isEmpty()) {
                 return null;
             }
-            if (colon > 1) {
-                String regex = pat.substring(colon + 1, pat.length() - 1).trim();
-                if (!matchesSafeRegex(regex, decoded)) {
+            if (!v.regex().isEmpty()) {
+                if (!matchesSafeRegex(v.regex(), decoded)) {
                     return null;
                 }
-                params.put(varName, decoded);
+                params.put(v.name(), decoded);
                 return 5;
             }
-            params.put(varName, decoded);
+            params.put(v.name(), decoded);
             return 3;
         }
         // Mixed literal + {var} segment (e.g. "item-{id}.json")
         StringBuilder rx = new StringBuilder("^");
         List<String> names = new ArrayList<>();
-        int idx = 0;
-        while (idx < pat.length()) {
-            int open = pat.indexOf('{', idx);
-            if (open < 0) {
-                rx.append(Pattern.quote(pat.substring(idx)));
-                break;
+        for (PathTemplate.Part part : parts) {
+            if (part.isVariable()) {
+                names.add(part.name());
+                rx.append("([^/]+?)");
+            } else {
+                rx.append(Pattern.quote(part.literal()));
             }
-            if (open > idx) {
-                rx.append(Pattern.quote(pat.substring(idx, open)));
-            }
-            int close = findMatchingBrace(pat, open);
-            if (close < 0) {
-                return null;
-            }
-            String inner = pat.substring(open + 1, close);
-            int colon = inner.indexOf(':');
-            String name = (colon > 0 ? inner.substring(0, colon) : inner).trim();
-            names.add(name);
-            rx.append("([^/]+)");
-            idx = close + 1;
         }
         rx.append('$');
         try {
-            Matcher m = Pattern.compile(rx.toString()).matcher(decodeComponent(actual));
+            Matcher m = Pattern.compile(rx.toString()).matcher(decoded);
             if (!m.matches()) {
                 return null;
             }
@@ -622,24 +625,8 @@ public final class CatalogQuery {
         }
     }
 
-    private static boolean isCatchAllTemplate(String seg) {
-        return seg.startsWith("{") && (seg.endsWith(":.*}") || seg.endsWith(":.+}"));
-    }
-
-    private static String templateVarName(String seg) {
-        int colon = seg.indexOf(':');
-        return (colon > 1 ? seg.substring(1, colon) : seg.substring(1, seg.length() - 1)).trim();
-    }
-
-    private static int findMatchingBrace(String s, int open) {
-        int depth = 1;
-        for (int i = open + 1; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if (c == '{') depth++;
-            else if (c == '}' && --depth == 0) return i;
-        }
-        return -1;
-    }
+    /** A REST version segment: {@code 2}, {@code 1.0}, {@code v3}. */
+    private static final Pattern VERSION_SEGMENT = Pattern.compile("v?\\d+(?:\\.\\d+)*");
 
     private static boolean matchesSafeRegex(String regex, String candidate) {
         if (regex.isEmpty() || ".*".equals(regex) || ".+".equals(regex)) {
@@ -723,6 +710,11 @@ public final class CatalogQuery {
             out.computeIfAbsent(k, ignored -> new ArrayList<>()).add(v);
         }
         return out;
+    }
+
+    /** A path segment percent-decoded: {@code +} stays a plus (only a query turns it into a space). */
+    private static String decodePath(String raw) {
+        return raw == null ? "" : decodeComponent(raw.replace("+", "%2B"));
     }
 
     private static String decodeComponent(String raw) {

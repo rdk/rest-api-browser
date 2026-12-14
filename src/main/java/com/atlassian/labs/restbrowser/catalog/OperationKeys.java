@@ -76,20 +76,6 @@ final class OperationKeys {
 
     /** Replaces every {template}, including ones whose regular expression contains braces, by {}. */
     static String normalize(String path) {
-        StringBuilder out = new StringBuilder(path.length());
-        int depth = 0;
-        for (int i = 0; i < path.length(); i++) {
-            char c = path.charAt(i);
-            if (c == '{') {
-                if (depth++ == 0) {
-                    out.append("{}");
-                }
-            } else if (c == '}') {
-                depth = Math.max(0, depth - 1);
-            } else if (depth == 0) {
-                out.append(c);
-            }
-        }
-        return out.toString();
+        return PathTemplate.normalize(path);
     }
 }

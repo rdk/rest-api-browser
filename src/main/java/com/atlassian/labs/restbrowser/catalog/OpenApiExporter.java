@@ -8,10 +8,12 @@ import com.atlassian.labs.restbrowser.catalog.OperationSource.OperationSchemas;
 import com.atlassian.labs.restbrowser.json.Json;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Generates OpenAPI 3.1.0 specifications both for REST API Browser's own agent/UI endpoints ({@code /openapi} /
@@ -121,7 +123,7 @@ public final class OpenApiExporter {
                         .field("operationId", op.id)
                         .field("summary", op.summary)
                         .strings("tags", op.tags);
-                List<String> pathVars = extractPathVars(entry.getKey());
+                List<String> pathVars = PathTemplate.names(entry.getKey());
                 if (!pathVars.isEmpty() || !op.queryParams.isEmpty() || op.requiresXsrf) {
                     j.name("parameters").beginArray();
                     for (String pv : pathVars) {
@@ -189,32 +191,50 @@ public final class OpenApiExporter {
                 .beginObject().field("url", root + "/rest").endObject()
                 .endArray();
 
+        // OpenAPI paths: {name} without the regex, and one entry per template whatever its variables are called
         Map<String, List<Operation>> byPath = new LinkedHashMap<>();
+        Map<String, String> pathKey = new LinkedHashMap<>();
         for (Operation op : ops) {
-            String full = "/" + CatalogQuery.fullPath(mod, op.spec());
-            byPath.computeIfAbsent(full, k -> new ArrayList<>()).add(op);
+            String full = CatalogQuery.fullPath(mod, op.spec());
+            String shape = PathTemplate.normalize(full);
+            pathKey.putIfAbsent(shape, "/" + PathTemplate.withoutRegex(full));
+            byPath.computeIfAbsent(shape, k -> new ArrayList<>()).add(op);
         }
 
+        Set<String> operationIds = new HashSet<>();
         j.name("paths").beginObject();
         for (Map.Entry<String, List<Operation>> entry : byPath.entrySet()) {
-            j.name(entry.getKey()).beginObject();
-            Map<String, Operation> byMethod = new LinkedHashMap<>();
+            j.name(pathKey.get(entry.getKey())).beginObject();
+            Map<String, List<Operation>> byMethod = new LinkedHashMap<>();
             for (Operation op : entry.getValue()) {
-                String httpMethod = op.spec().method().toLowerCase(Locale.ROOT);
-                byMethod.putIfAbsent(httpMethod, op);
+                byMethod.computeIfAbsent(op.spec().method().toLowerCase(Locale.ROOT), k -> new ArrayList<>()).add(op);
             }
-            for (Map.Entry<String, Operation> me : byMethod.entrySet()) {
-                writeModuleOperation(j, me.getKey(), me.getValue(), schemas.get(me.getValue().key()));
+            for (Map.Entry<String, List<Operation>> me : byMethod.entrySet()) {
+                Operation first = me.getValue().get(0);
+                // OpenAPI has room for one operation per method and path: the others (told apart by media type or a
+                // template's regex) are named in x-other-handlers instead of being dropped without a word
+                writeModuleOperation(j, me.getKey(), first, schemas.get(first.key()), uniqueId(operationIds, first.key()),
+                        me.getValue().subList(1, me.getValue().size()));
             }
             j.endObject();
         }
         return j.endObject().endObject().toString();
     }
 
-    private static void writeModuleOperation(Json j, String httpMethod, Operation op, OperationSchemas schemas) {
+    private static String uniqueId(Set<String> taken, String key) {
+        String base = sanitizeOperationId(key);
+        String id = base;
+        for (int n = 2; !taken.add(id); n++) {
+            id = base + "_" + n;
+        }
+        return id;
+    }
+
+    private static void writeModuleOperation(Json j, String httpMethod, Operation op, OperationSchemas schemas,
+                                             String operationId, List<Operation> others) {
         OperationSpec spec = op.spec();
         j.name(httpMethod).beginObject()
-                .field("operationId", sanitizeOperationId(op.key()))
+                .field("operationId", operationId)
                 .optional("summary", spec.summary())
                 .optional("description", spec.description());
         if (spec.deprecated()) {
@@ -224,6 +244,20 @@ public final class OpenApiExporter {
                 .optional("x-access", spec.access())
                 .optional("x-body-java-type", spec.bodyJavaType())
                 .optional("x-return-java-type", spec.returnJavaType());
+        if (!PathTemplate.withoutRegex(spec.path()).equals(spec.path())) {
+            j.field("x-jaxrs-path", spec.path());
+        }
+        if (!others.isEmpty()) {
+            j.name("x-other-handlers").beginArray();
+            for (Operation other : others) {
+                j.beginObject().field("x-operation-key", other.key())
+                        .field("x-jaxrs-path", other.spec().path())
+                        .strings("consumes", other.spec().consumes())
+                        .strings("produces", other.spec().produces())
+                        .endObject();
+            }
+            j.endArray();
+        }
 
         List<Param> nonBodyParams = new ArrayList<>();
         List<Param> formParams = new ArrayList<>();
@@ -301,7 +335,7 @@ public final class OpenApiExporter {
                     j.name("example").raw(schemas.responseExampleJson());
                 }
             } else {
-                j.beginObject().field("type", mapOpenApiType(spec.returnType()))
+                j.beginObject().field("type", mapOpenApiType(spec.returnType(), "object"))
                         .optional("x-javaType", spec.returnJavaType() != null ? spec.returnJavaType() : spec.returnType())
                         .endObject();
             }
@@ -311,7 +345,7 @@ public final class OpenApiExporter {
     }
 
     private static void writeParamSchema(Json j, Param p) {
-        String oaType = mapOpenApiType(p.type());
+        String oaType = mapOpenApiType(p.type(), "string");
         j.beginObject();
         if (p.repeating()) {
             j.field("type", "array").name("items").beginObject().field("type", oaType);
@@ -338,16 +372,33 @@ public final class OpenApiExporter {
         return "query";
     }
 
-    private static String mapOpenApiType(String raw) {
+    /**
+     * The OpenAPI type of a catalog type name (see {@code TypeFormatter.typeName} and {@code shortTypeName}): matched
+     * whole, so {@code Interval} is not an integer and {@code Settings} is not an array.
+     */
+    static String mapOpenApiType(String raw, String otherwise) {
         if (raw == null || raw.isBlank()) {
             return "string";
         }
-        String low = raw.toLowerCase(Locale.ROOT);
-        if (low.contains("bool")) return "boolean";
-        if (low.contains("int") || low.contains("long") || low.contains("short")) return "integer";
-        if (low.contains("float") || low.contains("double") || low.contains("decimal") || low.contains("number")) return "number";
-        if (low.contains("list") || low.contains("set") || low.contains("collection") || low.endsWith("[]")) return "array";
-        return "string";
+        String t = raw.trim();
+        int lt = t.indexOf('<');
+        String base = (lt < 0 ? t : t.substring(0, lt)).trim();
+        if (t.endsWith("[]") && !"byte[]".equals(t)) {
+            return "array";
+        }
+        return switch (base) {
+            case "boolean", "Boolean" -> "boolean";
+            case "int", "long", "short", "byte", "Integer", "Long", "Short", "Byte", "BigInteger", "AtomicInteger",
+                 "AtomicLong" -> "integer";
+            case "number", "double", "float", "Double", "Float", "BigDecimal", "Number" -> "number";
+            case "List", "Set", "Collection", "Iterable", "ArrayList", "LinkedList", "HashSet", "LinkedHashSet",
+                 "TreeSet", "SortedSet", "Stream" -> "array";
+            case "string", "String", "char", "Character", "CharSequence", "UUID", "URI", "URL", "Date", "LocalDate",
+                 "LocalDateTime", "Instant", "OffsetDateTime", "ZonedDateTime", "File", "InputStream", "byte[]",
+                 "FormDataBodyPart", "FormDataContentDisposition" -> "string";
+            case "Map", "HashMap", "LinkedHashMap", "TreeMap", "SortedMap", "Object", "JsonNode", "ObjectNode" -> "object";
+            default -> otherwise;
+        };
     }
 
     private static String sanitizeOperationId(String key) {
@@ -370,18 +421,6 @@ public final class OpenApiExporter {
             return "boolean";
         }
         return "string";
-    }
-
-    private static List<String> extractPathVars(String path) {
-        List<String> vars = new ArrayList<>();
-        int idx = 0;
-        while ((idx = path.indexOf('{', idx)) >= 0) {
-            int close = path.indexOf('}', idx + 1);
-            if (close < 0) break;
-            vars.add(path.substring(idx + 1, close));
-            idx = close + 1;
-        }
-        return vars;
     }
 
     private record SelfOp(String method, String id, String summary, List<String> tags,

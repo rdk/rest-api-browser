@@ -102,6 +102,53 @@ public class OpenApiExporterTest {
         assertEquals(304, notModified.getStatus());
     }
 
+    private static Operation op(String key, String method, String path, String consumes, String returnType, Param... params) {
+        return new Operation(key, "demo", new OperationSpec(method, path, consumes == null ? List.of() : List.of(consumes),
+                List.of("application/json"), List.of(params), null, false, null, null, null, null, returnType, null));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void moduleSpecMergesTemplatesKeepsEveryHandlerAndMapsTypesWhole() {
+        ModuleEntry m = CatalogTestSupport.module("demo", "demo/1", State.ok, "1.0");
+        CatalogSnapshot snap = CatalogTestSupport.snapshot(List.of(m), List.of(
+                op("demo:GET:item/{}", "GET", "item/{id: [0-9]+}", null, "Interval",
+                        new Param("id", "path", "Interval", true, null, List.of(), false),
+                        new Param("tags", "query", "Settings", false, null, List.of(), false)),
+                op("demo:PUT:item/{}", "PUT", "item/{id}", "application/json", "Boolean"),
+                op("demo:PUT:item/{}#xml", "PUT", "item/{id}", "application/xml", null),
+                op("demo:GET:a_b", "GET", "a_b", null, "List<String>"),
+                op("demo:GET:a/b", "GET", "a/b", null, null)), true, "1");
+        Map<String, Object> paths = (Map<String, Object>) JsonParser.parseObject(
+                OpenApiExporter.moduleSpecJson(snap, "demo", "/jira", false, 2, null)).get("paths");
+        assertEquals(List.of("/demo/1/item/{id}", "/demo/1/a_b", "/demo/1/a/b").stream().sorted().toList(),
+                paths.keySet().stream().sorted().toList());
+        Map<String, Object> item = (Map<String, Object>) paths.get("/demo/1/item/{id}");
+        Map<String, Object> get = (Map<String, Object>) item.get("get");
+        assertEquals("item/{id: [0-9]+}", get.get("x-jaxrs-path"));
+        List<Map<String, Object>> params = (List<Map<String, Object>>) get.get("parameters");
+        assertEquals("string", ((Map<String, Object>) params.get(0).get("schema")).get("type"));
+        assertEquals("string", ((Map<String, Object>) params.get(1).get("schema")).get("type"));
+        Map<String, Object> getSchema = (Map<String, Object>) ((Map<String, Object>) ((Map<String, Object>)
+                ((Map<String, Object>) ((Map<String, Object>) get.get("responses")).get("200")).get("content"))
+                .get("application/json")).get("schema");
+        assertEquals("object", getSchema.get("type"));
+        Map<String, Object> put = (Map<String, Object>) item.get("put");
+        List<Map<String, Object>> others = (List<Map<String, Object>>) put.get("x-other-handlers");
+        assertEquals(1, others.size());
+        assertEquals("demo:PUT:item/{}#xml", others.get(0).get("x-operation-key"));
+        String idAB = (String) ((Map<String, Object>) ((Map<String, Object>) paths.get("/demo/1/a_b")).get("get")).get("operationId");
+        String idASlashB = (String) ((Map<String, Object>) ((Map<String, Object>) paths.get("/demo/1/a/b")).get("get")).get("operationId");
+        assertNotEquals(idAB, idASlashB);
+
+        assertEquals("array", OpenApiExporter.mapOpenApiType("List<String>", "object"));
+        assertEquals("array", OpenApiExporter.mapOpenApiType("long[]", "object"));
+        assertEquals("integer", OpenApiExporter.mapOpenApiType("long", "string"));
+        assertEquals("number", OpenApiExporter.mapOpenApiType("BigDecimal", "string"));
+        assertEquals("object", OpenApiExporter.mapOpenApiType("Settings", "object"));
+        assertEquals("string", OpenApiExporter.mapOpenApiType("Point", "string"));
+    }
+
     @Test
     @SuppressWarnings("unchecked")
     public void moduleSpecExportsPathsParamsFormBodiesAndHandlesUnknownModule() {

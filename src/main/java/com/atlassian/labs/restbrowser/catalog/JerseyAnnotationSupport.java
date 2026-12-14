@@ -248,34 +248,7 @@ final class JerseyAnnotationSupport {
     }
 
     static List<String> templateNames(String path) {
-        List<String> names = new ArrayList<>();
-        int depth = 0;
-        StringBuilder current = null;
-        for (int i = 0; i < path.length(); i++) {
-            char c = path.charAt(i);
-            if (c == '{') {
-                if (depth++ == 0) {
-                    current = new StringBuilder();
-                    continue;
-                }
-            } else if (c == '}') {
-                depth = Math.max(0, depth - 1);
-                if (depth == 0 && current != null) {
-                    String t = current.toString();
-                    int colon = t.indexOf(':');
-                    String name = (colon < 0 ? t : t.substring(0, colon)).trim();
-                    if (!name.isEmpty()) {
-                        names.add(name);
-                    }
-                    current = null;
-                    continue;
-                }
-            }
-            if (depth > 0 && current != null) {
-                current.append(c);
-            }
-        }
-        return names;
+        return PathTemplate.names(path);
     }
 
     static List<String> mediaTypes(Object list) {
