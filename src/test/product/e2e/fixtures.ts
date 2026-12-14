@@ -266,6 +266,8 @@ export const test = base.extend<RabFixtures, RabWorkerFixtures>({
     const bareResponseErrors: number[] = [];
     const wrmFailures: number[] = [];
     const isPluginUrl = (url: string) => /rest-api-browser|restbrowser/i.test(url);
+    // Inline scripts that broke the policy on a plugin page, with the start of their text: see the teardown.
+    const inlineScripts: { text: string; entry: string }[] = [];
 
     if (workerCookies.length > 0) {
       // Reuse the worker-level JSESSIONID cookie across tests so concurrent fetch() calls don't race Seraph login invalidation.
@@ -305,14 +307,21 @@ export const test = base.extend<RabFixtures, RabWorkerFixtures>({
       const source = String(v.source || '');
       const where = `${source || v.doc}:${v.line}`;
       if (isPluginUrl(source) || isPluginUrl(String(v.blocked)) || (!source && isPluginUrl(String(v.doc)))) {
-        cspViolations.push(`${v.disposition} ${v.directive}: ${v.blocked || 'inline'} at ${where.replace(targetOrigin, '')}`);
+        const entry = `${v.disposition} ${v.directive}: ${v.blocked || 'inline'} at ${where.replace(targetOrigin, '')}`;
+        if (v.script) inlineScripts.push({ text: String(v.script), entry });
+        else cspViolations.push(entry);
       }
     });
     await page.addInitScript(() => {
       document.addEventListener('securitypolicyviolation', (e) => {
         const report = (window as unknown as { __rabCspViolation?: (v: Record<string, string | number>) => void })
           .__rabCspViolation;
+        // the start of a blocked inline <script>'s text, to tell the product's own inline scripts from the plugin's
+        const script = e.blockedURI === 'inline' && e.target instanceof HTMLScriptElement
+          ? (e.target.textContent || '').trim().slice(0, 120)
+          : '';
         report?.({
+          script,
           directive: e.effectiveDirective,
           blocked: e.blockedURI,
           source: e.sourceFile,
@@ -349,6 +358,19 @@ export const test = base.extend<RabFixtures, RabWorkerFixtures>({
 
     await use(page);
 
+    // The product puts inline scripts of its own into every page, the plugin's included: an admin's Custom HTML or
+    // announcement banner, another app's decorator. Such a script is not the plugin's when the product's dashboard
+    // carries it too (the plugin's own pages have none: a unit test keeps them out of its templates).
+    if (inlineScripts.length > 0) {
+      const dashboard = cfg.product.url(cfg.product.id === 'jira' ? '/secure/Dashboard.jspa' : '/dashboard.action');
+      const auth = workerCookies.length > 0 ? {} : { headers: { authorization: cfg.authHeader } };
+      const res = await context.request.get(dashboard, auth).catch(() => null);
+      // the parser turns CRLF into LF in a script's text; a textarea's Custom HTML is often saved with CRLF
+      const productHtml = res?.ok() ? (await res.text()).replace(/\r\n?/g, '\n') : '';
+      for (const s of inlineScripts) {
+        if (!productHtml.includes(s.text)) cspViolations.push(s.entry);
+      }
+    }
     for (const at of bareResponseErrors) {
       if (!wrmFailures.some((failedAt) => Math.abs(failedAt - at) < 5_000)) exceptions.push('Response');
     }
