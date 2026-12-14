@@ -2,6 +2,9 @@
 
 | Where | What |
 |---|---|
+| [USER-GUIDE.md](USER-GUIDE.md) | Using the app in a product: its pages, who can do what, the UI part by part, links to share, the classic UI and the settings. |
+| [COMPATIBILITY.md](COMPATIBILITY.md) | Which release runs on which product and platform, what was tested, and the notes per product (Confluence 10 and 11, Content Security Policy, clusters, Atlassian's 3.2.8). |
+| [DEVELOPMENT.md](DEVELOPMENT.md) | Building, the tests by layer, CI and releases, and rebuilding the classic UI's script bundle. |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Current module & code map across Java backend, Spring/OSGi wiring, code intelligence, Preact UI, Python CLI, and the testing pyramid. |
 | [GUIDELINES.md](GUIDELINES.md) | Rules for changing the code: state and listeners, keyboard and accessibility, data fidelity, secrets, CSS and skins. |
 | [PLAYWRIGHT-GUIDELINES.md](PLAYWRIGHT-GUIDELINES.md) | Agent guidelines for writing Playwright E2E tests in `src/test/product/e2e/` and `e2e-mock/`: Jira/Confluence rules, locators, auto-waiting, error gating, and pitfalls to avoid. |
