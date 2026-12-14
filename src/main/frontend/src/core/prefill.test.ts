@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { emptyDraft } from './operationform';
-import { issueBody, prefill } from './prefill';
+import { issueBody, prefill, prefillKey, refillsDraft } from './prefill';
 import type { Operation } from './types';
 
 const op: Operation = {
@@ -44,5 +44,22 @@ describe('prefill', () => {
     const base = emptyDraft(op);
     expect(prefill(op, base, { op: 'other', path: { itemId: '1' }, q: {}, h: {} })).toBe(base);
     expect(issueBody('1.2.3', 'Jira 10')).toContain('REST API Browser 1.2.3, new UI, on Jira 10');
+  });
+});
+
+describe('refillsDraft', () => {
+  const state = (path: Record<string, string>, q: Record<string, string[]> = {}) => ({ op: 'k', path, q, h: {} });
+  it('refills only for a link that fills something other than what the draft came from', () => {
+    const seeded = prefillKey(state({ id: '1', key: 'A' }, { expand: ['x'] }));
+    // Back to the link the draft came from, the parameters in another order: the draft and its response stay
+    expect(refillsDraft(state({ key: 'A', id: '1' }, { expand: ['x'] }), seeded)).toBe(false);
+    expect(refillsDraft(state({ id: '2', key: 'A' }, { expand: ['x'] }), seeded)).toBe(true);
+    expect(refillsDraft(state({ id: '1', key: 'A' }), seeded)).toBe(true);
+    // a link to the operation alone fills nothing
+    expect(prefillKey(state({}))).toBeUndefined();
+    expect(refillsDraft(state({}), seeded)).toBe(false);
+    // a draft from history or typed by hand: any link with values fills it
+    expect(refillsDraft(state({ id: '1' }), undefined)).toBe(true);
+    expect(refillsDraft({ path: { id: '1' }, q: {}, h: {} }, undefined)).toBe(false);
   });
 });

@@ -51,3 +51,24 @@ export function prefill(op: Operation, draft: Draft, state: RouteState): Draft {
     custom,
   };
 }
+
+const sorted = <T>(map: Record<string, T> | undefined) => Object.entries(map ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+
+/**
+ * What a link fills in, as one string to compare (the order of the parameters aside); undefined when it fills
+ * nothing: a link to the operation alone.
+ */
+export function prefillKey(state: RouteState): string | undefined {
+  const parts = [sorted(state.path), sorted(state.q), sorted(state.h), sorted(state.form)];
+  return parts.some((p) => p.length) ? JSON.stringify(parts) : undefined;
+}
+
+/**
+ * Whether Back or Forward to `state` fills the form again, dropping the draft and its response: only when the link
+ * fills something, and something else than what the operation's draft was filled from (`seededWith`, the prefillKey
+ * of that link; undefined for a draft not from a link). Going back to the link the draft came from keeps the draft.
+ */
+export function refillsDraft(state: RouteState, seededWith: string | undefined): boolean {
+  const key = prefillKey(state);
+  return !!state.op && key !== undefined && key !== seededWith;
+}

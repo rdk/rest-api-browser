@@ -5,7 +5,7 @@ import { clearDetails, type DecompilerId } from '../core/details';
 import { describeCatalogError } from '../core/detailserror';
 import { isWaiting } from '../core/explain';
 import { emptyDraft, type Draft } from '../core/operationform';
-import { prefill } from '../core/prefill';
+import { prefill, prefillKey, refillsDraft } from '../core/prefill';
 import { formatState, parseState, type RouteState } from '../core/router';
 import { createMatcher, type RouteMatch } from '../core/routes';
 import { buildRows } from '../core/search';
@@ -221,6 +221,8 @@ export function App({ baseUrl, classicUrl, product, version, siteUrl, user }: Pr
     });
   }, [summary?.sysadmin, onOpenClass]);
   const drafts = useRef(new Map<string, Draft>());
+  /** Per operation, the prefillKey of the link its draft was filled from: Back to that link keeps the draft. */
+  const seededWith = useRef(new Map<string, string>());
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     const onPop = () => {
@@ -236,8 +238,7 @@ export function App({ baseUrl, classicUrl, product, version, siteUrl, user }: Pr
           fromBundle: state.fromBundle,
         });
       }
-      const refill = !!state.op && (Object.keys(state.path).length > 0 || Object.keys(state.q).length > 0
-        || Object.keys(state.h).length > 0 || Object.keys(state.form ?? {}).length > 0);
+      const refill = refillsDraft(state, state.op ? seededWith.current.get(state.op) : undefined);
       if (state.op !== selectedRef.current || refill) runner.abort();
       if (refill) {
         drafts.current.delete(state.op!);
@@ -286,6 +287,7 @@ export function App({ baseUrl, classicUrl, product, version, siteUrl, user }: Pr
       noXsrfHeader: !!entry.noXsrfHeader,
     };
     drafts.current.set(targetOp.key, seed);
+    seededWith.current.delete(targetOp.key);
     routeState.current = { op: targetOp.key, path: {}, q: {}, h: {} };
     setSelectedKey(targetOp.key);
     setRequestTab('params');
@@ -314,6 +316,9 @@ export function App({ baseUrl, classicUrl, product, version, siteUrl, user }: Pr
     if (!d) {
       d = prefill(targetOp, emptyDraft(targetOp), routeState.current);
       drafts.current.set(targetOp.key, d);
+      const from = routeState.current.op === targetOp.key ? prefillKey(routeState.current) : undefined;
+      if (from === undefined) seededWith.current.delete(targetOp.key);
+      else seededWith.current.set(targetOp.key, from);
     }
     return d;
   }, []);
