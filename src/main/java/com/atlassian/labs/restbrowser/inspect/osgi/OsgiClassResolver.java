@@ -309,17 +309,23 @@ public final class OsgiClassResolver {
         return null;
     }
 
-    private static byte[] readFromLoaderOrBundle(ClassLoader loader, Bundle b, String path) {
+    /** The class file from its loader, else from its bundle's archive; null when the bundle went away meanwhile. */
+    static byte[] readFromLoaderOrBundle(ClassLoader loader, Bundle b, String path) {
         byte[] bytes = BytecodeReader.readFromLoaderOnly(loader, path);
         if (bytes != null) {
             return bytes;
         }
         if (b != null) {
-            URL entry = b.getEntry(path);
-            if (entry == null) {
-                entry = b.getEntry("WEB-INF/classes/" + path);
+            try {
+                URL entry = b.getEntry(path);
+                if (entry == null) {
+                    entry = b.getEntry("WEB-INF/classes/" + path);
+                }
+                return BytecodeReader.readUrl(entry);
+            } catch (IllegalStateException e) {
+                // uninstalled during the request
+                return null;
             }
-            return BytecodeReader.readUrl(entry);
         }
         return null;
     }

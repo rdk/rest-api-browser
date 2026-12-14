@@ -180,4 +180,11 @@ public class OsgiCodeIntelTest {
         when(b.getState()).thenReturn(state);
         return b;
     }
+
+    @Test
+    public void readingAClassFromABundleUninstalledMidRequestGivesNoBytes() {
+        Bundle gone = mock(Bundle.class);
+        when(gone.getEntry(org.mockito.ArgumentMatchers.anyString())).thenThrow(new IllegalStateException("uninstalled"));
+        assertNull(OsgiClassResolver.readFromLoaderOrBundle(null, gone, "com/example/Gone.class"));
+    }
 }
