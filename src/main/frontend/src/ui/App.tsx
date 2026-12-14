@@ -20,6 +20,7 @@ import type { Index, Module, Operation, Summary } from '../core/types';
 import { SplitHandle } from '../lib/overlay';
 import { ClassHoverCard } from './java/ClassHoverCard';
 import type { JavaPage } from './JavaTab';
+import { ErrorBoundary } from './ErrorBoundary';
 import { OperationView, type RequestTab } from './Operation';
 import { RequestRunner } from './runner';
 import { Sidebar } from './Sidebar';
@@ -460,30 +461,32 @@ export function App({ baseUrl, classicUrl, product, version, siteUrl, user }: Pr
         />
         <div class="rab-n-main">
           {op && summary ? (
-            <MemoOperation
-              key={op.key + ':' + revision}
-              summary={summary}
-              op={op}
-              module={modulesById.get(op.module)}
-              getInitialDraft={getInitialDraft}
-              onDraft={onDraft}
-              runner={runner}
-              userStore={userStore}
-              split={split}
-              onSplit={onSplit}
-              matcher={matcher}
-              onFollowRestLink={select}
-              onOpenClass={summary.sysadmin ? onOpenClass : undefined}
-              onSearchClass={summary.sysadmin ? onSearchClass : undefined}
-              decompiler={decompiler}
-              onDecompiler={onDecompiler}
-              prettySource={prettySource}
-              onTogglePrettySource={onTogglePrettySource}
-              javaPage={javaPage}
-              onJavaPage={setJavaPage}
-              tab={requestTab}
-              onTab={setRequestTab}
-            />
+            <ErrorBoundary what="this operation" resetKey={op.key + ':' + revision}>
+              <MemoOperation
+                key={op.key + ':' + revision}
+                summary={summary}
+                op={op}
+                module={modulesById.get(op.module)}
+                getInitialDraft={getInitialDraft}
+                onDraft={onDraft}
+                runner={runner}
+                userStore={userStore}
+                split={split}
+                onSplit={onSplit}
+                matcher={matcher}
+                onFollowRestLink={select}
+                onOpenClass={summary.sysadmin ? onOpenClass : undefined}
+                onSearchClass={summary.sysadmin ? onSearchClass : undefined}
+                decompiler={decompiler}
+                onDecompiler={onDecompiler}
+                prettySource={prettySource}
+                onTogglePrettySource={onTogglePrettySource}
+                javaPage={javaPage}
+                onJavaPage={setJavaPage}
+                tab={requestTab}
+                onTab={setRequestTab}
+              />
+            </ErrorBoundary>
           ) : (
             <Welcome
               summary={summary}

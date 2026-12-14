@@ -1,6 +1,5 @@
-import {
-  cleanRequestBody, cleanUrlSecrets, isCredentialHeader, isCredentialParam, isSecretMember,
-} from '../lib/http-redact/redact';
+import { cleanUrlSecrets, isCredentialHeader, isCredentialParam } from '../lib/http-redact/redact';
+import { cleanValues, filled, storedValues } from '../core/historyvalues';
 import type { DecompilerId } from '../core/details';
 import { historyUrl, type RequestValues } from '../core/request';
 import type { PersistedSourceTabs } from '../core/sourcetabs';
@@ -48,36 +47,6 @@ const PER_OP = 20;
 const OVERALL = 500;
 const BODY_MAX = 10_000;
 
-const filled = (v: unknown): boolean => (Array.isArray(v) ? v.some(filled) : typeof v === 'string' && v.trim() !== '');
-
-function cleanValues(values: RequestValues): { values: RequestValues; redacted: boolean } {
-  let redacted = false;
-  const keep = <T>(map: Record<string, T> | undefined, secret: (name: string) => boolean): Record<string, T> =>
-    Object.fromEntries(Object.entries(map ?? {}).filter(([name, v]) => {
-      if (!secret(name)) return true;
-      if (filled(v)) redacted = true;
-      return false;
-    }));
-  const out: RequestValues = {
-    ...values,
-    header: keep(values.header, isCredentialHeader),
-    query: keep(values.query, isCredentialParam),
-    matrix: keep(values.matrix, isCredentialParam),
-    path: keep(values.path, isCredentialParam),
-  };
-  // Form fields carry the same risk as JSON/form bodies (`passwordConfirm`, `secretKey`, etc.).
-  if (values.form) out.form = keep(values.form, isSecretMember);
-  delete out.files; // never store uploaded files in history
-  if (values.body) {
-    const clean = cleanRequestBody(values.body, values.contentType);
-    if (clean.redacted) {
-      out.body = clean.body;
-      redacted = true;
-    }
-  }
-  return { values: out, redacted };
-}
-
 function defaultStorage(): Storage | null {
   try {
     return typeof window !== 'undefined' ? window.localStorage : null;
@@ -91,11 +60,17 @@ const dropOldest = (list: HistoryEntry[]) => list.slice(0, Math.ceil(list.length
 let counter = 0;
 const newId = () => `${Date.now().toString(36)}-${(counter++).toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 
-const isValidHistoryEntry = (e: unknown): e is HistoryEntry =>
-  !!e && typeof e === 'object' && !Array.isArray(e)
-  && typeof (e as HistoryEntry).opKey === 'string'
-  && typeof (e as HistoryEntry).url === 'string'
-  && !!(e as HistoryEntry).values && typeof (e as HistoryEntry).values === 'object';
+/** A stored entry as the page can use it, its values checked (storedValues), or null when it is not one. */
+function storedEntry(e: unknown): HistoryEntry | null {
+  if (!e || typeof e !== 'object' || Array.isArray(e)) return null;
+  const entry = e as HistoryEntry;
+  if (typeof entry.opKey !== 'string' || typeof entry.url !== 'string') return null;
+  const values = storedValues(entry.values);
+  if (!values) return null;
+  const custom = Array.isArray(entry.custom)
+    ? entry.custom.filter((h) => !!h && typeof h.name === 'string' && typeof h.value === 'string') : undefined;
+  return { ...entry, values, ...(entry.custom !== undefined ? { custom } : {}) };
+}
 
 export class UserStore {
   private readonly prefix: string;
@@ -191,7 +166,7 @@ export class UserStore {
     if (raw === this.cachedHistoryRaw && this.cachedHistoryList) return this.cachedHistoryList;
     try {
       const parsed = JSON.parse(raw);
-      const valid = Array.isArray(parsed) ? parsed.filter(isValidHistoryEntry) : [];
+      const valid = Array.isArray(parsed) ? parsed.map(storedEntry).filter((x): x is HistoryEntry => x !== null) : [];
       this.cachedHistoryRaw = raw;
       this.cachedHistoryList = valid;
       return valid;

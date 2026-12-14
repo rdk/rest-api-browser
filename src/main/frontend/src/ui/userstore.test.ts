@@ -399,9 +399,15 @@ describe('UserStore round two', () => {
     }
 
     const st = new FakeStorage();
-    st.data.set('rab-next:u:history', JSON.stringify([null, { opKey: 123 }, { id: 'ok', opKey: 'a', at: 1, method: 'GET', url: '/rest/ok', values: values() }]));
+    st.data.set('rab-next:u:history', JSON.stringify([null, { opKey: 123 }, { id: 'ok', opKey: 'a', at: 1, method: 'GET', url: '/rest/ok', values: values() },
+      { id: 'odd', opKey: 'a', at: 0, method: 'GET', url: '/rest/odd', values: { path: 1, query: { q: 'x' } }, custom: [null, { name: 'X', value: 'y' }] },
+      { id: 'no-values', opKey: 'a', at: 0, method: 'GET', url: '/rest/x', values: 'x' }]));
     const s = new UserStore('u', st);
-    expect(await s.history('a')).toHaveLength(1);
+    const kept = await s.history('a');
+    expect(kept.map((h) => h.id)).toEqual(['ok', 'odd']);
+    // an entry another version or a hand edit left is made usable, not passed on to crash the form
+    expect(kept[1].values).toEqual({ path: {}, query: {}, header: {}, matrix: {} });
+    expect(kept[1].custom).toEqual([{ name: 'X', value: 'y' }]);
 
     const e = await s.addHistory(entry('a', {
       values: {
