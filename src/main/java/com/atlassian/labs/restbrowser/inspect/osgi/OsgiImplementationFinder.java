@@ -14,6 +14,7 @@ import java.net.URL;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Enumeration;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -21,6 +22,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 
 /**
@@ -31,6 +33,7 @@ public final class OsgiImplementationFinder {
 
     private static final long TIME_BUDGET_MS = 4_000L;
     private static final int MAX_SCANNED_CLASSES = 8_000;
+    private static final int ACC_FINAL = 0x0010;
 
     public record OsgiServiceHit(long serviceId, long bundleId, String bundleLabel, String pluginKey,
                                  String beanName, int ranking, List<String> objectClass) {
@@ -68,6 +71,20 @@ public final class OsgiImplementationFinder {
     public static ImplementationResult find(String targetFqcn, long targetBundleId, Long bundleIdFilter,
                                             String pluginKeyFilter, boolean includeAbstract, int rawLimit,
                                             Function<Bundle, String> pluginKeyForBundle) {
+        return find(targetFqcn, null, targetBundleId, bundleIdFilter, pluginKeyFilter, includeAbstract, rawLimit,
+                pluginKeyForBundle);
+    }
+
+    /**
+     * The live services of a type and its subtypes in the bundles that can see it: the bundles wired to its package
+     * (a type the host application serves is exported by the system bundle), the bundles that register it as a
+     * service, and, step by step, the bundles wired to the package of a subtype found on the way, so
+     * {@code FooImpl extends AbstractFoo} is found when {@code AbstractFoo} sits in another bundle than {@code Foo}.
+     * With a bundle or plugin filter only that scope is read.
+     */
+    public static ImplementationResult find(String targetFqcn, Class<?> loaded, long targetBundleId,
+                                            Long bundleIdFilter, String pluginKeyFilter, boolean includeAbstract,
+                                            int rawLimit, Function<Bundle, String> pluginKeyForBundle) {
         int limit = Math.max(1, Math.min(100, rawLimit <= 0 ? 30 : rawLimit));
         List<OsgiServiceHit> serviceHits = new ArrayList<>();
         Set<Bundle> serviceBundles = new LinkedHashSet<>();
@@ -82,8 +99,19 @@ public final class OsgiImplementationFinder {
             // outside OSGi
         }
 
-        List<Bundle> candidates = chooseCandidateBundles(
-                targetFqcn, targetBundleId, bundleIdFilter, pluginKeyFilter, serviceBundles, pluginKeyForBundle);
+        boolean filtered = (bundleIdFilter != null && bundleIdFilter >= 0)
+                || (pluginKeyFilter != null && !pluginKeyFilter.isBlank());
+        List<Bundle> candidates;
+        if (filtered) {
+            candidates = OsgiBundleInspector.selectBundles(bundleIdFilter, pluginKeyFilter, pluginKeyForBundle);
+        } else {
+            Set<Bundle> chosen = new LinkedHashSet<>(serviceBundles);
+            Bundle provider = OsgiBundleInspector.providerBundle(targetFqcn, loaded, targetBundleId);
+            chosen.addAll(provider == null
+                    ? OsgiBundleInspector.selectBundles(null, null, pluginKeyForBundle)
+                    : OsgiBundleInspector.bundlesUsingPackage(provider, packageOf(targetFqcn)));
+            candidates = new ArrayList<>(chosen);
+        }
         if (bundleIdFilter != null && bundleIdFilter >= 0) {
             serviceHits.removeIf(s -> s.bundleId() != bundleIdFilter);
         } else if (pluginKeyFilter != null && !pluginKeyFilter.isBlank()) {
@@ -91,61 +119,122 @@ public final class OsgiImplementationFinder {
             serviceHits.removeIf(s -> !p.equalsIgnoreCase(s.pluginKey()));
         }
 
-        List<ImplHit> impls = new ArrayList<>();
-        Set<String> seenFqcn = new HashSet<>();
+        SubtypeScan scan = scanSubtypes(targetFqcn, candidates, !filtered, includeAbstract, limit, pluginKeyForBundle,
+                OsgiBundleInspector::bundlesUsingPackage, MAX_SCANNED_CLASSES,
+                System.nanoTime() + TIME_BUDGET_MS * 1_000_000L);
+        return new ImplementationResult(List.copyOf(serviceHits), scan.hits(), scan.scannedBundles(), scan.truncated());
+    }
+
+    record SubtypeScan(List<ImplHit> hits, int scannedBundles, boolean truncated) {
+    }
+
+    private record Found(ClassHierarchy hierarchy, Bundle bundle) {
+    }
+
+    /** At most this many rounds of following a subtype into the bundles wired to its package. */
+    static final int MAX_FOLLOW_ROUNDS = 4;
+
+    /**
+     * Reads the class hierarchies of {@code initial}, then, with {@code follow}, of the bundles wired to the package of
+     * each extendable subtype found (a round at a time), and matches the subtypes of {@code targetFqcn} over all the
+     * classes read, whatever bundle each one came from.
+     */
+    static SubtypeScan scanSubtypes(String targetFqcn, List<Bundle> initial, boolean follow, boolean includeAbstract,
+                                    int limit, Function<Bundle, String> pluginKeyForBundle,
+                                    BiFunction<Bundle, String, List<Bundle>> usersOfPackage,
+                                    int maxClasses, long deadlineNanos) {
+        Map<String, Found> classes = new LinkedHashMap<>();
+        Set<Long> scannedIds = new HashSet<>();
+        Set<String> followed = new HashSet<>();
+        Queue<Bundle> queue = new ArrayDeque<>(initial);
         int scannedBundles = 0;
         int scannedClasses = 0;
         boolean truncated = false;
-        long deadlineNanos = System.nanoTime() + TIME_BUDGET_MS * 1_000_000L;
 
-        for (Bundle b : candidates) {
-            if (System.nanoTime() - deadlineNanos > 0 || impls.size() >= limit || scannedClasses >= MAX_SCANNED_CLASSES) {
+        for (int round = 0; round <= MAX_FOLLOW_ROUNDS && !truncated; round++) {
+            while (!queue.isEmpty()) {
+                Bundle b = queue.poll();
+                if (b == null || !OsgiBundleInspector.isScannableState(b) || !scannedIds.add(b.getBundleId())) {
+                    continue;
+                }
+                if (System.nanoTime() - deadlineNanos > 0 || scannedClasses >= maxClasses) {
+                    truncated = true;
+                    break;
+                }
+                scannedBundles++;
+                try {
+                    Enumeration<URL> entries = b.findEntries("/", "*.class", true);
+                    while (entries != null && entries.hasMoreElements()) {
+                        if (System.nanoTime() - deadlineNanos > 0 || scannedClasses >= maxClasses) {
+                            truncated = true;
+                            break;
+                        }
+                        URL url = entries.nextElement();
+                        if (ClassFileInspector.bundlePathToClassName(url.getPath()) == null) {
+                            continue;
+                        }
+                        scannedClasses++;
+                        ClassHierarchy h = ClassFileInspector.readHierarchy(BytecodeReader.readUrl(url));
+                        if (h != null) {
+                            classes.putIfAbsent(h.name(), new Found(h, b));
+                        }
+                    }
+                } catch (RuntimeException | LinkageError ignored) {
+                    // bundle transitioned mid-scan
+                }
+                if (truncated) {
+                    break;
+                }
+            }
+            if (!follow || truncated || round == MAX_FOLLOW_ROUNDS) {
+                break;
+            }
+            for (Edge e : subtypes(targetFqcn, hierarchies(classes))) {
+                Found f = classes.get(e.child().name());
+                String pkg = packageOf(f.hierarchy().name());
+                if ((f.hierarchy().accessFlags() & ACC_FINAL) != 0 || !followed.add(f.bundle().getBundleId() + "|" + pkg)) {
+                    continue;
+                }
+                List<Bundle> users;
+                try {
+                    users = usersOfPackage.apply(f.bundle(), pkg);
+                } catch (RuntimeException | LinkageError ex) {
+                    users = List.of();
+                }
+                for (Bundle u : users) {
+                    if (u != null && !scannedIds.contains(u.getBundleId())) {
+                        queue.add(u);
+                    }
+                }
+            }
+            if (queue.isEmpty()) {
+                break;
+            }
+        }
+
+        List<ImplHit> hits = new ArrayList<>();
+        Map<Long, String[]> labels = new HashMap<>();
+        for (Edge e : subtypes(targetFqcn, hierarchies(classes))) {
+            Found f = classes.get(e.child().name());
+            ImplHit hit = hitOf(targetFqcn, e, includeAbstract, f.bundle().getBundleId(), labels.computeIfAbsent(
+                    f.bundle().getBundleId(), id -> new String[]{OsgiBundleInspector.bundleLabel(f.bundle()),
+                            OsgiBundleInspector.pluginKey(f.bundle(), pluginKeyForBundle)}));
+            if (hit == null) {
+                continue;
+            }
+            if (hits.size() >= limit) {
                 truncated = true;
                 break;
             }
-            if (!OsgiBundleInspector.isScannableState(b)) {
-                continue;
-            }
-            scannedBundles++;
-            Map<String, ClassHierarchy> hierarchies = new LinkedHashMap<>();
-            try {
-                Enumeration<URL> entries = b.findEntries("/", "*.class", true);
-                if (entries == null) {
-                    continue;
-                }
-                while (entries.hasMoreElements()) {
-                    if (System.nanoTime() - deadlineNanos > 0 || scannedClasses >= MAX_SCANNED_CLASSES) {
-                        truncated = true;
-                        break;
-                    }
-                    URL url = entries.nextElement();
-                    String fqcn = ClassFileInspector.bundlePathToClassName(url.getPath());
-                    if (fqcn == null) {
-                        continue;
-                    }
-                    scannedClasses++;
-                    ClassHierarchy h = ClassFileInspector.readHierarchy(BytecodeReader.readUrl(url));
-                    if (h != null) {
-                        hierarchies.putIfAbsent(h.name(), h);
-                    }
-                }
-            } catch (RuntimeException | LinkageError ignored) {
-                // bundle transitioned mid-scan
-            }
-            String bLabel = OsgiBundleInspector.bundleLabel(b);
-            String pKey = OsgiBundleInspector.pluginKey(b, pluginKeyForBundle);
-            for (ImplHit hit : matchHierarchies(targetFqcn, hierarchies, b.getBundleId(), bLabel, pKey,
-                    includeAbstract, limit - impls.size())) {
-                if (seenFqcn.add(hit.fqcn())) {
-                    impls.add(hit);
-                    if (impls.size() >= limit) {
-                        truncated = true;
-                        break;
-                    }
-                }
-            }
+            hits.add(hit);
         }
-        return new ImplementationResult(List.copyOf(serviceHits), List.copyOf(impls), scannedBundles, truncated);
+        return new SubtypeScan(List.copyOf(hits), scannedBundles, truncated);
+    }
+
+    private static Map<String, ClassHierarchy> hierarchies(Map<String, Found> classes) {
+        Map<String, ClassHierarchy> out = new LinkedHashMap<>();
+        classes.forEach((name, f) -> out.put(name, f.hierarchy()));
+        return out;
     }
 
     /**
@@ -157,6 +246,29 @@ public final class OsgiImplementationFinder {
         if (targetFqcn == null || hierarchies == null || hierarchies.isEmpty() || limit <= 0) {
             return List.of();
         }
+        List<ImplHit> hits = new ArrayList<>();
+        String[] label = {bundleLabel, pluginKey};
+        for (Edge e : subtypes(targetFqcn, hierarchies)) {
+            ImplHit hit = hitOf(targetFqcn, e, includeAbstract, bundleId, label);
+            if (hit != null) {
+                hits.add(hit);
+                if (hits.size() >= limit) {
+                    break;
+                }
+            }
+        }
+        return hits;
+    }
+
+    /** A subtype and the type it extends or implements on the way from the target. */
+    private record Edge(ClassHierarchy child, String parent) {
+    }
+
+    /** Every direct and transitive subtype of {@code targetFqcn}, nearest first. */
+    private static List<Edge> subtypes(String targetFqcn, Map<String, ClassHierarchy> hierarchies) {
+        if (targetFqcn == null || hierarchies.isEmpty()) {
+            return List.of();
+        }
         Map<String, List<ClassHierarchy>> reverseEdges = new LinkedHashMap<>();
         for (ClassHierarchy h : hierarchies.values()) {
             if (h.superName() != null) {
@@ -166,41 +278,36 @@ public final class OsgiImplementationFinder {
                 reverseEdges.computeIfAbsent(iface, k -> new ArrayList<>()).add(h);
             }
         }
-
-        List<ImplHit> hits = new ArrayList<>();
+        List<Edge> out = new ArrayList<>();
         Set<String> visited = new HashSet<>();
         Queue<String> queue = new ArrayDeque<>();
         visited.add(targetFqcn);
         queue.add(targetFqcn);
-
-        while (!queue.isEmpty() && hits.size() < limit) {
+        while (!queue.isEmpty()) {
             String cur = queue.poll();
-            List<ClassHierarchy> children = reverseEdges.get(cur);
-            if (children == null) {
-                continue;
-            }
-            for (ClassHierarchy child : children) {
-                if (!visited.add(child.name())) {
-                    continue;
-                }
-                queue.add(child.name());
-                if (child.isAnnotation()) {
-                    continue;
-                }
-                boolean isAbs = child.isAbstract() || child.isInterface();
-                if (!includeAbstract && isAbs) {
-                    continue;
-                }
-                String via = cur.equals(targetFqcn) ? "direct" : "extends/implements " + cur;
-                String kind = child.isInterface() ? "interface" : child.isEnum() ? "enum" : "class";
-                hits.add(new ImplHit(child.name(), simpleName(child.name()), kind, isAbs,
-                        bundleId, bundleLabel, pluginKey, via));
-                if (hits.size() >= limit) {
-                    break;
+            for (ClassHierarchy child : reverseEdges.getOrDefault(cur, List.of())) {
+                if (visited.add(child.name())) {
+                    queue.add(child.name());
+                    out.add(new Edge(child, cur));
                 }
             }
         }
-        return hits;
+        return out;
+    }
+
+    /** The hit for one subtype, or null for an annotation or (without {@code includeAbstract}) an abstract type. */
+    private static ImplHit hitOf(String targetFqcn, Edge e, boolean includeAbstract, long bundleId, String[] label) {
+        ClassHierarchy child = e.child();
+        if (child.isAnnotation()) {
+            return null;
+        }
+        boolean isAbs = child.isAbstract() || child.isInterface();
+        if (!includeAbstract && isAbs) {
+            return null;
+        }
+        String via = e.parent().equals(targetFqcn) ? "direct" : "extends/implements " + e.parent();
+        String kind = child.isInterface() ? "interface" : child.isEnum() ? "enum" : "class";
+        return new ImplHit(child.name(), simpleName(child.name()), kind, isAbs, bundleId, label[0], label[1], via);
     }
 
     private static void collectServiceReferences(BundleContext ctx, String targetFqcn,
@@ -232,21 +339,6 @@ public final class OsgiImplementationFinder {
                     OsgiBundleInspector.bundleLabel(b), OsgiBundleInspector.pluginKey(b, pluginKeyForBundle),
                     beanName, rank, objCls));
         }
-    }
-
-    private static List<Bundle> chooseCandidateBundles(String targetFqcn, long targetBundleId, Long bundleIdFilter,
-                                                       String pluginKeyFilter, Set<Bundle> serviceBundles,
-                                                       Function<Bundle, String> pluginKeyForBundle) {
-        if ((bundleIdFilter != null && bundleIdFilter >= 0) || (pluginKeyFilter != null && !pluginKeyFilter.isBlank())) {
-            return OsgiBundleInspector.selectBundles(bundleIdFilter, pluginKeyFilter, pluginKeyForBundle);
-        }
-        Set<Bundle> chosen = new LinkedHashSet<>(serviceBundles);
-        Bundle defining = OsgiClassResolver.bundleByIdOrClass(targetBundleId, null);
-        if (defining != null) {
-            String pkg = packageOf(targetFqcn);
-            chosen.addAll(OsgiBundleInspector.bundlesUsingPackage(defining, pkg));
-        }
-        return new ArrayList<>(chosen);
     }
 
     private static String firstStringProp(ServiceReference<?> ref, String... keys) {

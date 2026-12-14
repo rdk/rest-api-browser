@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 /**
  * Shared OSGi bundle inspection and JSON serializer. Uses unlocalized {@link Bundle#getHeaders(String) b.getHeaders("")}
@@ -36,7 +37,84 @@ public final class OsgiBundleInspector {
             "Bundle-License", "Atlassian-Plugin-Key", "Atlassian-Build-Date", "Spring-Context", "Bundle-ClassPath",
             "DynamicImport-Package", "Require-Capability", "Created-By", "Build-Jdk-Spec");
 
+    /** The framework's bundles as the code scanners see them; replaced in tests. */
+    interface Bundles {
+        Bundle[] all();
+
+        Bundle byId(long id);
+    }
+
+    static final Bundles RUNNING = new Bundles() {
+        @Override
+        public Bundle[] all() {
+            BundleContext ctx = context();
+            Bundle[] out = ctx == null ? null : ctx.getBundles();
+            return out == null ? new Bundle[0] : out;
+        }
+
+        @Override
+        public Bundle byId(long id) {
+            BundleContext ctx = context();
+            return ctx == null ? null : ctx.getBundle(id);
+        }
+
+        private BundleContext context() {
+            try {
+                Bundle self = FrameworkUtil.getBundle(OsgiBundleInspector.class);
+                return self == null ? null : self.getBundleContext();
+            } catch (RuntimeException | LinkageError e) {
+                return null;
+            }
+        }
+    };
+
     private OsgiBundleInspector() {
+    }
+
+    /**
+     * The bundle whose package wiring says who can use a class: the bundle that loads it, else the bundle its bytes
+     * were found in, else the system bundle (id 0), which exports the host application's packages. Null for
+     * {@code java.*}, which every bundle sees without a wire, and outside OSGi. The implementation, caller and listener
+     * searches all start from it.
+     */
+    public static Bundle providerBundle(String fqcn, Class<?> loaded, long bundleId) {
+        return providerBundle(fqcn, loaded, bundleId, OsgiBundleInspector::bundleOf, RUNNING);
+    }
+
+    static Bundle providerBundle(String fqcn, Class<?> loaded, long bundleId,
+                                 Function<Class<?>, Bundle> bundleOf, Bundles bundles) {
+        if (fqcn == null || fqcn.startsWith("java.")) {
+            return null;
+        }
+        try {
+            Bundle b = loaded == null ? null : bundleOf.apply(loaded);
+            if (b == null && bundleId >= 0) {
+                b = bundles.byId(bundleId);
+            }
+            return b != null ? b : bundles.byId(0);
+        } catch (RuntimeException | LinkageError e) {
+            return null;
+        }
+    }
+
+    /** The bundles {@code first} accepts, then the others; each group keeps its order. */
+    public static List<Bundle> scanOrder(List<Bundle> bundles, Predicate<Bundle> first) {
+        if (first == null || bundles.size() < 2) {
+            return bundles;
+        }
+        List<Bundle> preferred = new ArrayList<>();
+        List<Bundle> rest = new ArrayList<>();
+        for (Bundle b : bundles) {
+            boolean early;
+            try {
+                early = first.test(b);
+            } catch (RuntimeException | LinkageError e) {
+                early = false;
+            }
+            (early ? preferred : rest).add(b);
+        }
+        preferred.addAll(rest);
+        return preferred;
     }
 
     public static Bundle bundleOf(Class<?> c) {

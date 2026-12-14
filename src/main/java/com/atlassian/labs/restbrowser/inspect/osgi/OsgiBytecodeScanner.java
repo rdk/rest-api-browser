@@ -7,8 +7,6 @@ import com.atlassian.labs.restbrowser.inspect.ClassFileInspector.ListenerScan;
 import com.atlassian.labs.restbrowser.inspect.ClassFileInspector.MethodRef;
 import com.atlassian.labs.restbrowser.inspect.ClassFileInspector.StringConstant;
 import org.osgi.framework.Bundle;
-import org.osgi.framework.BundleContext;
-import org.osgi.framework.FrameworkUtil;
 
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -23,15 +21,20 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 /**
  * Fast, bounded OSGi bytecode constant-pool scanner for {@code /code/grep}, {@code /code/callers} and
  * {@code /code/listeners} without loading or decompiling classes. Zero Atlassian coupling.
+ * <p>
+ * A scan reads the {@code .class} entries of each bundle, up to {@link #MAX_SCANNED_CLASSES} classes and 4 seconds;
+ * the caller's {@code scanFirst} bundles (the user-installed apps) come first, so a cut leaves out the product's own
+ * bundles rather than the apps. Classes inside jars a bundle embeds ({@code META-INF/lib/*.jar}) are not read.
  */
 public final class OsgiBytecodeScanner {
 
     private static final long SCAN_TIME_BUDGET_MS = 4_000L;
-    private static final int MAX_SCANNED_CLASSES = 8_000;
+    public static final int MAX_SCANNED_CLASSES = 8_000;
     private static final int MAX_SNIPPET_CHARS = 200;
     private static final int MAX_MATCHES_PER_CLASS = 5;
 
@@ -160,13 +163,8 @@ public final class OsgiBytecodeScanner {
             if (name.startsWith("java.")) {
                 continue;
             }
-            Bundle provider = t.getValue() != null ? OsgiBundleInspector.bundleOf(t.getValue()) : null;
-            if (provider == null && name.equals(eventFqcn)) {
-                provider = OsgiClassResolver.bundleByIdOrClass(eventBundleId, null);
-            }
-            if (provider == null && t.getValue() != null) {
-                provider = system;
-            }
+            Bundle provider = OsgiBundleInspector.providerBundle(name, t.getValue(),
+                    name.equals(eventFqcn) ? eventBundleId : -1L);
             int dot = name.lastIndexOf('.');
             if (provider != null && dot > 0) {
                 chosen.addAll(OsgiBundleInspector.bundlesUsingPackage(provider, name.substring(0, dot)));
@@ -185,9 +183,7 @@ public final class OsgiBytecodeScanner {
 
     private static Bundle systemBundle() {
         try {
-            Bundle self = FrameworkUtil.getBundle(OsgiBytecodeScanner.class);
-            BundleContext ctx = self == null ? null : self.getBundleContext();
-            return ctx == null ? null : ctx.getBundle(0);
+            return OsgiBundleInspector.RUNNING.byId(0);
         } catch (RuntimeException | LinkageError e) {
             return null;
         }
@@ -208,11 +204,13 @@ public final class OsgiBytecodeScanner {
 
     public static GrepResult grep(String rawQuery, boolean caseSensitive, boolean includeUtf8,
                                   Long bundleIdFilter, String pluginKeyFilter, String packagePrefix,
-                                  int rawLimit, Function<Bundle, String> pluginKeyForBundle) {
+                                  int rawLimit, Function<Bundle, String> pluginKeyForBundle,
+                                  Predicate<Bundle> scanFirst) {
         String query = rawQuery == null ? "" : rawQuery;
         int limit = Math.max(1, Math.min(100, rawLimit <= 0 ? 50 : rawLimit));
         String pkgFilter = packagePrefix == null ? "" : packagePrefix.trim();
-        List<Bundle> bundles = OsgiBundleInspector.selectBundles(bundleIdFilter, pluginKeyFilter, pluginKeyForBundle);
+        List<Bundle> bundles = OsgiBundleInspector.scanOrder(
+                OsgiBundleInspector.selectBundles(bundleIdFilter, pluginKeyFilter, pluginKeyForBundle), scanFirst);
         ScanOutcome<GrepHit> out = scanBundles(bundles, pkgFilter, limit, pluginKeyForBundle,
                 (fqcn, bytes, bid, bLabel, pKey) -> {
                     List<String> m = matchStrings(bytes, query, caseSensitive, includeUtf8);
@@ -221,13 +219,20 @@ public final class OsgiBytecodeScanner {
         return new GrepResult(out.hits, out.scannedClasses, out.scannedBundles, out.truncated);
     }
 
-    public static CallersResult findCallers(String targetFqcn, String methodFilter, long targetBundleId,
+    /**
+     * The classes that call a method of the target: in the bundles wired to the target's package (see
+     * {@link OsgiBundleInspector#providerBundle}), or in every bundle for a {@code java.*} target, unless a bundle or
+     * plugin is given.
+     */
+    public static CallersResult findCallers(String targetFqcn, Class<?> loaded, String methodFilter, long targetBundleId,
                                             Long bundleIdFilter, String pluginKeyFilter, String packagePrefix,
-                                            int rawLimit, Function<Bundle, String> pluginKeyForBundle) {
+                                            int rawLimit, Function<Bundle, String> pluginKeyForBundle,
+                                            Predicate<Bundle> scanFirst) {
         int limit = Math.max(1, Math.min(100, rawLimit <= 0 ? 50 : rawLimit));
         String pkgFilter = packagePrefix == null ? "" : packagePrefix.trim();
         String method = methodFilter == null || methodFilter.isBlank() ? null : methodFilter.trim();
-        List<Bundle> bundles = selectCallerBundles(targetFqcn, targetBundleId, bundleIdFilter, pluginKeyFilter, pluginKeyForBundle);
+        List<Bundle> bundles = OsgiBundleInspector.scanOrder(selectCallerBundles(targetFqcn, loaded, targetBundleId,
+                bundleIdFilter, pluginKeyFilter, pluginKeyForBundle), scanFirst);
         ScanOutcome<CallerHit> out = scanBundles(bundles, pkgFilter, limit, pluginKeyForBundle,
                 (fqcn, bytes, bid, bLabel, pKey) -> {
                     if (fqcn.equals(targetFqcn)) {
@@ -280,16 +285,17 @@ public final class OsgiBytecodeScanner {
         return List.copyOf(calls);
     }
 
-    private static List<Bundle> selectCallerBundles(String targetFqcn, long targetBundleId, Long bundleIdFilter,
-                                                    String pluginKeyFilter, Function<Bundle, String> pluginKeyForBundle) {
+    private static List<Bundle> selectCallerBundles(String targetFqcn, Class<?> loaded, long targetBundleId,
+                                                    Long bundleIdFilter, String pluginKeyFilter,
+                                                    Function<Bundle, String> pluginKeyForBundle) {
         if ((bundleIdFilter != null && bundleIdFilter >= 0) || (pluginKeyFilter != null && !pluginKeyFilter.isBlank())) {
             return OsgiBundleInspector.selectBundles(bundleIdFilter, pluginKeyFilter, pluginKeyForBundle);
         }
-        Bundle defining = OsgiClassResolver.bundleByIdOrClass(targetBundleId, null);
-        if (defining != null && targetFqcn != null) {
+        Bundle provider = OsgiBundleInspector.providerBundle(targetFqcn, loaded, targetBundleId);
+        if (provider != null) {
             int dot = targetFqcn.lastIndexOf('.');
             String pkg = dot > 0 ? targetFqcn.substring(0, dot) : "";
-            List<Bundle> wired = OsgiBundleInspector.bundlesUsingPackage(defining, pkg);
+            List<Bundle> wired = OsgiBundleInspector.bundlesUsingPackage(provider, pkg);
             if (!wired.isEmpty()) {
                 return wired;
             }
@@ -298,24 +304,30 @@ public final class OsgiBytecodeScanner {
     }
 
     @FunctionalInterface
-    private interface BytecodeMatcher<T> {
+    interface BytecodeMatcher<T> {
         T match(String fqcn, byte[] bytes, long bundleId, String bundleLabel, String pluginKey);
     }
 
-    private record ScanOutcome<T>(List<T> hits, int scannedClasses, int scannedBundles, boolean truncated) {
+    record ScanOutcome<T>(List<T> hits, int scannedClasses, int scannedBundles, boolean truncated) {
     }
 
     private static <T> ScanOutcome<T> scanBundles(List<Bundle> bundles, String pkgFilter, int limit,
                                                   Function<Bundle, String> pluginKeyForBundle,
                                                   BytecodeMatcher<T> matcher) {
+        return scanBundles(bundles, pkgFilter, limit, pluginKeyForBundle, matcher, MAX_SCANNED_CLASSES,
+                System.nanoTime() + SCAN_TIME_BUDGET_MS * 1_000_000L);
+    }
+
+    static <T> ScanOutcome<T> scanBundles(List<Bundle> bundles, String pkgFilter, int limit,
+                                          Function<Bundle, String> pluginKeyForBundle, BytecodeMatcher<T> matcher,
+                                          int maxClasses, long deadlineNanos) {
         List<T> hits = new ArrayList<>();
         int scannedClasses = 0;
         int scannedBundles = 0;
         boolean truncated = false;
-        long deadlineNanos = System.nanoTime() + SCAN_TIME_BUDGET_MS * 1_000_000L;
 
         for (Bundle b : bundles) {
-            if (System.nanoTime() - deadlineNanos > 0 || hits.size() >= limit || scannedClasses >= MAX_SCANNED_CLASSES) {
+            if (System.nanoTime() - deadlineNanos > 0 || hits.size() >= limit || scannedClasses >= maxClasses) {
                 truncated = true;
                 break;
             }
@@ -332,7 +344,7 @@ public final class OsgiBytecodeScanner {
                     continue;
                 }
                 while (entries.hasMoreElements()) {
-                    if (System.nanoTime() - deadlineNanos > 0 || scannedClasses >= MAX_SCANNED_CLASSES) {
+                    if (System.nanoTime() - deadlineNanos > 0 || scannedClasses >= maxClasses) {
                         truncated = true;
                         break;
                     }

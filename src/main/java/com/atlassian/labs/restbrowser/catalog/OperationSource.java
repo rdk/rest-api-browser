@@ -27,6 +27,7 @@ import com.atlassian.labs.restbrowser.inspect.osgi.OsgiImplementationFinder.Osgi
 import com.atlassian.labs.restbrowser.json.Json;
 import com.atlassian.plugin.Plugin;
 import com.atlassian.plugin.PluginAccessor;
+import org.osgi.framework.Bundle;
 
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -558,8 +559,8 @@ public class OperationSource {
                 extra.append(",\"osgiServices\":").append(ClassMetadataSerializer.serializeServices(services));
             }
             if (includeImplementations) {
-                ImplementationResult ir = OsgiImplementationFinder.find(
-                        resolved.name(), resolved.bundleId(), null, null, false, 10, targets::pluginKeyForBundle);
+                ImplementationResult ir = OsgiImplementationFinder.find(resolved.name(), resolved.loaded(),
+                        resolved.bundleId(), null, null, false, 10, targets::pluginKeyForBundle);
                 extra.append(",\"implementations\":").append(ClassMetadataSerializer.serializeImplHits(ir.implementations()));
             }
             if (abstractOrInterface) {
@@ -614,6 +615,12 @@ public class OperationSource {
             return disabledError();
         }
         return PluginAndFilterInspector.findServletFilters(pluginAccessor, product, url, pluginKey, q, includeRest, limit);
+    }
+
+    /** Whether a bundle is a user-installed app's: the bytecode scans read those first. */
+    boolean userInstalled(Bundle b) {
+        Plugin p = AtlassianPluginInspector.pluginForBundle(pluginAccessor, b);
+        return p != null && product != null && "user".equals(product.origin(p));
     }
 
     String buildClassInfoJson(ResolvedClassInfo resolved, long[] elapsedMs, boolean[] fromCache,

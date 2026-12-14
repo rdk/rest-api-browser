@@ -3,8 +3,6 @@ package com.atlassian.labs.restbrowser.inspect.osgi;
 import com.atlassian.labs.restbrowser.inspect.ClassFileInspector;
 import com.atlassian.labs.restbrowser.inspect.ClassGraphTraverser.ResolvedClassInfo;
 import org.osgi.framework.Bundle;
-import org.osgi.framework.BundleContext;
-import org.osgi.framework.FrameworkUtil;
 
 import java.net.URL;
 import java.util.Enumeration;
@@ -36,6 +34,13 @@ public final class OsgiClassSearcher {
     public static SearchResult search(String rawQuery, int limit, Long bundleIdFilter,
                                       List<ClassLoader> fallbackLoaders,
                                       Function<Bundle, String> pluginKeyForBundle) {
+        return search(rawQuery, limit, bundleIdFilter, fallbackLoaders, pluginKeyForBundle, OsgiBundleInspector.RUNNING,
+                System.nanoTime() + SEARCH_TIME_BUDGET_MS * 1_000_000L);
+    }
+
+    static SearchResult search(String rawQuery, int limit, Long bundleIdFilter, List<ClassLoader> fallbackLoaders,
+                               Function<Bundle, String> pluginKeyForBundle, OsgiBundleInspector.Bundles framework,
+                               long deadlineNanos) {
         String query = rawQuery == null ? "" : rawQuery.trim();
         if (query.contains("..")) {
             return new SearchResult(List.of(), false);
@@ -44,68 +49,63 @@ public final class OsgiClassSearcher {
         boolean includeAnonymous = needle.contains("$");
         Map<String, SearchHit> hits = new LinkedHashMap<>();
         boolean truncated = false;
-        long deadlineNanos = System.nanoTime() + SEARCH_TIME_BUDGET_MS * 1_000_000L;
 
         try {
-            Bundle self = FrameworkUtil.getBundle(OsgiClassSearcher.class);
-            BundleContext ctx = self == null ? null : self.getBundleContext();
-            if (ctx != null) {
-                Bundle[] bundles;
-                if (bundleIdFilter != null && bundleIdFilter >= 0) {
-                    Bundle target = ctx.getBundle(bundleIdFilter);
-                    bundles = target == null ? new Bundle[0] : new Bundle[]{target};
-                } else {
-                    bundles = ctx.getBundles();
-                }
-                if (bundles != null) {
-                    outer:
-                    for (Bundle b : bundles) {
-                        if (System.nanoTime() - deadlineNanos > 0) {
-                            truncated = true;
-                            break;
+            Bundle[] bundles;
+            if (bundleIdFilter != null && bundleIdFilter >= 0) {
+                Bundle target = framework.byId(bundleIdFilter);
+                bundles = target == null ? new Bundle[0] : new Bundle[]{target};
+            } else {
+                bundles = framework.all();
+            }
+            if (bundles != null) {
+                outer:
+                for (Bundle b : bundles) {
+                    if (System.nanoTime() - deadlineNanos > 0) {
+                        truncated = true;
+                        break;
+                    }
+                    try {
+                        int st = b.getState();
+                        if (st != Bundle.ACTIVE && st != Bundle.RESOLVED && st != Bundle.STARTING) {
+                            continue;
                         }
-                        try {
-                            int st = b.getState();
-                            if (st != Bundle.ACTIVE && st != Bundle.RESOLVED && st != Bundle.STARTING) {
+                        Enumeration<URL> entries = b.findEntries("/", "*.class", true);
+                        if (entries == null) {
+                            continue;
+                        }
+                        String bundleLabel = b.getSymbolicName() + " " + b.getVersion();
+                        long bundleId = b.getBundleId();
+                        String ownerKey = null;
+                        boolean ownerChecked = false;
+                        while (entries.hasMoreElements()) {
+                            if (System.nanoTime() - deadlineNanos > 0) {
+                                truncated = true;
+                                break outer;
+                            }
+                            String fqcn = ClassFileInspector.bundlePathToClassName(entries.nextElement().getPath());
+                            if (fqcn == null) {
                                 continue;
                             }
-                            Enumeration<URL> entries = b.findEntries("/", "*.class", true);
-                            if (entries == null) {
+                            if (!includeAnonymous && ANON_INNER.matcher(fqcn).find()) {
                                 continue;
                             }
-                            String bundleLabel = b.getSymbolicName() + " " + b.getVersion();
-                            long bundleId = b.getBundleId();
-                            String ownerKey = null;
-                            boolean ownerChecked = false;
-                            while (entries.hasMoreElements()) {
-                                if (System.nanoTime() - deadlineNanos > 0) {
-                                    truncated = true;
-                                    break outer;
-                                }
-                                String fqcn = ClassFileInspector.bundlePathToClassName(entries.nextElement().getPath());
-                                if (fqcn == null) {
-                                    continue;
-                                }
-                                if (!includeAnonymous && ANON_INNER.matcher(fqcn).find()) {
-                                    continue;
-                                }
-                                if (fqcn.toLowerCase(Locale.ROOT).contains(needle)) {
-                                    if (!hits.containsKey(fqcn)) {
-                                        if (hits.size() >= limit) {
-                                            truncated = true;
-                                            break outer;
-                                        }
-                                        if (!ownerChecked) {
-                                            ownerKey = pluginKeyForBundle == null ? null : pluginKeyForBundle.apply(b);
-                                            ownerChecked = true;
-                                        }
-                                        hits.put(fqcn, new SearchHit(fqcn, bundleId, bundleLabel, ownerKey));
+                            if (fqcn.toLowerCase(Locale.ROOT).contains(needle)) {
+                                if (!hits.containsKey(fqcn)) {
+                                    if (hits.size() >= limit) {
+                                        truncated = true;
+                                        break outer;
                                     }
+                                    if (!ownerChecked) {
+                                        ownerKey = pluginKeyForBundle == null ? null : pluginKeyForBundle.apply(b);
+                                        ownerChecked = true;
+                                    }
+                                    hits.put(fqcn, new SearchHit(fqcn, bundleId, bundleLabel, ownerKey));
                                 }
                             }
-                        } catch (RuntimeException | LinkageError ignored) {
-                            // skip bundle uninstalled or refreshed mid-scan
                         }
+                    } catch (RuntimeException | LinkageError ignored) {
+                        // skip bundle uninstalled or refreshed mid-scan
                     }
                 }
             }

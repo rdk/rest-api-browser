@@ -50,6 +50,10 @@ import static com.atlassian.labs.restbrowser.catalog.OperationTargetResolver.sim
  */
 final class CodeSearchAndResourceService {
 
+    /** What a bytecode scan reads: said on every grep and callers answer. */
+    static final String SCAN_NOTE = "Reads up to " + OsgiBytecodeScanner.MAX_SCANNED_CLASSES + " classes in 4 s, the "
+            + "user-installed apps' bundles first. Classes in jars a bundle embeds (META-INF/lib/*.jar) are not read.";
+
     private final OperationSource owner;
     private final OperationTargetResolver targets;
 
@@ -114,7 +118,7 @@ final class CodeSearchAndResourceService {
             return targets.classNotFoundResult(classCandidates, fromBundleId, target.loaders());
         }
         ImplementationResult res = OsgiImplementationFinder.find(
-                resolved.name(), resolved.bundleId(), bundleIdFilter, pluginKeyFilter,
+                resolved.name(), resolved.loaded(), resolved.bundleId(), bundleIdFilter, pluginKeyFilter,
                 includeAbstract, limit, targets::pluginKeyForBundle);
         long elapsedMs = Math.max(1L, (System.nanoTime() - t0) / 1_000_000L);
         Class<?> loaded = resolved.loaded();
@@ -173,7 +177,7 @@ final class CodeSearchAndResourceService {
         long t0 = System.nanoTime();
         GrepResult sr = OsgiBytecodeScanner.grep(
                 query, caseSensitive, includeUtf8, bundleIdFilter, pluginKeyFilter,
-                packagePrefix, limit, targets::pluginKeyForBundle);
+                packagePrefix, limit, targets::pluginKeyForBundle, owner::userInstalled);
         long elapsedMs = Math.max(1L, (System.nanoTime() - t0) / 1_000_000L);
         Json j = new Json().beginObject()
                 .field("format", 1)
@@ -188,6 +192,7 @@ final class CodeSearchAndResourceService {
         if (sr.truncated() && bundleIdFilter == null && (pluginKeyFilter == null || pluginKeyFilter.isBlank())) {
             j.field("hint", "Narrow scan scope with ?bundleId={id} or ?plugin={pluginKey}.");
         }
+        j.field("note", SCAN_NOTE);
         j.name("results").beginArray();
         for (GrepHit hit : sr.hits()) {
             j.beginObject()
@@ -223,8 +228,8 @@ final class CodeSearchAndResourceService {
         }
         String cleanMethod = cleanMethodFilter(methodFilter);
         CallersResult res = OsgiBytecodeScanner.findCallers(
-                resolved.name(), cleanMethod, resolved.bundleId(), bundleIdFilter, pluginKeyFilter,
-                packagePrefix, limit, targets::pluginKeyForBundle);
+                resolved.name(), resolved.loaded(), cleanMethod, resolved.bundleId(), bundleIdFilter, pluginKeyFilter,
+                packagePrefix, limit, targets::pluginKeyForBundle, owner::userInstalled);
         long elapsedMs = Math.max(1L, (System.nanoTime() - t0) / 1_000_000L);
         Json j = new Json().beginObject()
                 .field("format", 1)
@@ -235,8 +240,13 @@ final class CodeSearchAndResourceService {
                 .field("scannedClasses", res.scannedClasses())
                 .field("scannedBundles", res.scannedBundles())
                 .field("truncated", res.truncated())
-                .field("elapsedMs", elapsedMs)
-                .name("results").beginArray();
+                .field("elapsedMs", elapsedMs);
+        if (res.truncated() && bundleIdFilter == null && (pluginKeyFilter == null || pluginKeyFilter.isBlank())) {
+            j.field("hint", "Narrow the scan with ?plugin={pluginKey}, ?bundleId={id} or ?packagePrefix=.");
+        }
+        j.field("note", "Callers in the bundles wired to the target's package (the system bundle exports the host "
+                + "application's packages), or in every bundle for a java.* class. " + SCAN_NOTE);
+        j.name("results").beginArray();
         for (CallerHit hit : res.hits()) {
             j.beginObject()
                     .field("class", hit.fqcn())
