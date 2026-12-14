@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { h, render } from 'preact';
+import { act } from 'preact/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { acquireInert, clearEscapeStack, ESCAPE_PRIORITY, isInsideInert, pushEscape, SplitHandle, startPointerDrag, useEscape } from './index';
+import { acquireInert, clearEscapeStack, ESCAPE_PRIORITY, isInsideInert, pushEscape, SplitHandle, startPointerDrag, useEscape, usePointerDrag } from './index';
 import { unmountAll } from '../../ui/testing';
 
 afterEach(() => {
@@ -204,6 +205,49 @@ describe('startPointerDrag', () => {
       globalThis.requestAnimationFrame = origRaf;
       globalThis.cancelAnimationFrame = origCancel;
     }
+  });
+});
+
+describe('usePointerDrag', () => {
+  const down = (el: HTMLElement, button = 0) =>
+    ({ button, clientX: 0, clientY: 0, pointerId: 1, currentTarget: el, preventDefault: vi.fn() }) as unknown as PointerEvent;
+  const move = (x: number) => window.dispatchEvent(new MouseEvent('pointermove', { clientX: x, clientY: 0 }) as unknown as PointerEvent);
+
+  it('runs one drag at a time, ends it when the component turns inactive or goes, and ignores other buttons', () => {
+    const el = document.createElement('div');
+    document.body.appendChild(el);
+    let drag!: ReturnType<typeof usePointerDrag>;
+    function Dragger({ active }: { active: boolean }) {
+      drag = usePointerDrag(active);
+      return null;
+    }
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    act(() => render(h(Dragger, { active: true }), host));
+
+    const first = { onMove: vi.fn(), onEnd: vi.fn(), raf: false };
+    const second = { onMove: vi.fn(), onEnd: vi.fn(), raf: false, moveThreshold: 5 };
+    expect(drag.begin(down(el, 2), first)).toBeNull();
+    drag.begin(down(el), first);
+    move(3);
+    expect(first.onMove).toHaveBeenLastCalledWith(expect.anything(), undefined, true);
+    drag.begin(down(el), second);   // a new drag ends the one before
+    expect(first.onEnd).toHaveBeenCalledTimes(1);
+    move(3);
+    expect(second.onMove).toHaveBeenLastCalledWith(expect.anything(), undefined, false);   // within the threshold
+    expect(first.onMove).toHaveBeenCalledTimes(1);
+
+    act(() => render(h(Dragger, { active: false }), host));
+    expect(second.onEnd).toHaveBeenCalledTimes(1);
+    expect(drag.begin(down(el), first)).toBeNull();   // inactive: no drag starts
+
+    act(() => render(h(Dragger, { active: true }), host));
+    const third = { onMove: vi.fn(), onEnd: vi.fn(), raf: false };
+    drag.begin(down(el), third);
+    act(() => render(null, host));
+    expect(third.onEnd).toHaveBeenCalledTimes(1);
+    move(9);
+    expect(third.onMove).not.toHaveBeenCalled();
   });
 });
 

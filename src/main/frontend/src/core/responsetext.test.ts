@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PROXY, addedHeaders, extractPrettyLineMeta, indexIn, type ResponseData } from './responsetext';
+import { PROXY, addedHeaders, echoLines, extractPrettyLineMeta, indexIn, type ResponseData } from './responsetext';
 
 function makeResult(partial: Partial<ResponseData> = {}): ResponseData {
   return {
@@ -66,5 +66,24 @@ describe('responsetext', () => {
       .toEqual({ key: 'a"b', text: '"a\\"b": 9007199254740993' });
     expect(extractPrettyLineMeta('    "just-an-array-element"'))
       .toEqual({ text: '"just-an-array-element"' });
+  });
+});
+
+describe('echoLines', () => {
+  it('lists the headers the browser added, asks the echo with the base URL, and says why when it could not', async () => {
+    const result = makeResult();
+    const asked: string[] = [];
+    const lines = await echoLines(result, '/jira', async (baseUrl, r) => {
+      asked.push(baseUrl);
+      expect(r).toBe(result);
+      return [['Accept', 'application/json'], ['User-Agent', 'Browser/1'], ['Content-Length', '0']];
+    });
+    expect(asked).toEqual(['/jira']);
+    // Accept is the request's own; Content-Length is the real body's, not the echo's empty copy
+    expect(lines).toBe('User-Agent: Browser/1\nContent-Length: 42\n');
+    expect(await echoLines(makeResult({ requestBodyBytes: undefined }), '/jira')).toBe('');
+    expect(await echoLines(result, '/jira', async () => {
+      throw new Error('HTTP 403');
+    })).toBe('# The headers the browser added could not be read: HTTP 403\n');
   });
 });
