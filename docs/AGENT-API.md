@@ -95,6 +95,7 @@ All 21 tools accept an optional `maxChars` integer (`200..200000`) to cap return
   - `resolve_url` — match a concrete URL against JAX-RS URI templates (`url`, `method`, `limit`, `format`, `maxChars`)
   - `get_catalog_summary` — retrieve current catalog hash, build progress, and modules (`format=json|brief`, `top`, `maxChars`)
   - `export_module_openapi` — generate OpenAPI 3.1.0 JSON for one module (`module`, `includeSchemas`, `schemaDepth`, `maxChars`)
+- Defaults that differ from the REST twin, chosen for agents (pass the argument to get the REST behaviour): `inspect_operation` answers the compact view (`view=full` for all of it) with `lineNumbers=true`; `inspect_class` has `outline=true`; `decompile_source` has `lineNumbers=true`.
 - **System administrators (+17 tools, 21 total)**:
   - `get_environment` — live instance/node/cluster, JVM heap, runtime paths, and companion snapshot (`format=json|markdown|brief`, where `brief` is a ~6-line plain-text summary; `maxChars`)
   - `investigate_operation_context` — one-shot context bundle (`POST /code/context`)
