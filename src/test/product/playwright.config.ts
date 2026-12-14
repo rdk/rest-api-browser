@@ -34,6 +34,8 @@ export default defineConfig({
   testDir: './e2e',
   workers,
   retries: 0,
+  // A test.only left in a spec would make CI run that test alone and pass.
+  forbidOnly: !!process.env.CI,
   timeout: 90_000,
   expect: {
     timeout: 15_000,

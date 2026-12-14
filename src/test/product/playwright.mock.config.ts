@@ -39,6 +39,8 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   retries: 0,
+  // A test.only left in a spec would make CI run that test alone and pass.
+  forbidOnly: !!process.env.CI,
   reporter: [['list']],
   use: {
     headless: !HEADED,
