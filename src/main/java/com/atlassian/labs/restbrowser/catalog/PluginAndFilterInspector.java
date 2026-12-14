@@ -38,7 +38,7 @@ public final class PluginAndFilterInspector {
 
     private record PluginRow(String key, String name, String version, String vendor, String origin,
                              String state, boolean enabled, int moduleCount, int enabledModuleCount,
-                             long bundleId, String description) {
+                             long bundleId) {
     }
 
     private record FilterRow(String completeKey, String key, String name, String description,
@@ -124,7 +124,7 @@ public final class PluginAndFilterInspector {
                 long bundleId = bundleIds.getOrDefault(key, -1L);
                 matched.add(new PluginRow(
                         key, name, version, vendor, origin, String.valueOf(p.getPluginState()),
-                        enabled, modCount, enabledModCount, bundleId, desc));
+                        enabled, modCount, enabledModCount, bundleId));
             }
         }
 
