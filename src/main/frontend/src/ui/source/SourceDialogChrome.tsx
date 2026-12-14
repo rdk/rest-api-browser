@@ -324,7 +324,10 @@ function ClassSearchInput({
         },
       );
     }, 180);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      seqRef.current++;   // a search still on its way answers nobody: neither an older prefix nor a closed box
+    };
   }, [baseUrl, parsed.prefix, touched]);
 
   const showList = sugOpen && suggestions.length > 0;
