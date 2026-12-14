@@ -52,22 +52,25 @@ function UrlText({ parts }: { parts: UrlPart[] }) {
 
 /**
  * Both credential styles, each one click away: a Personal Access Token (Bearer) or Basic auth. A request that has an
- * Authorization header of its own keeps it, whichever is chosen.
+ * Authorization header of its own keeps it, whichever is chosen. These copies, like Copy URL, take the form as typed,
+ * credentials included: they copy what the URL bar shows, to run it now. What is kept or shared (the history, Copy
+ * link, the Export tab) leaves credentials out unless asked.
  */
+const AS_TYPED = ' The values go as typed, credentials included; the Export tab leaves them out.';
 const CURL_CHOICES: { mode: CurlAuthMode; label: string; testId: string; title: string; body: string }[] = [
   {
     mode: 'pat',
     label: 'curl PAT',
     testId: 'copy-curl',
     title: 'Copy as cURL with a Personal Access Token',
-    body: 'Copy this request as a runnable curl command with -H "Authorization: Bearer $PAT".',
+    body: 'Copy this request as a runnable curl command with -H "Authorization: Bearer $PAT".' + AS_TYPED,
   },
   {
     mode: 'basic',
     label: 'curl Basic',
     testId: 'copy-curl-basic',
     title: 'Copy as cURL with Basic auth',
-    body: 'Copy this request as a runnable curl command with -u "$USER:$PASSWORD".',
+    body: 'Copy this request as a runnable curl command with -u "$USER:$PASSWORD".' + AS_TYPED,
   },
 ];
 
@@ -253,7 +256,7 @@ export function OperationHeader({
           <code class="rab-n-url" data-testid="live-url" title={built.url}><UrlText parts={built.parts} /></code>
           <CopyButton
             label="Copy URL"
-            tip={{ title: 'Copy request URL', body: 'Copy the full resolved URL, including path and query parameters.' }}
+            tip={{ title: 'Copy request URL', body: 'Copy the full resolved URL, including path and query parameters.' + AS_TYPED }}
             text={() => absolute(built.url)}
           />
         </div>

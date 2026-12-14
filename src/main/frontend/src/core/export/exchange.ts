@@ -1,6 +1,6 @@
-import { cleanRequestBody, cleanUrlSecrets, isCredentialHeader, isSecretAny, isSecretMember } from '../../lib/http-redact';
+import { cleanRequestBody, isCredentialHeader, isCredentialParam, isSecretAny, isSecretMember } from '../../lib/http-redact';
 import { maskJson } from '../../lib/json-lines';
-import { HIDDEN } from '../requestview';
+import { cleanRequestUrl, HIDDEN } from '../requestview';
 import { REQUEST_ID_HEADER, type RequestSnapshot, type RunResult, type TimingFacts } from '../responsetext';
 
 /** Text formats (HTTP message, Markdown, commands) carry a body up to this many characters. */
@@ -51,7 +51,8 @@ export function absoluteUrl(url: string, origin: string): string {
 
 /**
  * The exchange of a result, ready to write. Without `credentials`: credential headers are left out of the request
- * and the answer (Set-Cookie among them), credential parameters out of the URL, and secret members of a JSON or form
+ * and the answer (Set-Cookie among them), credential parameters out of the URL (a credential path value as HIDDEN:
+ * a segment cannot be left out; cleanRequestUrl, as the page shows the URL), and secret members of a JSON or form
  * body hidden (a text body that looks secret is left out), the same rules as Copy link and the history. Secret
  * members of a JSON or form answer are hidden too (a token just created, say); other answers go as received. The
  * log tag header is always left out: it only means something to this page.
@@ -64,8 +65,11 @@ export function exchangeOf(result: RunResult, options: ExportOptions): Exchange 
   let responseText = result.text;
   let request: RequestSnapshot = result.request ?? { pathParams: [], bodyKind: 'none' };
   if (!options.credentials) {
-    const clean = cleanUrlSecrets(url);
-    url = clean.url;
+    const clean = cleanRequestUrl(result, true);
+    url = absoluteUrl(clean.url, options.origin);
+    if (request.pathParams.some(([k, v]) => isCredentialParam(k) && v.trim())) {
+      request = { ...request, pathParams: request.pathParams.map(([k, v]) => [k, isCredentialParam(k) && v.trim() ? HIDDEN : v]) };
+    }
     const before = requestHeaders.length + responseHeaders.length;
     requestHeaders = requestHeaders.filter(([k]) => !isCredentialHeader(k));
     responseHeaders = responseHeaders.filter(([k]) => !isCredentialHeader(k));
@@ -96,6 +100,10 @@ export function exchangeOf(result: RunResult, options: ExportOptions): Exchange 
     if (clean.redacted || bodyCut || requestHeaders.length + responseHeaders.length < before) {
       notes.push('Credentials were left out (switch on "Include credentials" to keep them).');
     }
+  }
+  if (request.maskedUrl !== undefined) {
+    const { maskedUrl: _, ...rest } = request;
+    request = rest;
   }
   if (!result.request) notes.push('The request\'s body was not kept with this answer.');
   if (request.bodyTruncated) notes.push('Only the first 1 MB of the request body was kept.');

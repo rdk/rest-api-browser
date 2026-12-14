@@ -61,6 +61,11 @@ export interface RequestPart {
 export interface RequestSnapshot {
   /** The path parameters as filled in (their values are in the URL, encoded). */
   pathParams: [string, string][];
+  /**
+   * The URL with the values of credential path parameters as HIDDEN, built from the template when the request was
+   * sent (urlMaskingPathSecrets); absent when it has none. What shows and exports the URL starts from it.
+   */
+  maskedUrl?: string;
   contentType?: string;
   bodyKind: 'none' | 'text' | 'form' | 'multipart';
   /** A text or form body, up to REQUEST_BODY_CAP characters. */

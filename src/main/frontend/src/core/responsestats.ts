@@ -1,5 +1,7 @@
 import { statusInfo, statusTone } from './explain';
+import { formatBytes } from './bytes';
 import { charsetUse } from './httpbody';
+import { hideUrlSecrets, shownUrl } from './requestview';
 import { headerLines, type RunResult, type ServerTiming, type TimingFacts } from './responsetext';
 
 export type StatTone = 'ok' | 'info' | 'warn' | 'err';
@@ -48,11 +50,7 @@ export interface ResourceTimingLike {
   serverTiming?: readonly { name: string; duration: number; description: string }[];
 }
 
-export function formatBytes(n: number): string {
-  if (n < 1024) return n + ' B';
-  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
-  return (n / 1024 / 1024).toFixed(1) + ' MB';
-}
+export { formatBytes };
 
 export function formatMs(ms: number): string {
   if (ms < 1) return ms > 0 ? '<1 ms' : '0 ms';
@@ -208,7 +206,7 @@ const header = (headers: [string, string][], ...names: string[]) => {
 
 const PROTOCOLS: Record<string, string> = { 'http/1.0': 'HTTP/1.0', 'http/1.1': 'HTTP/1.1', h2: 'HTTP/2', h3: 'HTTP/3' };
 
-function statusCard(r: RunResult): StatCard {
+function statusCard(r: RunResult, reveal: boolean): StatCard {
   const info = statusInfo(r.status, r.statusText);
   const facts: StatFact[] = [{
     label: 'Status',
@@ -220,7 +218,7 @@ function statusCard(r: RunResult): StatCard {
     facts.push({ label: 'Session', value: 'Expired', detail: 'The product answered as to someone not logged in: reload the page to log in again.', tone: 'warn' });
   }
   if (r.redirected && r.finalUrl) {
-    facts.push({ label: 'Redirected', value: r.finalUrl, detail: 'The browser followed a redirect; the answer came from here.', mono: true, tone: 'info' });
+    facts.push({ label: 'Redirected', value: reveal ? r.finalUrl : hideUrlSecrets(r.finalUrl), detail: 'The browser followed a redirect; the answer came from here.', mono: true, tone: 'info' });
   }
   const charset = charsetUse(r.contentType);
   facts.push({ label: 'Content type', value: r.contentType.split(';')[0].trim() || 'None', mono: !!r.contentType });
@@ -329,15 +327,15 @@ function bodyCard(r: RunResult): StatCard {
   return { id: 'body', title: 'Body', facts };
 }
 
-/** The Stats tab's cards: what a person looks for first about an answer, on one screen. */
-export function responseStats(r: RunResult): StatCard[] {
-  return [statusCard(r), timeCard(r), sizeCard(r), serverCard(r), cachingCard(r), bodyCard(r)]
+/** The Stats tab's cards: what a person looks for first about an answer, on one screen; credentials hidden unless `reveal`. */
+export function responseStats(r: RunResult, reveal = false): StatCard[] {
+  return [statusCard(r, reveal), timeCard(r), sizeCard(r), serverCard(r), cachingCard(r), bodyCard(r)]
     .filter((c): c is StatCard => c !== null);
 }
 
-/** The Stats tab as text: the cards, then the response's headers as received. */
-export function statsText(r: RunResult): string {
-  const cards = responseStats(r).map((c) => `${c.title}\n${c.facts
+/** The Stats tab as text: the request line (credentials hidden unless `reveal`), the cards, then the response's headers as received. */
+export function statsText(r: RunResult, reveal = false): string {
+  const cards = responseStats(r, reveal).map((c) => `${c.title}\n${c.facts
     .map((f) => `  ${f.label}: ${f.value}${f.detail ? ` (${f.detail})` : ''}\n`).join('')}`).join('\n');
-  return `${r.method} ${r.url}\n\n${cards}\nResponse headers\nHTTP ${r.status} ${r.statusText}\n${headerLines(r.headers)}`;
+  return `${r.method} ${shownUrl(r, reveal)}\n\n${cards}\nResponse headers\nHTTP ${r.status} ${r.statusText}\n${headerLines(r.headers)}`;
 }

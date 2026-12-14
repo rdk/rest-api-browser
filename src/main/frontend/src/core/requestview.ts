@@ -1,7 +1,7 @@
-import { cleanRequestBody, isCredentialHeader, isCredentialParam, isSecretMember } from '../lib/http-redact';
+import { cleanRequestBody, isCredentialHeader, isCredentialParam, isSecretMember, redactUrl } from '../lib/http-redact';
 import { safeDecode } from '../lib/text';
 import type { BuiltRequest } from './request';
-import { formatBytes } from './responsestats';
+import { formatBytes } from './bytes';
 import { headerLines, REQUEST_BODY_CAP, type RequestPart, type RequestSnapshot, type ResponseData } from './responsetext';
 
 /** What a hidden value shows instead. */
@@ -13,13 +13,15 @@ const headerOf = (headers: Record<string, string> | [string, string][], name: st
 };
 
 /**
- * What was sent, to keep with the answer: the path parameters as filled in, the body (text or form up to
+ * What was sent, to keep with the answer: the path parameters as filled in (and the URL with the credential ones
+ * masked, `maskedUrl`), the body (text or form up to
  * REQUEST_BODY_CAP characters; a multipart body as its fields and its files' names, types and sizes, never their
  * contents) and its content type.
  */
-export function snapshotOf(req: BuiltRequest, pathParams: [string, string][] = []): RequestSnapshot {
+export function snapshotOf(req: BuiltRequest, pathParams: [string, string][] = [], maskedUrl?: string): RequestSnapshot {
   const contentType = headerOf(req.headers, 'content-type');
   const snap: RequestSnapshot = { pathParams, bodyKind: 'none' };
+  if (maskedUrl !== undefined && maskedUrl !== req.url) snap.maskedUrl = maskedUrl;
   if (contentType) snap.contentType = contentType;
   if (typeof FormData !== 'undefined' && req.body instanceof FormData) {
     const parts: RequestPart[] = [];
@@ -55,19 +57,24 @@ const decode = safeDecode;
 const row = (name: string, value: string, secret: boolean, reveal: boolean): RequestRow =>
   secret && !reveal && value.trim() ? { name, value: HIDDEN, hidden: true } : { name, value };
 
-/** The URL with the values of credential query and matrix parameters replaced by HIDDEN (the names stay). */
-export function hideUrlSecrets(url: string): string {
-  const hide = (name: string, value: string) => (isCredentialParam(decode(name, true)) && decode(value, true).trim() ? encodeURIComponent(HIDDEN) : value);
-  const q = url.indexOf('?');
-  const path = (q < 0 ? url : url.slice(0, q)).replace(/;([^;/?#=]+)=([^;/?#]*)/g, (_m, k: string, v: string) => `;${k}=${hide(k, v)}`);
-  if (q < 0) return path;
-  const hash = url.indexOf('#', q);
-  const query = url.slice(q + 1, hash < 0 ? undefined : hash).split('&').map((pair) => {
-    const eq = pair.indexOf('=');
-    return eq < 0 ? pair : pair.slice(0, eq + 1) + hide(pair.slice(0, eq), pair.slice(eq + 1));
-  }).join('&');
-  return path + '?' + query + (hash < 0 ? '' : url.slice(hash));
+/** The URL with the values of credential query, matrix and fragment parameters and its user info as HIDDEN (the names stay). */
+export const hideUrlSecrets = (url: string): string => redactUrl(url, encodeURIComponent(HIDDEN)).url;
+
+/**
+ * The request's URL without its credentials, the one function for every place that shows, copies or exports it: the
+ * values of credential path parameters as HIDDEN (from the snapshot, built from the template), and the credential
+ * query, matrix and fragment parameters and user info as HIDDEN, or left out with `leaveOut` (exports, as the
+ * history does: a parameter can be left out, a path segment cannot). `redacted` says whether anything was.
+ */
+export function cleanRequestUrl(r: Pick<ResponseData, 'url' | 'request'>, leaveOut = false): { url: string; redacted: boolean } {
+  const masked = r.request?.maskedUrl;
+  const clean = redactUrl(masked ?? r.url, leaveOut ? undefined : encodeURIComponent(HIDDEN));
+  return { url: clean.url, redacted: clean.redacted || masked !== undefined };
 }
+
+/** The request's URL as the page shows and copies it: credentials hidden (cleanRequestUrl) unless `reveal`. */
+export const shownUrl = (r: Pick<ResponseData, 'url' | 'request'>, reveal = false): string =>
+  (reveal ? r.url : cleanRequestUrl(r).url);
 
 /**
  * The Request tab's sections, in the order a request is read: the request line, the path, matrix and query
@@ -80,7 +87,7 @@ export function requestSections(r: Pick<ResponseData, 'method' | 'url' | 'reques
   const q = r.url.indexOf('?');
   const path = q < 0 ? r.url : r.url.slice(0, q);
   const query = q < 0 ? '' : r.url.slice(q + 1).split('#')[0];
-  const shown = reveal ? r.url : hideUrlSecrets(r.url);
+  const shown = shownUrl(r, reveal);
   out.push({ id: 'line', method: r.method, url: shown, decoded: decode(shown) });
   const snap = r.request;
   if (snap?.pathParams.length) {

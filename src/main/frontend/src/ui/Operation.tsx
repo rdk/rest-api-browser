@@ -4,7 +4,8 @@ import { changedField, NO_HISTORY, record, redo as redoStep, undo as undoStep, t
 import {
   countFormWarnings, emptyDraft, templateRegexes, tryBuild, withTemplateParams, type Draft,
 } from '../core/operationform';
-import { hasActiveFormValues, pathParamsOf, type RequestValues } from '../core/request';
+import { hasActiveFormValues, historyUrl, pathParamsOf, urlMaskingPathSecrets, type RequestValues } from '../core/request';
+import { HIDDEN } from '../core/requestview';
 import type { Matcher, RouteMatch } from '../core/routes';
 import type { OpenTabRequest } from '../core/sourcetabs';
 import type { Module, Operation, Summary } from '../core/types';
@@ -18,7 +19,7 @@ import { OperationHeader } from './operation/OperationHeader';
 import { ParamsTab } from './operation/ParamsTab';
 import { ResponseView } from './Response';
 import type { RequestRunner } from './runner';
-import { historyUrl, type HistoryEntry, type UserStore } from './userstore';
+import type { HistoryEntry, UserStore } from './userstore';
 
 export { emptyDraft, type Draft };
 
@@ -122,7 +123,11 @@ export function OperationView({
     const run = ++runSeq.current;
     setRunning(true);
     // a system administrator's requests are tagged so the Log tab can find their log lines
-    const result = await runner.run(request, { pathParams: pathParamsOf(op, sent.values), tag: summary.sysadmin });
+    const result = await runner.run(request, {
+      pathParams: pathParamsOf(op, sent.values),
+      maskedUrl: urlMaskingPathSecrets(summary, op, sent.values, HIDDEN),
+      tag: summary.sysadmin,
+    });
     if (run !== runSeq.current || !mounted.current) return;
     setRunning(false);
     setDraft({ ...latest.current, result });

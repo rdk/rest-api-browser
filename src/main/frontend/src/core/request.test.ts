@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildRequest, mediaChoices, pathParamsOf, setHeader, toCurl, urlParts, type RequestValues } from './request';
+import { buildRequest, historyUrl, mediaChoices, pathParamsOf, setHeader, toCurl, urlMaskingPathSecrets, urlParts, type RequestValues } from './request';
 import { checkValue } from './validate';
 import type { Param } from './types';
 import { module, op, summary } from './fixtures';
@@ -14,6 +14,16 @@ describe('pathParamsOf', () => {
     const o = op('jira:api2', 'GET', 'f/{id: [0-9]{3}}/{path: .+}/{empty}');
     expect(pathParamsOf(o, { ...empty, path: { path: 'a/b c', id: '123', empty: '  ' } })).toEqual([['id', '123'], ['path', 'a/b c']]);
     expect(pathParamsOf(op('jira:api2', 'GET', 'a/b'), empty)).toEqual([]);
+  });
+});
+
+describe('urlMaskingPathSecrets', () => {
+  it('builds the URL from the template with credential path values masked, or as their template for the history', () => {
+    const o = op('jira:api2', 'GET', 'x/{token}/{id}', { params: [param('id', 'query')] });
+    const v = vals({ path: { token: 'abc', id: '7' }, query: { id: ['1'] } });
+    expect(urlMaskingPathSecrets(s, o, v, '(hidden)')).toBe('/jira/rest/api/2/x/(hidden)/7?id=1');
+    expect(historyUrl(s, o, v)).toBe('/jira/rest/api/2/x/{token}/7?id=1');
+    expect(urlMaskingPathSecrets(s, o, vals({ path: { id: '7' } }), '(hidden)')).toBe('/jira/rest/api/2/x/{token}/7');
   });
 });
 

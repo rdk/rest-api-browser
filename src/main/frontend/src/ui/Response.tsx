@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'preact/hooks';
 import { statusTone } from '../core/explain';
+import { shownUrl } from '../core/requestview';
 import { PRETTY_MAX, type ResponseViewKind } from '../core/responsetext';
 import { TOOLBAR_VIEWS } from '../core/responseviews';
 import type { Matcher, RouteMatch } from '../core/routes';
@@ -138,7 +139,7 @@ export function ResponseView({
           <span class="rab-n-sr">{result.status} {result.statusText}</span>
           <span class="rab-n-metric">{Math.round(result.durationMs)} ms</span>
           <span class="rab-n-metric">{formatBytes(result.size)}{result.truncated ? ' (truncated)' : ''}</span>
-          <span class="rab-n-subtle rab-n-status-url">{result.method} {result.url}</span>
+          <span class="rab-n-subtle rab-n-status-url" data-testid="status-url">{result.method} {shownUrl(result, reveal)}</span>
         </span>
         <span class="rab-n-spacer" />
         <MaximizeButton on={maximized} onToggle={onMaximize} what="response" testId="max-bottom" />
@@ -198,7 +199,7 @@ export function ResponseView({
       )}
       <div class="rab-n-response-pane" id="rab-n-response-pane" role="tabpanel" aria-labelledby={tabId('rab-n-response-pane', view)}>
         {view === 'stats' ? (
-          <StatsView key={'stats' + id} result={result} />
+          <StatsView key={'stats' + id} result={result} reveal={reveal} />
         ) : view === 'request' ? (
           <RequestView key={'request' + id} result={result} baseUrl={baseUrl} reveal={reveal} onReveal={(on) => setRevealFor(on ? result : null)} />
         ) : view === 'log' ? (

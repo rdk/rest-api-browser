@@ -69,6 +69,8 @@ function bodyBytes(body: string | FormData | undefined): number | undefined {
 /** What a run keeps besides the request itself: the path values as filled in, and whether to tag it for its log. */
 export interface RunOptions {
   pathParams?: [string, string][];
+  /** The URL with the credential path values masked, built from the template (RequestSnapshot.maskedUrl). */
+  maskedUrl?: string;
   /** Send REQUEST_ID_HEADER with a fresh id, so the Log tab can find the request's lines (system administrators). */
   tag?: boolean;
 }
@@ -152,7 +154,7 @@ export class RequestRunner {
       requestHeaders: Object.entries(sentHeaders),
       requestBodyBytes: bodyBytes(req.body),
       startedAt,
-      request: snapshotOf(req, options.pathParams),
+      request: snapshotOf(req, options.pathParams, options.maskedUrl),
       ...(requestId ? { requestId } : {}),
     };
     try {

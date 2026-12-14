@@ -18,7 +18,7 @@ export async function textOf<T extends RunResult>(
   fetchEchoFn?: EchoFetcher<T>,
   options: TextOptions = {},
 ): Promise<string | null> {
-  if (view === 'stats') return statsText(result);
+  if (view === 'stats') return statsText(result, options.reveal);
   if (view === 'request') return requestText(result, await echoLines(result, baseUrl, fetchEchoFn), options.reveal);
   if (view === 'reply') return replyText(result, options.model);
   if (view === 'raw') return result.size === 0 || result.text === undefined ? null : result.text;

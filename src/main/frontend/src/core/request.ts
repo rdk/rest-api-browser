@@ -1,4 +1,5 @@
 import { findTemplates, pathKinds, spansSegments, trimModulePath, trimOpPath, type PartKind } from '../lib/jaxrs-router';
+import { isCredentialParam } from '../lib/http-redact';
 import { shellQuote } from '../lib/text';
 import type { Operation, ParamIn, Summary } from './types';
 
@@ -161,6 +162,21 @@ export function urlParts(summary: Summary, op: Operation, values: RequestValues)
       : undefined;
   return error ? { parts, missing, error } : { parts, missing };
 }
+
+/**
+ * The URL built from the template, with the value of each credential path parameter (isCredentialParam) replaced by
+ * `mask`, or left out when `mask` is empty, so that its {template} shows. Every other part as sent. Built, never found
+ * by searching the sent URL for a value.
+ */
+export function urlMaskingPathSecrets(summary: Summary, op: Operation, values: RequestValues, mask: string): string {
+  const path = Object.fromEntries(Object.entries(values.path ?? {})
+    .map(([k, v]) => [k, isCredentialParam(k) && (mask === '' || !isBlank(v)) ? mask : v]));
+  return urlParts(summary, op, { ...values, path }).parts.map((p) => p.text).join('');
+}
+
+/** The URL as history keeps it: a credential path value stays its {template} (it is not stored), every other part as sent. */
+export const historyUrl = (summary: Summary, op: Operation, values: RequestValues): string =>
+  urlMaskingPathSecrets(summary, op, values, '');
 
 /** Whether the operation (or its chosen content type / attached files) encodes form parameters as multipart/form-data. */
 export function isMultipart(op: Operation, values?: RequestValues): boolean {

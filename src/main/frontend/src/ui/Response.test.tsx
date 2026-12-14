@@ -223,6 +223,9 @@ describe('ui/ResponseView', () => {
     const pane = () => document.querySelector('[data-testid=request-view]')?.textContent ?? '';
     expect(pane()).not.toContain('Bearer abc');
     expect(pane()).not.toContain('s3cret');
+    // the status line shows the URL as the Request tab does
+    const statusUrl = () => document.querySelector('[data-testid=status-url]')?.textContent ?? '';
+    expect(statusUrl()).toBe('GET /jira/rest/api/2/serverInfo?token=(hidden)');
 
     const copy = () => document.querySelector('[data-testid=copy-content]') as HTMLButtonElement;
     copy().click();
@@ -232,6 +235,7 @@ describe('ui/ResponseView', () => {
     (document.querySelector('[data-testid=request-reveal]') as HTMLInputElement).click();
     await waitUntil(() => pane().includes('Bearer abc'));
     expect(pane()).toContain('s3cret');
+    expect(statusUrl()).toContain('token=s3cret');
     copy().click();
     await waitUntil(() => writeText.mock.calls.length === 2);
     expect(writeText.mock.calls[1]).toEqual([expect.stringContaining('Authorization: Bearer abc')]);

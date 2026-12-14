@@ -2,11 +2,10 @@ import {
   cleanRequestBody, cleanUrlSecrets, isCredentialHeader, isCredentialParam, isSecretMember,
 } from '../lib/http-redact/redact';
 import type { DecompilerId } from '../core/details';
-import { urlParts, type RequestValues } from '../core/request';
+import { historyUrl, type RequestValues } from '../core/request';
 import type { PersistedSourceTabs } from '../core/sourcetabs';
-import type { Operation, Summary } from '../core/types';
 
-export { isCredentialHeader, isCredentialParam };
+export { historyUrl, isCredentialHeader, isCredentialParam };
 
 export interface HistoryEntry {
   id: string;
@@ -48,15 +47,6 @@ export interface Prefs {
 const PER_OP = 20;
 const OVERALL = 500;
 const BODY_MAX = 10_000;
-
-/**
- * The URL as history keeps it, built from the operation's template: a credential path value stays its {template}
- * (it is not stored), every other part as sent.
- */
-export function historyUrl(summary: Summary, op: Operation, values: RequestValues): string {
-  const path = Object.fromEntries(Object.entries(values.path ?? {}).map(([k, v]) => [k, isCredentialParam(k) ? '' : v]));
-  return urlParts(summary, op, { ...values, path }).parts.map((p) => p.text).join('');
-}
 
 const filled = (v: unknown): boolean => (Array.isArray(v) ? v.some(filled) : typeof v === 'string' && v.trim() !== '');
 

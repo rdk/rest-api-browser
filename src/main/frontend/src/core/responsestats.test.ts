@@ -74,6 +74,11 @@ describe('responsestats', () => {
     expect(fact('body', 'Top level')?.value).toBe('Array of 2 items');
     const text = statsText(r);
     expect(text).toContain('GET /jira/rest/api/2/issue/ABC-1\n\nStatus\n  Status: 200 OK');
+    // the request line hides credentials, as the Request tab does, unless they are shown there
+    const secret = runResult({ url: '/jira/rest/x?password=abc', redirected: true, finalUrl: 'https://h/jira/rest/y?token=t' });
+    expect(statsText(secret)).toContain('GET /jira/rest/x?password=(hidden)\n');
+    expect(statsText(secret)).toContain('Redirected: https://h/jira/rest/y?token=(hidden)');
+    expect(statsText(secret, true)).toContain('?password=abc');
     expect(text).toContain('Response headers\nHTTP 200 OK\nContent-Type: application/json\n');
   });
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { runResult } from './fixtures';
-import { HIDDEN, hasHidden, hideUrlSecrets, requestSections, requestText, snapshotOf, type RequestSection } from './requestview';
+import { cleanRequestUrl, HIDDEN, hasHidden, hideUrlSecrets, requestSections, requestText, shownUrl, snapshotOf, type RequestSection } from './requestview';
 import { REQUEST_BODY_CAP } from './responsetext';
 
 type Of<K> = K extends 'line' | 'body' ? Extract<RequestSection, { id: K }> : Extract<RequestSection, { rows: unknown }>;
@@ -28,6 +28,21 @@ describe('requestview', () => {
   it('hides credential parameters in a URL, query and matrix, keeping their names', () => {
     expect(hideUrlSecrets('/rest/x;jsessionid=abc/y?token=t1&q=a%20b&api_key=#frag'))
       .toBe(`/rest/x;jsessionid=${encodeURIComponent(HIDDEN)}/y?token=${encodeURIComponent(HIDDEN)}&q=a%20b&api_key=#frag`);
+  });
+
+  it('hides a credential path value in the URL from the URL built with it masked, unless revealed', () => {
+    const r = runResult({
+      url: '/jira/rest/x/s3cret/y?q=1&token=t',
+      request: { pathParams: [['token', 's3cret']], bodyKind: 'none', maskedUrl: '/jira/rest/x/(hidden)/y?q=1&token=t' },
+    });
+    expect(shownUrl(r)).toBe('/jira/rest/x/(hidden)/y?q=1&token=(hidden)');
+    expect(shownUrl(r, true)).toBe(r.url);
+    expect(cleanRequestUrl(r, true)).toEqual({ url: '/jira/rest/x/(hidden)/y?q=1', redacted: true });
+    expect(section(requestSections(r), 'line')?.url).toBe('/jira/rest/x/(hidden)/y?q=1&token=(hidden)');
+    expect(requestText(r, '')).not.toContain('s3cret');
+    // a snapshot keeps the masked URL only when it differs
+    expect(snapshotOf({ method: 'GET', url: '/x', headers: {} }, [], '/x').maskedUrl).toBeUndefined();
+    expect(snapshotOf({ method: 'GET', url: '/x/a', headers: {} }, [['token', 'a']], '/x/(hidden)').maskedUrl).toBe('/x/(hidden)');
   });
 
   it('shows a GET with path and query parameters, and the app\'s headers with secrets hidden', () => {

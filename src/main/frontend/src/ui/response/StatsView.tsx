@@ -29,8 +29,8 @@ function TimingBar({ result }: { result: RunResult }) {
  * The Stats tab: the exchange summed up on one screen (status and what it means, time and where it went, sizes,
  * the node and request id, caching, the body's shape), then the response's headers, the important ones first.
  */
-export function StatsView({ result }: { result: RunResult }) {
-  const cards = useMemo(() => responseStats(result), [result]);
+export function StatsView({ result, reveal = false }: { result: RunResult; reveal?: boolean }) {
+  const cards = useMemo(() => responseStats(result, reveal), [result, reveal]);
   const headers = useMemo(() => orderHeaders(result.headers), [result]);
   return (
     <div class="rab-n-stats" data-testid="response-stats" tabIndex={0}>

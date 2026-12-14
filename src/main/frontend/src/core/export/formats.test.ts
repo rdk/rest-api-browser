@@ -42,6 +42,23 @@ describe('export', () => {
     expect(all.notes).toEqual([]);
   });
 
+  it('hides a credential path value in the URL and the path parameters, and says so', async () => {
+    const pathSecret = runResult({
+      url: '/jira/rest/x/s3cret/y',
+      request: { pathParams: [['token', 's3cret'], ['id', '7']], bodyKind: 'none', maskedUrl: '/jira/rest/x/(hidden)/y' },
+    });
+    const ex = exchangeOf(pathSecret, options);
+    expect(ex.url).toBe('https://example.test/jira/rest/x/(hidden)/y');
+    expect(ex.request.pathParams).toEqual([['token', '(hidden)'], ['id', '7']]);
+    expect(ex.notes.join(' ')).toContain('Credentials were left out');
+    const bundle = await text('json', pathSecret);
+    expect(bundle).not.toContain('s3cret');
+    expect(JSON.parse(bundle).request.maskedUrl).toBeUndefined();
+    const kept = exchangeOf(pathSecret, { ...options, credentials: true });
+    expect(kept.url).toBe('https://example.test/jira/rest/x/s3cret/y');
+    expect(kept.request.pathParams[0]).toEqual(['token', 's3cret']);
+  });
+
   it('writes HAR 1.2 with the request, the answer and its body', async () => {
     const har = JSON.parse(await text('har', post));
     const e = har.log.entries[0];
