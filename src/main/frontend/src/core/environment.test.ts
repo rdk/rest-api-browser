@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  computeCatalogStats, detectBaseUrlMismatch, extractHeaderNode, fetchEnvironment, formatEnvironmentSummaryText,
+  computeCatalogStats, detectBaseUrlMismatch, environmentOf, extractHeaderNode, fetchEnvironment, formatEnvironmentSummaryText,
   formatHeapSummary, formatUptime, resolveNodeIdentity, splitSiteUrl, stripProtocol,
   type EnvironmentInfo,
 } from './environment';
@@ -168,6 +168,7 @@ describe('core/environment', () => {
       headers: { Accept: 'application/json' },
     });
     expect(res?.env.host).toBe('wiki-node-01');
+    expect(res?.env).toEqual(env);   // a full answer comes through as it is
     expect(res?.headerNode.nodeId).toBe('jira-node-1');
 
     const forbiddenFetch = vi.fn<typeof fetch>().mockResolvedValue(new Response('{}', { status: 403 }));
@@ -180,6 +181,21 @@ describe('core/environment', () => {
 
     const netErrFetch = vi.fn<typeof fetch>().mockRejectedValue(new TypeError('offline'));
     expect(await fetchEnvironment('/jira', netErrFetch)).toBeNull();
+  });
+
+  it('fills what an answer leaves out, so the dialog and the summary never read a missing part', () => {
+    expect(environmentOf({ format: 2 })).toBeNull();
+    expect(environmentOf(null)).toBeNull();
+    const env = environmentOf({ format: 1, host: 'h', vm: null, cluster: { clustered: true, nodes: [null, { id: 'n1' }] }, heap: { used: 'x' } })!;
+    expect(env.vm).toEqual({ name: '', version: '', vendor: '', specVersion: '' });
+    expect(env.os.cpus).toBe(0);
+    expect(env.pid).toBe(-1);
+    expect(env.cluster.nodes.map((n) => n.id)).toEqual(['', 'n1']);
+    expect(formatHeapSummary(env.heap)).toBeNull();
+    // the summary reads env.vm, env.os and env.runtime without a check: with them missing it threw
+    const text = formatEnvironmentSummaryText({ siteUrl: '', productLabel: 'Jira', version: '1', summary: null, operationsCount: 0, env });
+    expect(text).toContain('Process: host h');
+    expect(text).toContain('Cluster: Data Center');
   });
 
   it('formats plain-text environment summary for sysadmin and non-sysadmin users', () => {

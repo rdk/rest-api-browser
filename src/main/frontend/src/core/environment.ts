@@ -242,6 +242,69 @@ export function detectBaseUrlMismatch(
   return canonicalOrigin === currentOrigin ? null : { canonicalOrigin, browserOrigin: currentOrigin };
 }
 
+type Raw = Record<string, unknown>;
+const obj = (v: unknown): Raw => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Raw) : {});
+const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+const num = (v: unknown, missing = 0): number => (typeof v === 'number' && Number.isFinite(v) ? v : missing);
+
+/**
+ * The /environment answer with every field the page reads present and of its type: a server of another version,
+ * or one that could not read a part (no cluster manager, no heap bean), leaves fields out, and the dialog and the
+ * copied summary read them without a check. A missing text is "", a missing count 0, a missing time or heap
+ * figure -1 (unknown).
+ * Null when it is not the format this page knows.
+ */
+export function environmentOf(raw: unknown): EnvironmentInfo | null {
+  const r = obj(raw);
+  if (r.format !== 1) return null;
+  const product = obj(r.product);
+  const vm = obj(r.vm);
+  const os = obj(r.os);
+  const heap = obj(r.heap);
+  const cluster = obj(r.cluster);
+  const paths = obj(r.paths);
+  const runtime = obj(r.runtime);
+  const scalpel = obj(obj(r.companions).liveScalpel);
+  return {
+    format: 1,
+    ts: num(r.ts),
+    baseUrl: str(r.baseUrl),
+    contextPath: str(r.contextPath),
+    host: str(r.host),
+    pid: num(r.pid, -1),
+    uptimeMs: num(r.uptimeMs, -1),
+    startTimeMs: num(r.startTimeMs, -1),
+    product: { name: str(product.name), version: str(product.version), build: str(product.build) },
+    plugin: { version: str(obj(r.plugin).version) },
+    vm: { name: str(vm.name), version: str(vm.version), vendor: str(vm.vendor), specVersion: str(vm.specVersion) },
+    os: { name: str(os.name), arch: str(os.arch), cpus: num(os.cpus) },
+    heap: { used: num(heap.used, -1), committed: num(heap.committed, -1), max: num(heap.max, -1) },
+    cluster: {
+      clustered: cluster.clustered === true,
+      name: str(cluster.name),
+      nodeId: str(cluster.nodeId),
+      nodeName: str(cluster.nodeName),
+      uptimeMs: num(cluster.uptimeMs, -1),
+      nodeCount: num(cluster.nodeCount),
+      nodes: (Array.isArray(cluster.nodes) ? cluster.nodes : []).map((n) => {
+        const node = obj(n);
+        return { id: str(node.id), name: str(node.name), address: str(node.address), state: str(node.state), local: node.local === true };
+      }),
+    },
+    paths: {
+      home: str(paths.home), sharedHome: str(paths.sharedHome), install: str(paths.install),
+      javaHome: str(paths.javaHome), tempDir: str(paths.tempDir),
+    },
+    runtime: {
+      pluginsEnabled: num(runtime.pluginsEnabled), pluginsTotal: num(runtime.pluginsTotal),
+      bundlesActive: num(runtime.bundlesActive), bundlesTotal: num(runtime.bundlesTotal),
+    },
+    companions: {
+      liveScalpel: { enabled: scalpel.enabled === true, ...(typeof scalpel.version === 'string' ? { version: scalpel.version } : {}) },
+    },
+  };
+}
+
 export async function fetchEnvironment(
   baseUrl: string,
   fetchFn: typeof fetch = (input, init) => fetch(input, init),
@@ -253,10 +316,10 @@ export async function fetchEnvironment(
       headers: { Accept: 'application/json' },
     });
     if (!res.ok || isLoginAnswer(res, true)) return null;
-    const raw = (await res.json()) as Partial<EnvironmentInfo> | null;
-    if (!raw || raw.format !== 1) return null;
+    const env = environmentOf(await res.json());
+    if (!env) return null;
     const headerNode = extractHeaderNode(res.headers);
-    return { env: raw as EnvironmentInfo, headerNode, fetchedAt: Date.now() };
+    return { env, headerNode, fetchedAt: Date.now() };
   } catch {
     return null;
   }
