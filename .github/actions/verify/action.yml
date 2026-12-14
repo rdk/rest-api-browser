@@ -18,7 +18,7 @@ runs:
     - uses: actions/cache@v6
       with:
         path: ~/.npm
-        key: ${{ runner.os }}-npm-${{ hashFiles('src/main/frontend/package-lock.json', 'src/test/product/package-lock.json') }}
+        key: ${{ runner.os }}-npm-${{ hashFiles('src/main/frontend/package-lock.json', 'src/test/product/package-lock.json', 'src/main/resources/assets/rab/package-lock.json') }}
         restore-keys: ${{ runner.os }}-npm-
 
     # A fresh runner's first browser start takes about 20 s: its files are not cached yet (every later start takes
@@ -79,6 +79,19 @@ runs:
         python3 -B -m py_compile src/test/product/smoke.py src/test/product/mcp_pat_check.py client/rab.py client/test_rab.py
         python3 -B -m unittest discover -s client -v
         python3 -B -m unittest discover -s src/test/product -p 'test_*.py' -v
+
+    # The classic UI's committed bundle is built by hand (docs/DEVELOPMENT.md); its build tools are pinned in
+    # package-lock.json, so rebuilding it from the sources gives the same bytes, and a source changed without a rebuild
+    # (or a bundle edited by hand) fails here
+    - name: Classic UI bundle matches its sources
+      shell: bash
+      run: |
+        if [ -d "$GITHUB_WORKSPACE/target/node" ]; then export PATH="$GITHUB_WORKSPACE/target/node:$PATH"; fi
+        cd src/main/resources/assets/rab
+        npm ci --no-audit --no-fund
+        npx grunt
+        git diff --exit-code --stat -- rest-api-browser.min.js \
+          || { echo "rest-api-browser.min.js differs from a rebuild of its sources: run npm ci && npx grunt in src/main/resources/assets/rab and commit it"; exit 1; }
 
     # mvn test builds the new UI too (npm run build in generate-resources), so the mock E2E runs in fast mode as well
     - name: Offline mock Playwright E2E

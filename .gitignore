@@ -14,7 +14,6 @@ __pycache__/
 src/test/product/local.env
 src/test/product/test-results/
 src/test/product/playwright-report/
-src/main/resources/assets/rab/package-lock.json
 
 # agent worktrees of Claude Code
 .claude/worktrees/

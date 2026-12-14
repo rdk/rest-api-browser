@@ -47,13 +47,16 @@ Run the layer you changed; the full build runs the Java and the UI's unit tests.
 
 Outside dev mode the classic UI loads `src/main/resources/assets/rab/rest-api-browser.min.js`, a bundle of the scripts
 listed in `Gruntfile.js` next to it. The Maven build does not regenerate it. After changing one of those scripts,
-rebuild the bundle and commit only the `.min.js`:
+rebuild the bundle and commit the `.min.js` with it:
 
 ```bash
 cd src/main/resources/assets/rab
-npm install && npx grunt
+npm ci && npx grunt
 ```
 
+- The build tools are pinned (`package.json`, `package-lock.json`, uglify-js 3.19.3), so a rebuild gives the same
+  bytes: CI rebuilds the bundle and fails when it differs from the committed one. Change those versions only together
+  with a rebuilt bundle.
 - In dev mode (`-Datlassian.dev.mode=true`, which the Atlassian Plugin SDK sets for the products it starts) the page
   loads the scripts one by one instead.
 - `config.js` is not in the bundle: it loads before it, as a file of its own.
