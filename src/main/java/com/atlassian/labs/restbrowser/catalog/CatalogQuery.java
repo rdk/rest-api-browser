@@ -97,7 +97,7 @@ public final class CatalogQuery {
             }
             md.append('\n');
             if (spec.summary() != null && !spec.summary().isBlank()) {
-                md.append("  ").append(spec.summary()).append('\n');
+                md.append("  ").append(oneLine(spec.summary())).append('\n');
             }
             if (!spec.params().isEmpty()) {
                 md.append("  Params: ");
@@ -628,17 +628,70 @@ public final class CatalogQuery {
     /** A REST version segment: {@code 2}, {@code 1.0}, {@code v3}. */
     private static final Pattern VERSION_SEGMENT = Pattern.compile("v?\\d+(?:\\.\\d+)*");
 
-    private static boolean matchesSafeRegex(String regex, String candidate) {
+    static boolean matchesSafeRegex(String regex, String candidate) {
+        return matchesSafeRegex(regex, candidate, REGEX_STEP_BUDGET);
+    }
+
+    static boolean matchesSafeRegex(String regex, String candidate, int budget) {
         if (regex.isEmpty() || ".*".equals(regex) || ".+".equals(regex)) {
             return !regex.equals(".+") || !candidate.isEmpty();
         }
         if (regex.length() > MAX_PATH_REGEX_LEN || NESTED_QUANTIFIERS.matcher(regex).find()) {
-            return true; // avoid ReDoS; treat exotic user regexes permissively
+            return true; // avoid ReDoS; treat exotic plugin regexes permissively
         }
         try {
-            return Pattern.compile(regex).matcher(candidate).matches();
+            return Pattern.compile(regex).matcher(new BudgetedChars(candidate, budget)).matches();
         } catch (PatternSyntaxException e) {
             return false;
+        } catch (BudgetedChars.Exhausted e) {
+            return true; // a backtracking pattern the screen above missed ((a|aa)+, {n} repeats): permissive again
+        }
+    }
+
+    /** Character reads a template regex may make on one URL segment before it counts as matching. */
+    static final int REGEX_STEP_BUDGET = 200_000;
+
+    /** A string that stops a regex after a budget of character reads, whatever the pattern's shape. */
+    static final class BudgetedChars implements CharSequence {
+        static final class Exhausted extends RuntimeException {
+            Exhausted() {
+                super(null, null, false, false);
+            }
+        }
+
+        private final String s;
+        private final int[] left;
+
+        BudgetedChars(String s, int budget) {
+            this(s, new int[]{budget});
+        }
+
+        private BudgetedChars(String s, int[] left) {
+            this.s = s;
+            this.left = left;
+        }
+
+        @Override
+        public char charAt(int index) {
+            if (--left[0] < 0) {
+                throw new Exhausted();
+            }
+            return s.charAt(index);
+        }
+
+        @Override
+        public int length() {
+            return s.length();
+        }
+
+        @Override
+        public CharSequence subSequence(int start, int end) {
+            return new BudgetedChars(s.substring(start, end), left);
+        }
+
+        @Override
+        public String toString() {
+            return s;
         }
     }
 
@@ -733,6 +786,11 @@ public final class CatalogQuery {
         while (start < end && s.charAt(start) == '/') start++;
         while (end > start && s.charAt(end - 1) == '/') end--;
         return s.substring(start, end);
+    }
+
+    /** Plugin-written text on one line, so it cannot start a heading or list of its own in the Markdown. */
+    static String oneLine(String s) {
+        return s == null ? "" : s.replaceAll("\\s+", " ").trim();
     }
 
     private static String trimOrNull(String s) {

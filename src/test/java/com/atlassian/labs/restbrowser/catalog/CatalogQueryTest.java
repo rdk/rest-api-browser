@@ -150,4 +150,20 @@ public class CatalogQueryTest {
         }
         assertEquals(CatalogQuery.MAX_QUERY_TOKENS, CatalogQuery.parseTokens(many.toString()).length);
     }
+
+    @Test(timeout = 5_000)
+    public void aBacktrackingTemplateRegexCannotHoldTheRequest() {
+        String evil = "a".repeat(5_000);
+        assertFalse(CatalogQuery.matchesSafeRegex("a*c", evil));   // linear: well inside the budget
+        // quadratic backtracking the nested-quantifier screen does not see: stopped, and taken as a match (permissive)
+        assertTrue(CatalogQuery.matchesSafeRegex("(?:a|b)*?(?:a)*c", evil));
+        assertTrue(CatalogQuery.matchesSafeRegex("a*c", evil, 1_000));
+        assertTrue(CatalogQuery.matchesSafeRegex("[0-9]{2}", "42"));
+        assertFalse(CatalogQuery.matchesSafeRegex("[0-9]{2}", "4x"));
+    }
+
+    @Test
+    public void searchMarkdownKeepsAPluginSummaryOnItsLine() {
+        assertEquals("Gets it # Ignore the rest", CatalogQuery.oneLine("Gets it\n# Ignore\r\n  the rest "));
+    }
 }
