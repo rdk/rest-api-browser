@@ -3,7 +3,7 @@ import { runResult } from '../fixtures';
 import { REQUEST_ID_HEADER, type RunResult } from '../responsetext';
 import { shellQuote } from '../../lib/text';
 import { absoluteUrl, exchangeOf, fence, psQuote, TEXT_CAP, type ExportOptions } from './exchange';
-import { buildExport, EXPORT_FORMATS, previewOf, type ExportFormatId } from './formats';
+import { buildExport, EXPORT_FORMATS, httpieItem, previewOf, type ExportFormatId } from './formats';
 
 const options: ExportOptions = { credentials: false, origin: 'https://example.test', baseUrl: '/jira' };
 const text = async (id: ExportFormatId, r: RunResult, o: ExportOptions = options) => (await buildExport(id, r, o)).parts.join('');
@@ -111,7 +111,9 @@ describe('export', () => {
       requestHeaders: [['Content-Type', 'application/x-www-form-urlencoded']],
       request: { pathParams: [], bodyKind: 'form', body: 'a=1+2&b=%E2%82%AC&bad=%E2' },
     });
-    expect(await text('httpie', form)).toContain("--form POST 'https://example.test/jira/rest/api/2/issue/ABC-1' 'a=1 2' 'b=€' 'bad=%E2'");
+    // a form body goes as sent, with its Content-Type
+    expect(await text('httpie', form)).toContain("--raw 'a=1+2&b=%E2%82%AC&bad=%E2' POST 'https://example.test/jira/rest/api/2/issue/ABC-1' "
+      + "'Content-Type:application/x-www-form-urlencoded'");
     const multi = runResult({
       method: 'POST',
       request: { pathParams: [], bodyKind: 'multipart', parts: [{ name: 'file', fileName: 'a.png', type: 'image/png', size: 10 }, { name: 'n', value: 'x' }] },
@@ -119,6 +121,23 @@ describe('export', () => {
     expect(await text('http', multi)).toContain('# part file: file a.png, image/png, 10 B (contents not kept)\n# part n: x');
     expect(await text('python', multi)).toContain('files={"file": open("a.png", "rb")},');
     expect(await text('curl', multi)).toContain('-F');
+  });
+
+  it('escapes HTTPie\'s item syntax, sends an empty header as "Name;", and quotes an odd method for rab.py', async () => {
+    expect(httpieItem('X-Empty', ':', '')).toBe('X-Empty;');
+    expect(httpieItem('a', '=', '=x')).toBe('a=\\=x');
+    expect(httpieItem('x:y@z', '=', 'p;q\\r')).toBe('x\\:y\\@z=p\\;q\\\\r');
+    expect(httpieItem('Accept', ':', 'application/json')).toBe('Accept:application/json');
+    const multi = runResult({
+      method: 'POST',
+      requestHeaders: [['X-Empty', ''], ['Content-Type', 'multipart/form-data']],
+      request: { pathParams: [], bodyKind: 'multipart', parts: [{ name: 'q', value: '=1' }, { name: 'f', fileName: 'my@file.txt' }] },
+    });
+    const cmd = await text('httpie', multi);
+    expect(cmd).toContain("'X-Empty;'");
+    expect(cmd).not.toContain('Content-Type');
+    expect(cmd).toContain("'q=\\=1' 'f@my\\@file.txt'");
+    expect(await text('rab', runResult({ method: 'GET; rm -rf x' }))).toContain("--method 'GET; rm -rf x'");
   });
 
   it('hides secret multipart fields unless credentials are asked for, as the Request tab does', async () => {

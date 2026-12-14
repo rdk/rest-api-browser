@@ -268,26 +268,36 @@ function curl(ex: Exchange): ExportOutput {
   return out([text + '\n'], 'text/plain', 'request.sh', [...ex.notes, ...notes]);
 }
 
+/**
+ * One HTTPie request item ("Name:value", "field=value", "field@file"): a backslash before every character HTTPie
+ * reads as a separator (= : @ ;) and before a backslash, in the name and the value, so neither is read as another
+ * kind of item ("a==b" would be a query parameter, "x:=1" JSON).
+ */
+export function httpieItem(name: string, separator: ':' | '=' | '@', value: string): string {
+  const esc = (s: string) => s.replace(/[\\=:@;]/g, '\\$&');
+  // "Name:" with nothing after it removes a header: an empty one is "Name;"
+  return separator === ':' && value === '' ? esc(name) + ';' : esc(name) + separator + esc(value);
+}
+
+/** An HTTP method as a shell word: as it is when it is a plain token, else quoted. */
+const shellMethod = (method: string) => (/^[A-Za-z][A-Za-z0-9-]*$/.test(method) ? method : shellQuote(method));
+
 function httpie(ex: Exchange): ExportOutput {
   const { body, notes } = commandBody(ex);
   const args = ['http', '--ignore-stdin'];
   if (!hasAuth(ex)) args.push('-A', 'bearer', '-a', '"$PAT"');
   const r = ex.request;
-  if (r.bodyKind === 'form') args.push('--form');
   if (r.bodyKind === 'multipart') args.push('--multipart');
-  if (r.bodyKind === 'text' && body !== undefined) args.push('--raw', shellQuote(body));
-  args.push(ex.method, shellQuote(ex.url));
+  // a text or form body goes as sent, with its Content-Type: no item syntax to get wrong
+  if ((r.bodyKind === 'text' || r.bodyKind === 'form') && body !== undefined) args.push('--raw', shellQuote(body));
+  args.push(shellMethod(ex.method), shellQuote(ex.url));
   for (const [k, v] of ex.requestHeaders) {
-    if (r.bodyKind !== 'text' && k.toLowerCase() === 'content-type') continue;
-    args.push(shellQuote(`${k}:${v}`));
+    if (r.bodyKind === 'multipart' && k.toLowerCase() === 'content-type') continue;
+    args.push(shellQuote(httpieItem(k, ':', v)));
   }
-  if (r.bodyKind === 'form' && body !== undefined) {
-    for (const pair of body.split('&').filter(Boolean)) {
-      const eq = pair.indexOf('=');
-      args.push(shellQuote(`${formDecode(eq < 0 ? pair : pair.slice(0, eq))}=${eq < 0 ? '' : formDecode(pair.slice(eq + 1))}`));
-    }
+  for (const p of r.parts ?? []) {
+    args.push(shellQuote(p.fileName !== undefined ? httpieItem(p.name, '@', p.fileName || 'file') : httpieItem(p.name, '=', p.value ?? '')));
   }
-  for (const p of r.parts ?? []) args.push(shellQuote(p.fileName !== undefined ? `${p.name}@${p.fileName || 'file'}` : `${p.name}=${p.value ?? ''}`));
   return out([args.join(' ') + '\n'], 'text/plain', 'request.sh', [...ex.notes, ...notes]);
 }
 
@@ -364,7 +374,7 @@ function rab(ex: Exchange, options: ExportOptions): ExportOutput {
   const u = new URL(ex.url);
   const text = [
     '# Needs RAB_TOKEN (a Personal Access Token), or RAB_USER and RAB_PASSWORD.',
-    `python rab.py --url ${shellQuote(base)} context --url ${shellQuote(u.pathname + u.search)} --method ${ex.method}`,
+    `python rab.py --url ${shellQuote(base)} context --url ${shellQuote(u.pathname + u.search)} --method ${shellMethod(ex.method)}`,
     '',
   ].join('\n');
   return out([text], 'text/plain', 'rab.sh', ex.notes);
