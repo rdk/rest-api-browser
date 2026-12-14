@@ -354,15 +354,31 @@ final class ClassMetadataSerializer {
         }
     }
 
-    private static boolean hasJaxRsBindingAnnotation(Parameter p) {
+    /** JAX-RS annotations that bind a parameter to something other than the request body. */
+    private static final java.util.Set<String> JAXRS_BINDINGS = java.util.Set.of("PathParam", "QueryParam",
+            "HeaderParam", "CookieParam", "MatrixParam", "FormParam", "BeanParam", "Context", "Suspended");
+
+    /**
+     * Whether the parameter is bound to something other than the body. Matched by package, not by a name ending in
+     * "Param": Swagger's {@code @ApiParam} documents the body parameter and must not hide it.
+     */
+    static boolean hasJaxRsBindingAnnotation(Parameter p) {
         for (Annotation a : ReflectiveBridge.safeDeclaredAnnotations(p)) {
-            String n = a.annotationType().getName();
-            if (n.endsWith("Param") || n.endsWith(".Context") || n.endsWith(".Suspended")
-                    || n.endsWith(".BeanParam") || n.endsWith(".MultipartFormParam") || n.endsWith(".FormDataParam")) {
+            if (isBinding(a.annotationType().getName())) {
                 return true;
             }
         }
         return false;
+    }
+
+    static boolean isBinding(String annotation) {
+        for (String pkg : new String[]{"javax.ws.rs.", "jakarta.ws.rs."}) {
+            if (annotation.startsWith(pkg)) {
+                return JAXRS_BINDINGS.contains(annotation.substring(annotation.lastIndexOf('.') + 1));
+            }
+        }
+        // multipart parts: Jersey's FormDataParam, Atlassian REST's MultipartFormParam
+        return annotation.endsWith(".MultipartFormParam") || annotation.endsWith(".FormDataParam");
     }
 
     private static MethodStats inspectDeclaredMethods(Class<?> c) {
