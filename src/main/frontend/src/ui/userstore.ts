@@ -75,6 +75,7 @@ function storedEntry(e: unknown): HistoryEntry | null {
 export class UserStore {
   private readonly prefix: string;
   private readonly historyKey: string;
+  private readonly prefsKey: string;
   private readonly storage: Storage | null;
   private readonly memory = new Map<string, string>();
   private readonly memoryOnly = new Set<string>();   // keys whose last write failed: memory wins over storage
@@ -89,7 +90,24 @@ export class UserStore {
     this.prefix = `rab-next:${namespace}:`;
     this.storage = given === undefined ? defaultStorage() : given;
     this.historyKey = user ? 'history:' + encodeURIComponent(user) : 'history';
-    if (user) this.remove('history');
+    this.prefsKey = user ? 'prefs:' + encodeURIComponent(user) : 'prefs';
+    if (user) {
+      this.remove('history');
+      this.adoptSharedPrefs();
+    }
+  }
+
+  /**
+   * Older versions kept one set of preferences per browser, shared by whoever signed in. A user without their own
+   * takes the layout from it, but never the decompiler tabs someone else had open: those leave the shared entry for
+   * good, and the layout stays there for the next user.
+   */
+  private adoptSharedPrefs(): void {
+    const shared = this.read<unknown>('prefs', null);
+    if (!shared || typeof shared !== 'object' || Array.isArray(shared)) return;
+    const { sourceTabs, ...layout } = shared as Prefs;
+    if (sourceTabs !== undefined) this.write('prefs', layout);
+    if (this.readRaw(this.prefsKey) == null) this.write(this.prefsKey, layout);
   }
 
   private readRaw(key: string): string | null {
@@ -222,8 +240,9 @@ export class UserStore {
     this.write(this.historyKey, this.all().filter((e) => e.opKey !== opKey));
   }
 
+  /** The preferences of this user (per user when the page knows who, else per browser). */
   prefsNow(): Prefs {
-    const p = this.read<Prefs>('prefs', {});
+    const p = this.read<Prefs>(this.prefsKey, {});
     return p && typeof p === 'object' && !Array.isArray(p) ? p : {};
   }
 
@@ -232,6 +251,6 @@ export class UserStore {
   }
 
   async setPrefs(patch: Partial<Prefs>): Promise<void> {
-    this.write('prefs', { ...this.prefsNow(), ...patch });
+    this.write(this.prefsKey, { ...this.prefsNow(), ...patch });
   }
 }

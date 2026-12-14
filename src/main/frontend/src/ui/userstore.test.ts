@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RequestValues } from '../core/request';
-import { UserStore, historyUrl, isCredentialHeader, isCredentialParam } from './userstore';
+import { UserStore, historyUrl, isCredentialHeader, isCredentialParam, type Prefs } from './userstore';
 import { module, op, summary } from '../core/fixtures';
 
 class FakeStorage implements Storage {
@@ -306,10 +306,23 @@ describe('UserStore second review', () => {
     await alice.addHistory(entry('a'));
     expect(await new UserStore('site', 'bob', st).history('a')).toHaveLength(0);
     expect(await new UserStore('site', 'alice', st).history('a')).toHaveLength(1);
-    // the preferences stay the site's
-    await alice.setPrefs({ skin: 'calm' });
-    expect((await new UserStore('site', 'bob', st).prefs()).skin).toBe('calm');
-    expect(new UserStore('site', undefined, st).prefsNow().skin).toBe('calm');
+  });
+
+  it('keeps preferences per user; a user takes the old shared layout, never the decompiler tabs someone had open', async () => {
+    const st = new FakeStorage();
+    const tabs = { tabs: [{ fqcn: 'com.example.Secret' }], active: 0, open: true } as unknown as Prefs['sourceTabs'];
+    await new UserStore('site', st).setPrefs({ skin: 'calm', split: 0.4, sourceTabs: tabs });
+
+    const alice = new UserStore('site', 'alice', st);
+    expect(alice.prefsNow()).toEqual({ skin: 'calm', split: 0.4 });
+    expect(JSON.parse(st.data.get('rab-next:site:prefs')!)).toEqual({ skin: 'calm', split: 0.4 });
+    await alice.setPrefs({ skin: 'dark', sourceTabs: tabs });
+
+    const bob = new UserStore('site', 'bob', st);
+    expect(bob.prefsNow()).toEqual({ skin: 'calm', split: 0.4 });
+    expect(new UserStore('site', 'alice', st).prefsNow()).toEqual({ skin: 'dark', split: 0.4, sourceTabs: tabs });
+    // anonymous: the browser's
+    expect(new UserStore('site', undefined, st).prefsNow()).toEqual({ skin: 'calm', split: 0.4 });
   });
 
   it('drops the response previews old versions stored', async () => {
