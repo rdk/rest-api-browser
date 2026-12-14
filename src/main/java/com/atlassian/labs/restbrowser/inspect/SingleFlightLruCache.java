@@ -57,7 +57,9 @@ public final class SingleFlightLruCache<K, V> {
 
     /**
      * Returns the cached value if present; otherwise joins an active computation for {@code key} or runs
-     * {@code loader} under the concurrency permit. {@code hitOut[0]} is set to {@code true} when served from cache.
+     * {@code loader} under the concurrency permit. {@code hitOut[0]} is set to {@code true} only when served from the
+     * cache; a caller that waited for another thread's computation gets {@code false}. A loader exception reaches
+     * every waiter of that flight and is not cached.
      */
     public V getOrCompute(K key, Supplier<V> loader, boolean[] hitOut) {
         final long deadlineNanos = acquireTimeoutMs > 0
@@ -80,7 +82,8 @@ public final class SingleFlightLruCache<K, V> {
                     } else {
                         result = existing.get();
                     }
-                    setHit(hitOut, result != null);
+                    // Not a hit: this caller waited for the computation, and its elapsed time says how long.
+                    setHit(hitOut, false);
                     return result;
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
