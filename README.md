@@ -17,26 +17,30 @@
 > the other Data Center products of Platforms 8 and 9. See [About this fork](#about-this-fork).
 
 REST API Browser is an app for **Atlassian Data Center** products: Jira, Confluence, Bitbucket, Bamboo and Crowd. It
-lists the REST endpoints of the instance it is installed in, documented or not: the product's own, those of its
-bundled apps and those of the apps you added. For each one you can read its parameters, send a request with your own
-session and inspect the answer, without leaving the browser.
+shows the REST endpoints your instance serves, the product's own and every app's, documented or not. It reads them
+from the running product, so they match your version and your apps. You can send a request to any endpoint from the
+browser, as yourself, and system administrators can open the Java code behind it in a built-in decompiler.
 
-The list is built from the running product rather than from documentation, so it matches the version and the apps
-you have. System administrators can also open the Java code behind an endpoint in a built-in decompiler, and scripts
-and AI agents can read the same information through a REST API and a read-only MCP server.
+It is built for people and for AI agents: a web UI, and token-efficient connectors for agents (a read-only MCP server,
+a REST API with compact answers and a command-line client).
 
-It is meant for administrators, app developers and support engineers. It does not run on Atlassian Cloud, whose APIs
-are documented on [developer.atlassian.com](https://developer.atlassian.com).
+It does not run on Atlassian Cloud.
 
 ## Screenshots
 
 <p align="center">
-  <img src="docs/images/new-ui.png" width="760" alt="The UI on Jira 11: the product's REST operations grouped by module on the left; on the right an operation's form, Send under its URL, and below it the response's tabs with its JSON reply" /><br />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/new-ui-dark.png" />
+    <img src="docs/images/new-ui.png" width="760" alt="The UI on Jira 11: the product's REST operations grouped by module on the left; on the right an operation's form, Send under its URL, and below it the response's tabs with its JSON reply" />
+  </picture><br />
   <sub>The UI on Jira 11: the instance's REST operations grouped by module, an operation's form and, below it, the answer to the request.</sub>
 </p>
 
 <p align="center">
-  <img src="docs/images/decompiler.png" width="760" alt="Tabbed Java decompiler window in REST API Browser 4.7.3 on Jira 11: Vineflower 1.12.0, method outline with REST verb badges, clickable class references and inline REST endpoint links" /><br />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/decompiler-dark.png" />
+    <img src="docs/images/decompiler.png" width="760" alt="Tabbed Java decompiler window in REST API Browser 4.7.3 on Jira 11: Vineflower 1.12.0, method outline with REST verb badges, clickable class references and inline REST endpoint links" />
+  </picture><br />
   <sub>The decompiler window (system administrators): the class behind an endpoint, its methods with their REST verbs, and class names that open their own source.</sub>
 </p>
 
