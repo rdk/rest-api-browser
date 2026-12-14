@@ -6,7 +6,7 @@ import {
   type BundleResourceEntry,
 } from '../../core/codeintel';
 import { describeDetailsError } from '../../core/detailserror';
-import { CopyButton, formatBytes } from '../bits';
+import { CopyButton, formatBytes, SearchInput } from '../bits';
 
 export function BundleResourcesPanel({
   baseUrl,
@@ -82,13 +82,12 @@ export function BundleResourcesPanel({
         {totalCount !== null && <span class="rab-n-java-nav-count">{totalCount}</span>}
       </div>
       <form class="rab-n-intel-form" onSubmit={applyFilter}>
-        <input
-          type="search"
+        <SearchInput
           class="rab-n-input"
           placeholder="Path prefix (e.g. templates/)…"
-          aria-label="Filter bundle resource path prefix"
+          ariaLabel="Filter bundle resource path prefix"
           value={prefix}
-          onInput={(e) => setPrefix((e.target as HTMLInputElement).value)}
+          onValue={setPrefix}
         />
         <button type="submit" class="rab-n-button" disabled={loading || !hasTarget}>Filter</button>
       </form>

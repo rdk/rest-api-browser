@@ -6,7 +6,7 @@ import {
   groupRows, matchUrlQuery, parseSearchQuery, search, type Filters, type GroupRow, type SearchRow,
 } from '../core/search';
 import { VirtualList } from './VirtualList';
-import { MethodBadge, PathText, plural, usePin } from './bits';
+import { clearOnEscape, MethodBadge, PathText, plural, usePin } from './bits';
 import { searchWords } from '../lib/jaxrs-router';
 import { moduleFact, rowTicks, type Fact } from '../core/facts';
 import { isWaiting, moduleReason, rowLabel } from '../core/explain';
@@ -68,13 +68,12 @@ export function Sidebar(p: SidebarProps) {
     }, 120);
   };
   const onSearchKey = (e: KeyboardEvent) => {
-    if (e.key !== 'Escape' || !typed) return;
-    e.preventDefault();
-    e.stopPropagation();
-    clearTimeout(typing.current);
-    typing.current = undefined;
-    setTyped('');
-    query('');
+    clearOnEscape(e, typed, () => {
+      clearTimeout(typing.current);
+      typing.current = undefined;
+      setTyped('');
+      query('');
+    });
   };
   const flushQuery = () => {
     if (typing.current === undefined) return false;

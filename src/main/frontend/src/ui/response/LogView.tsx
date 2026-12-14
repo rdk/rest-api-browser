@@ -10,7 +10,7 @@ import {
 import type { RunResult } from '../../core/responsetext';
 import type { OpenTabRequest } from '../../core/sourcetabs';
 import { tipProps } from '../../core/uitips';
-import { CopyButton, download, plural } from '../bits';
+import { CopyButton, download, plural, SearchInput } from '../bits';
 
 /** At most this many entries are drawn; Copy and Download take them all. */
 export const LOG_SHOWN_MAX = 1000;
@@ -302,8 +302,8 @@ export function LogView({ result, baseUrl, fetchFn = browserFetch, onOpenClass, 
             <span key={l} class={'rab-n-log-count level-' + l.toLowerCase()}>{counts[l]} {l.toLowerCase()}</span>
           ))}
         </span>
-        <input type="search" class="rab-n-log-filter" placeholder="Filter lines" aria-label="Filter log lines" value={filter}
-               data-testid="log-filter" onInput={(e) => setFilter((e.target as HTMLInputElement).value)} />
+        <SearchInput class="rab-n-log-filter" placeholder="Filter lines" ariaLabel="Filter log lines" value={filter}
+                     testId="log-filter" onValue={setFilter} />
         <span class="rab-n-spacer" />
         <CopyButton label="Copy" testId="log-copy" disabled={!shown.length} text={() => logText(shown)}
                     tip={{ title: 'Copy', body: shown.length ? `Copy the ${plural(shown.length, 'entry', 'entries')} shown.` : 'No lines to copy.', tone: shown.length ? undefined : 'warn' }} />

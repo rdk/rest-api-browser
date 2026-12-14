@@ -401,6 +401,50 @@ export function Tabs<T extends string>({ tabs, value, onChange, label, panelId }
   );
 }
 
+/**
+ * Escape in a search box with text in it: clears the text and takes the key, so nothing behind closes (GUIDELINES:
+ * a search box clears itself explicitly, browsers differ). True when it did; with an empty box Escape goes on.
+ */
+export function clearOnEscape(e: KeyboardEvent, value: string, clear: () => void): boolean {
+  if (e.key !== 'Escape' || !value || e.ctrlKey || e.metaKey || e.altKey) return false;
+  e.preventDefault();
+  e.stopPropagation();
+  clear();
+  return true;
+}
+
+/**
+ * A search box (type="search") that clears itself on Escape (clearOnEscape): every search box uses it, or calls
+ * clearOnEscape from its own key handler. `onValue` gets each change, the clearing too (or `onClear`, when given).
+ */
+export function SearchInput({ value, onValue, onClear, onKeyDown, inputRef, class: className, placeholder, ariaLabel, testId }: {
+  value: string;
+  onValue: (value: string) => void;
+  onClear?: () => void;
+  onKeyDown?: (e: KeyboardEvent) => void;
+  inputRef?: { current: HTMLInputElement | null };
+  class?: string;
+  placeholder?: string;
+  ariaLabel: string;
+  testId?: string;
+}) {
+  return (
+    <input
+      ref={inputRef}
+      class={className}
+      type="search"
+      placeholder={placeholder}
+      aria-label={ariaLabel}
+      data-testid={testId}
+      value={value}
+      onInput={(e) => onValue((e.target as HTMLInputElement).value)}
+      onKeyDown={(e) => {
+        if (!clearOnEscape(e, value, onClear ?? (() => onValue('')))) onKeyDown?.(e);
+      }}
+    />
+  );
+}
+
 /** Copies text: the Clipboard API, else an invisible textarea (older browsers, no permission); true when it worked. */
 export async function copyText(value: string): Promise<boolean> {
   try {

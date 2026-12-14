@@ -7,6 +7,7 @@ import {
 } from '../../core/codeintel';
 import { describeDetailsError } from '../../core/detailserror';
 import type { OpenTabRequest } from '../../core/sourcetabs';
+import { SearchInput } from '../bits';
 
 export function CallersPanel({
   baseUrl,
@@ -81,22 +82,20 @@ export function CallersPanel({
         {data && <span class="rab-n-java-nav-count">{data.count}</span>}
       </div>
       <form class="rab-n-intel-form is-col" onSubmit={submit}>
-        <input
-          type="search"
+        <SearchInput
           class="rab-n-input"
           placeholder="Method name (optional)…"
-          aria-label="Filter caller target method"
+          ariaLabel="Filter caller target method"
           value={method}
-          onInput={(e) => setMethod((e.target as HTMLInputElement).value)}
+          onValue={setMethod}
         />
         <div class="rab-n-intel-row">
-          <input
-            type="search"
+          <SearchInput
             class="rab-n-input"
             placeholder="Caller package prefix…"
-            aria-label="Filter caller package prefix"
+            ariaLabel="Filter caller package prefix"
             value={pkg}
-            onInput={(e) => setPkg((e.target as HTMLInputElement).value)}
+            onValue={setPkg}
           />
           <button type="submit" class="rab-n-button" disabled={loading}>Find</button>
         </div>
@@ -198,14 +197,13 @@ export function GrepPanel({
       </div>
       <form class="rab-n-intel-form is-col" onSubmit={runSearch}>
         <div class="rab-n-intel-row">
-          <input
-            type="search"
+          <SearchInput
             class="rab-n-input"
             placeholder="Substring in bytecode…"
-            aria-label="Bytecode grep query"
-            data-testid="grep-query-input"
+            ariaLabel="Bytecode grep query"
+            testId="grep-query-input"
             value={query}
-            onInput={(e) => setQuery((e.target as HTMLInputElement).value)}
+            onValue={setQuery}
           />
           <button type="submit" class="rab-n-button" data-testid="grep-submit" disabled={loading || !query.trim()}>
             Search

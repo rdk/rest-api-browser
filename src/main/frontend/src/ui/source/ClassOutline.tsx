@@ -4,6 +4,7 @@ import { memo } from 'preact/compat';
 import { findEnclosingOutlineLine, type HttpMethod, type OutlineItem } from '../../lib/java-source';
 import { MAX_OUTLINE_SHARE, MIN_OUTLINE_W } from '../../core/sourcewindow';
 import { SplitHandle } from '../../lib/overlay';
+import { SearchInput } from '../bits';
 import type { LineTracker } from './SourceTabPane';
 
 const REST_ICON: Record<HttpMethod, { letter: string; cls: string }> = {
@@ -134,20 +135,12 @@ export const ClassOutline = memo(function ClassOutline({
             </div>
             {outline.length >= 6 && (
               <div class="rab-n-modal-outline-filter">
-                <input
-                  type="search"
+                <SearchInput
                   class="rab-n-input"
                   placeholder="Filter methods or HTTP verb…"
-                  aria-label="Filter methods"
+                  ariaLabel="Filter methods"
                   value={filter}
-                  onInput={(e) => setFilter((e.target as HTMLInputElement).value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Escape' && filter) {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      setFilter('');
-                    }
-                  }}
+                  onValue={setFilter}
                 />
               </div>
             )}

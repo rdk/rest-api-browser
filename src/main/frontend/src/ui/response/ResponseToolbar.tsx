@@ -3,7 +3,7 @@ import { statusInfo } from '../../core/explain';
 import type { ResponseViewKind, TextOptions } from '../../core/responsetext';
 import { downloadOf, textOf } from '../../core/responseviews';
 import { tipProps } from '../../core/uitips';
-import { copyText, download, plural, useFlash } from '../bits';
+import { clearOnEscape, copyText, download, plural, useFlash } from '../bits';
 import { fetchEcho, type RunResult } from '../runner';
 
 /** The rich tooltip of the response's status code. */
@@ -142,15 +142,13 @@ export function FindBox({
             }, 150);
           }}
           onKeyDown={(e) => {
-            if (e.key === 'Escape' && needle) {
-              e.preventDefault();
-              e.stopPropagation();
+            const cleared = clearOnEscape(e, needle, () => {
               clearTimeout(timer.current);
               timer.current = undefined;
               setNeedle('');
               onFind('');
-              return;
-            }
+            });
+            if (cleared) return;
             if (e.key !== 'Enter' || e.ctrlKey || e.metaKey || e.altKey) return;
             e.preventDefault();
             if (timer.current !== undefined) {

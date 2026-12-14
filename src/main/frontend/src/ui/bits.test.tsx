@@ -1,16 +1,42 @@
 // @vitest-environment jsdom
 import { render } from 'preact';
-import { useEffect, useRef } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { act } from 'preact/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { clearEscapeStack } from '../lib/overlay';
-import { CheckMark, CopyButton, MaximizeButton, MethodBadge, PathText, pinnedKind, RichTip, Tabs, usePin, type PinKind } from './bits';
+import { CheckMark, CopyButton, MaximizeButton, MethodBadge, PathText, pinnedKind, RichTip, SearchInput, Tabs, usePin, type PinKind } from './bits';
 import { unmountAll } from './testing';
 
 afterEach(() => {
   unmountAll();
   clearEscapeStack();
   document.body.innerHTML = '';
+});
+
+describe('SearchInput', () => {
+  it('clears its text on Escape and keeps the key from what is behind; an empty box lets Escape go on', () => {
+    const behind = vi.fn();
+    document.addEventListener('keydown', behind);
+    let typed = '';
+    function Box() {
+      const [v, setV] = useState('abc');
+      typed = v;
+      return <SearchInput value={v} onValue={setV} ariaLabel="Filter" testId="box" />;
+    }
+    act(() => render(<Box />, document.body));
+    const input = document.querySelector('[data-testid=box]') as HTMLInputElement;
+    expect(input.type).toBe('search');
+    act(() => {
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    });
+    expect(typed).toBe('');
+    expect(behind).not.toHaveBeenCalled();
+    act(() => {
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    });
+    expect(behind).toHaveBeenCalledTimes(1);
+    document.removeEventListener('keydown', behind);
+  });
 });
 
 describe('ui/bits components', () => {

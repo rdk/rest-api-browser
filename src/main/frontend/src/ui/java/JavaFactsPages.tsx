@@ -5,7 +5,7 @@ import { formatIsoTime } from '../../core/detailserror';
 import { tokenize } from '../../lib/java-source';
 import type { OpenTabRequest } from '../../core/sourcetabs';
 import type { Module } from '../../core/types';
-import { plural, safeHref } from '../bits';
+import { plural, safeHref, SearchInput } from '../bits';
 import { JavaTypeButton, JavaTypeExpr } from './JavaTypeLinks';
 import { originLabel } from '../../core/facts';
 import { Annotation, Code, CodeList } from './JavaSignature';
@@ -67,15 +67,11 @@ export function FilteredTable<T>({ rows, total, text, head, row }: {
   return (
     <>
       <div class="rab-n-java-filter">
-        <input class="rab-n-input" type="search" placeholder="Filter" value={typed} aria-label="Filter the list"
-               onInput={(e) => setTyped((e.target as HTMLInputElement).value)}
-               onKeyDown={(e) => {
-                 if (e.key !== 'Escape' || !typed) return;
-                 e.preventDefault();
-                 e.stopPropagation();
-                 setTyped('');
-                 setApplied('');
-               }} />
+        <SearchInput class="rab-n-input" placeholder="Filter" value={typed} ariaLabel="Filter the list" onValue={setTyped}
+                     onClear={() => {
+                       setTyped('');
+                       setApplied('');
+                     }} />
         <span class="rab-n-subtle">
           {shown.length === rows.length ? rows.length.toLocaleString() : `${shown.length.toLocaleString()} of ${rows.length.toLocaleString()}`}
           {total !== undefined && total > rows.length && `, ${(total - rows.length).toLocaleString()} more not listed`}
