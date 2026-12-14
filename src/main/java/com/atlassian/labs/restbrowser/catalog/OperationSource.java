@@ -632,7 +632,8 @@ public class OperationSource {
                         resolved, precomputedRefs, compact, outline, pluginAccessor, product),
                 fromCache);
         elapsedMs[0] = fromCache[0] ? 0L : Math.max(1L, (System.nanoTime() - t0) / 1_000_000L);
-        return json;
+        // the answer is kept while its bundle stays; the other bundles that carry the class may not
+        return fromCache[0] ? ClassOrigin.withOrigin(json, ClassOrigin.of(resolved)) : json;
     }
 
     // ---- agent & code intelligence delegations

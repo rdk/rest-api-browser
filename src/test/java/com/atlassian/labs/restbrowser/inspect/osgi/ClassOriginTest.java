@@ -33,6 +33,7 @@ import java.util.jar.Manifest;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
@@ -318,5 +319,56 @@ public class ClassOriginTest {
         ClassOrigin.Origin o = ClassOrigin.of(r, new Fake(Map.of(), many, Map.of()), () -> 0);
         assertEquals(many.length, o.alsoCarriedByCount());
         assertEquals(ClassOrigin.CARRIERS_SHOWN, o.alsoCarriedBy().size());
+        assertFalse(o.alsoCarriedByTruncated());
+    }
+
+    @Test
+    public void theLookForOtherCopiesStopsAtItsBudgetAndSaysSo() {
+        Bundle[] many = new Bundle[10];
+        for (int i = 0; i < many.length; i++) {
+            many[i] = carrier(100 + i, "app" + i);
+        }
+        ResolvedClassInfo r = new ResolvedClassInfo(NAME, Sample.class, Sample.class.getClassLoader(), -1, 0, new byte[0]);
+        long[] now = {0};
+        // every bundle asked costs a second of the clock
+        ClassOrigin.Origin o = ClassOrigin.of(r, new Fake(Map.of(), many, Map.of()), () -> now[0] += 1_000);
+        assertTrue(o.alsoCarriedByTruncated());
+        assertTrue(o.alsoCarriedByCount() > 0 && o.alsoCarriedByCount() < many.length);
+
+        Json j = new Json().beginObject();
+        ClassOrigin.write(j, o);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> carriers = (Map<String, Object>) ((Map<String, Object>) JsonParser.parseObject(
+                j.endObject().toString()).get("loadedFrom")).get("alsoCarriedBy");
+        assertEquals(true, carriers.get("truncated"));
+    }
+
+    @Test
+    public void aCachedAnswerGetsTheOriginAsItIsNow() {
+        Bundle copy = carrier(42, "other.app");
+        ResolvedClassInfo r = new ResolvedClassInfo(NAME, Sample.class, Sample.class.getClassLoader(), -1, 0, new byte[0]);
+        ClassOrigin.Origin before = ClassOrigin.of(r, new Fake(Map.of(), new Bundle[0], Map.of()), () -> 0);
+        Json j = new Json().beginObject().field("name", "a \"loadedFrom\": {not it}").field("bundleId", -1);
+        ClassOrigin.write(j, before);
+        String cached = j.name("methods").beginArray().value("x{").endArray().field("cached", true).endObject().toString();
+
+        ClassOrigin.clearCache();
+        ClassOrigin.Origin now = ClassOrigin.of(r, new Fake(Map.of(), new Bundle[]{copy}, Map.of()), () -> 0);
+        String fresh = ClassOrigin.withOrigin(cached, now);
+
+        Map<String, Object> json = JsonParser.parseObject(fresh);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> carriers = (Map<String, Object>) ((Map<String, Object>) json.get("loadedFrom")).get("alsoCarriedBy");
+        assertEquals(1L, ((Number) carriers.get("count")).longValue());
+        assertEquals("a \"loadedFrom\": {not it}", json.get("name"));
+        assertEquals(List.of("x{"), json.get("methods"));
+        assertEquals(true, json.get("cached"));
+        assertEquals("{\"a\":1}", ClassOrigin.withOrigin("{\"a\":1}", now));
+
+        Json withNull = new Json().beginObject();
+        ClassOrigin.write(withNull, null);
+        String nullOrigin = withNull.field("z", 2).endObject().toString();
+        assertEquals(2L, ((Number) JsonParser.parseObject(ClassOrigin.withOrigin(nullOrigin, now)).get("z")).longValue());
+        assertTrue(ClassOrigin.withOrigin(nullOrigin, now).contains("\"servedBy\":\"host\""));
     }
 }

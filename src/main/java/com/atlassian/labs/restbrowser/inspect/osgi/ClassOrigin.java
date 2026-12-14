@@ -49,9 +49,11 @@ public final class ClassOrigin {
     /**
      * {@code servedBy} is {@code bundle}, {@code host}, {@code jdk} or {@code unknown}; {@code bundle} is set for
      * {@code bundle}. {@code bytesFrom} is set only when the bytes shown come from another copy than the one that runs.
+     * {@code alsoCarriedByTruncated}: the look for other copies ran out of time, so there may be more than the count.
      */
     public record Origin(String servedBy, BundleRef bundle, String location, Library library,
-                         int alsoCarriedByCount, List<BundleRef> alsoCarriedBy, String bytesFrom) {
+                         int alsoCarriedByCount, List<BundleRef> alsoCarriedBy, boolean alsoCarriedByTruncated,
+                         String bytesFrom) {
     }
 
     /** What the origin needs from the OSGi framework; replaced in tests. */
@@ -69,6 +71,8 @@ public final class ClassOrigin {
     static final int CARRIERS_SHOWN = 5;
     static final int CACHE_SIZE = 256;
     static final long CACHE_TTL_MS = 60_000;
+    /** The time the look for other copies may take: it asks every bundle for the class's entry. */
+    static final long CARRIERS_BUDGET_MS = 2_000;
 
     private static final Pattern BUNDLE_URL = Pattern.compile("^(?:bundle|bundleresource)://[^/:]+:(\\d+)/");
     private static final Pattern JAR_NAME = Pattern.compile("^(.+?)-(\\d[\\w.\\-]*?)(?:\\.jar)?$");
@@ -126,7 +130,10 @@ public final class ClassOrigin {
     private ClassOrigin() {
     }
 
-    /** The origin of a resolved class, in the running framework (cached for a minute). */
+    /**
+     * The origin of a resolved class, in the running framework (cached for a minute, so {@code alsoCarriedBy} is at
+     * most a minute old).
+     */
     public static Origin of(ResolvedClassInfo r) {
         return of(r, OSGI, System::currentTimeMillis);
     }
@@ -145,7 +152,7 @@ public final class ClassOrigin {
                 return hit.origin();
             }
         }
-        Origin origin = compute(r, c, served, bundles);
+        Origin origin = compute(r, c, served, bundles, clock);
         synchronized (CACHE) {
             CACHE.put(key, new Cached(origin, now));
         }
@@ -158,7 +165,7 @@ public final class ClassOrigin {
         }
     }
 
-    private static Origin compute(ResolvedClassInfo r, Class<?> c, Bundle served, Bundles bundles) {
+    private static Origin compute(ResolvedClassInfo r, Class<?> c, Bundle served, Bundles bundles, LongSupplier clock) {
         String path = r.name().replace('.', '/') + ".class";
         String kind;
         String location = null;
@@ -193,7 +200,13 @@ public final class ClassOrigin {
         long servedId = served == null ? -1 : served.getBundleId();
         List<BundleRef> carriers = new ArrayList<>();
         int count = 0;
+        boolean truncated = false;
+        long start = clock.getAsLong();
         for (Bundle b : safeAll(bundles)) {
+            if (clock.getAsLong() - start > CARRIERS_BUDGET_MS) {
+                truncated = true;
+                break;
+            }
             if (b == null || b.getBundleId() == servedId || b.getBundleId() == 0 || !usable(b) || !carries(b, path)) {
                 continue;
             }
@@ -210,7 +223,7 @@ public final class ClassOrigin {
                     : "the host or JDK";
         }
         return new Origin(kind, served == null ? null : ref(served), OsgiBundleInspector.clip(location), library,
-                count, List.copyOf(carriers), bytesFrom);
+                count, List.copyOf(carriers), truncated, bytesFrom);
     }
 
     /** Writes the origin as the {@code loadedFrom} object of the code endpoints. */
@@ -233,12 +246,66 @@ public final class ClassOrigin {
         for (BundleRef b : o.alsoCarriedBy()) {
             writeRef(j, b);
         }
-        j.endArray().endObject();
+        j.endArray().field("truncated", o.alsoCarriedByTruncated()).endObject();
         if (o.bytesFrom() != null) {
             j.field("bytesFrom", o.bytesFrom())
                     .field("note", "The bytes shown come from " + o.bytesFrom() + ", not from the copy that runs.");
         }
         j.endObject();
+    }
+
+    /**
+     * The JSON of a code answer with its {@code loadedFrom} replaced by {@code o}: a {@code /code/class} answer is
+     * cached for as long as its bundle does not change, but the other bundles that carry the class can. The JSON as it
+     * was when it has no {@code loadedFrom}.
+     */
+    public static String withOrigin(String json, Origin o) {
+        String key = "\"loadedFrom\":";
+        int at = json == null ? -1 : json.indexOf(key);
+        if (at < 0) {
+            return json;
+        }
+        int end = valueEnd(json, at + key.length());
+        if (end < 0) {
+            return json;
+        }
+        Json j = new Json().beginObject();
+        write(j, o);
+        String member = j.endObject().toString();
+        return json.substring(0, at) + member.substring(1, member.length() - 1) + json.substring(end);
+    }
+
+    /** Where the JSON object, string or literal that starts at {@code from} ends (exclusive), or -1. */
+    static int valueEnd(String json, int from) {
+        if (from >= json.length()) {
+            return -1;
+        }
+        if (json.charAt(from) != '{') {
+            int i = from;
+            while (i < json.length() && ",}]".indexOf(json.charAt(i)) < 0) {
+                i++;
+            }
+            return i;
+        }
+        int depth = 0;
+        boolean inString = false;
+        for (int i = from; i < json.length(); i++) {
+            char ch = json.charAt(i);
+            if (inString) {
+                if (ch == '\\') {
+                    i++;
+                } else if (ch == '"') {
+                    inString = false;
+                }
+            } else if (ch == '"') {
+                inString = true;
+            } else if (ch == '{' || ch == '[') {
+                depth++;
+            } else if ((ch == '}' || ch == ']') && --depth == 0) {
+                return i + 1;
+            }
+        }
+        return -1;
     }
 
     /** A library as JSON: groupId, artifactId, version and where they were read from. */
