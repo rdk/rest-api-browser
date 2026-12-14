@@ -74,12 +74,20 @@ atlas_cmd() {
     fi
 }
 
-# PID (Windows or Unix) of the process listening on the HTTP port, empty when none
+# PID (Windows or Unix) of the process listening on the HTTP port, empty when none. netstat -ano has the address in
+# column 2 and the PID in column 5 on Windows only (Linux's -o prints timers, macOS's has no PIDs): elsewhere lsof or ss.
 listener_pid() {
-    if command -v netstat >/dev/null 2>&1 && netstat -ano >/dev/null 2>&1; then
-        netstat -ano | awk -v p=":$RAB_HTTP_PORT" '$2 ~ p"$" && ($4 == "LISTENING" || $4 == "LISTEN") {print $5; exit}'
-    elif command -v lsof >/dev/null 2>&1; then
+    case "${OS:-}:$(uname -s 2>/dev/null)" in
+        Windows_NT:*|*:MINGW*|*:MSYS*|*:CYGWIN*)
+            netstat -ano 2>/dev/null \
+                | awk -v p=":$RAB_HTTP_PORT" '$2 ~ p"$" && $4 == "LISTENING" {print $5; exit}'
+            return ;;
+    esac
+    if command -v lsof >/dev/null 2>&1; then
         lsof -t -iTCP:"$RAB_HTTP_PORT" -sTCP:LISTEN 2>/dev/null | head -1
+    elif command -v ss >/dev/null 2>&1; then
+        # users:(("java",pid=1234,fd=56)); the PID shows only for this user's processes (or as root)
+        ss -Hltnp "sport = :$RAB_HTTP_PORT" 2>/dev/null | sed -n 's/.*pid=\([0-9]*\).*/\1/p' | head -1
     fi
 }
 

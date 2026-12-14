@@ -118,6 +118,7 @@ it before starting it in the other one. For another version, set `RAB_VERSION` f
 RAB_VERSION=11.3.8 RAB_HTTP_PORT=2993 RAB_AJP_PORT=8021 src/test/product/product.sh start
 RAB_URL=http://localhost:2993/jira python src/test/product/smoke.py --expect-version 11.3.8
 RAB_URL=http://localhost:2993/jira node src/test/product/ui.js
+RAB_HTTP_PORT=2993 src/test/product/check.sh   # or both layers at once: check.sh takes the URL from product.sh
 ```
 
 The checks take `RAB_URL` (default `http://localhost:2992/jira`, for Confluence `http://localhost:1992/confluence`),

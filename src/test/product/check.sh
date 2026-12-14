@@ -23,16 +23,23 @@ set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$SCRIPT_DIR/../../.." && pwd)"
-# these checks install and remove plugins: never against a shared instance (smoke.py refuses one without --allow-remote)
+# these checks install and remove plugins: never against a shared instance (smoke.py refuses one without --allow-remote).
+# The URL comes from product.sh (localhost, RAB_HTTP_PORT or the product's port), so smoke.py and Playwright check the
+# instance whose version product.sh read.
 unset RAB_URL
+# CI and most Linux hosts have python3 only, Windows often python only (its python3 may be the Store's stub)
+if python3 -c '' >/dev/null 2>&1; then PY=python3; else PY=python; fi
 
-product_version() {
-    RAB_PRODUCT="$1" bash "$SCRIPT_DIR/product.sh" status 2>/dev/null | sed -n 's/^Version: *//p'
+# product.sh's URL or version of a product's instance (empty when it does not answer)
+product_field() {
+    RAB_PRODUCT="$1" bash "$SCRIPT_DIR/product.sh" status 2>/dev/null | sed -n "s/^$2: *//p"
 }
+product_version() { product_field "$1" Version; }
 
 check_one() {
-    local product="$1" version dir rc=0 t0 line
+    local product="$1" version url dir rc=0 t0 line
     version="$(product_version "$product")"
+    url="$(product_field "$product" URL)"
     if [ -z "$version" ]; then
         echo "$product: no product answers (start one with: RAB_PRODUCT=$product src/test/product/product.sh start)"
         return 2
@@ -44,7 +51,7 @@ check_one() {
     if [ "${RAB_SKIP_SMOKE:-}" != 1 ]; then
         t0=$SECONDS
         # shellcheck disable=SC2086 # RAB_SMOKE_ARGS is a list of arguments
-        RAB_VERSION="$version" python -B "$SCRIPT_DIR/smoke.py" --product "$product" --expect-version "$version" \
+        RAB_VERSION="$version" "$PY" -B "$SCRIPT_DIR/smoke.py" --product "$product" --url "$url" --expect-version "$version" \
             ${RAB_SMOKE_ARGS:-} > "$dir/smoke.log" 2>&1 || rc=1
         line="$(grep -E '^[0-9]+ checks, ' "$dir/smoke.log" | tail -n 1)"
         echo "$product $version smoke:      ${line:-no summary} ($((SECONDS - t0))s)"
@@ -54,12 +61,12 @@ check_one() {
     t0=$SECONDS
     local pw=(npx playwright test)
     [ -n "${RAB_GREP:-}" ] && pw+=(-g "$RAB_GREP")
-    (cd "$SCRIPT_DIR" && RAB_PRODUCT="$product" RAB_REPORTER=line PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 \
+    (cd "$SCRIPT_DIR" && RAB_PRODUCT="$product" RAB_URL="$url" RAB_REPORTER=line PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 \
         RAB_OUTPUT_DIR="$dir/test-results" RAB_REPORT_DIR="$dir/playwright-report" "${pw[@]}") \
         > "$dir/playwright.log" 2>&1 || rc=1
     local summary="$dir/test-results/summary.json"
     if [ -f "$summary" ]; then
-        python -B - "$summary" "$product $version playwright: " "$((SECONDS - t0))" <<'EOF'
+        "$PY" -B - "$summary" "$product $version playwright: " "$((SECONDS - t0))" <<'EOF'
 import json, sys
 s = json.load(open(sys.argv[1], encoding='utf-8'))
 print('%s%d passed, %d failed, %d flaky, %d skipped (%ss)' % (sys.argv[2], s['passed'], s['failed'], s['flaky'],
@@ -75,6 +82,8 @@ EOF
 }
 
 if [ "${1:-}" = "--matrix" ]; then
+    # each product on its own port: one RAB_HTTP_PORT would send both checks to the same instance
+    unset RAB_HTTP_PORT
     products=()
     for product in jira confluence; do
         [ -n "$(product_version "$product")" ] && products+=("$product")
