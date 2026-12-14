@@ -10,11 +10,8 @@ module.exports = function(grunt) {
         // config.js stays out: atlassian-plugin.xml loads it before the bundle
         files: {
           'rest-api-browser.min.js': [
-             'vendor/html4-defs.js'
-            ,'vendor/uri.js'
-            ,'vendor/angular.min.js'
+             'vendor/angular.min.js'
             ,'vendor/angular-route.min.js'
-            ,'vendor/angular-sanitize.min.js'
             ,'vendor/codemirror-3.15/lib/codemirror-compressed.js'
             ,'vendor/codemirror-3.15/addon/fold/foldcode.js'
             ,'vendor/codemirror-3.15/addon/fold/foldgutter.js'
