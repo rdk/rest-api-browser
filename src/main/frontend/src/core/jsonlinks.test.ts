@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { index, module, op, summary } from './fixtures';
+import { index, module, op, summary } from '../testfixtures';
 import { extractRestLink } from './jsonlinks';
 import { createMatcher } from './routes';
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { runResult } from './fixtures';
+import { runResult } from '../testfixtures';
 import { cleanRequestUrl, HIDDEN, hasHidden, hideUrlSecrets, requestSections, requestText, shownUrl, snapshotOf, type RequestSection } from './requestview';
 import { REQUEST_BODY_CAP } from './responsetext';
 

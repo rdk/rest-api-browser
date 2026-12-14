@@ -2,7 +2,7 @@
 import { render } from 'preact';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { forgetSource } from '../../core/details';
-import { module, op } from '../../core/fixtures';
+import { module, op } from '../../testfixtures';
 import { clearEscapeStack } from '../../lib/overlay';
 import { createLineTracker, SourceTabPane } from './SourceTabPane';
 import { unmountAll } from '../testing';

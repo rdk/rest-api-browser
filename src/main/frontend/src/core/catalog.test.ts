@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CatalogStore, FETCH_TIMEOUT_MS, isLoginAnswer, POLL_DELAYS_MS, RETRY_DELAYS_MS, START_WAIT_MS, StartStopped, WAITING_POLL_MS, type FetchFn } from './catalog';
-import { index, module, summary } from './fixtures';
+import { index, module, summary } from '../testfixtures';
 import type { Index, Module, Summary } from './types';
 
 const json = (body: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status }));

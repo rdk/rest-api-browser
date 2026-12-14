@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createMatcher } from './routes';
-import { index, module, op, summary } from './fixtures';
+import { index, module, op, summary } from '../testfixtures';
 
 const s = summary([module('jira:api2', 'api/2'), module('jira:api', 'api'), module('x:files', 'files/1')]);
 const ops = [

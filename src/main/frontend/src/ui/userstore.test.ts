@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { RequestValues } from '../core/request';
 import { UserStore, historyUrl, isCredentialHeader, isCredentialParam, type Prefs } from './userstore';
-import { module, op, summary } from '../core/fixtures';
+import { module, op, summary } from '../testfixtures';
 
 class FakeStorage implements Storage {
   data = new Map<string, string>();

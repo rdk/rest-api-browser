@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { runResult } from './fixtures';
+import { runResult } from '../testfixtures';
 import {
   formatMs, jsonShape, lineCount, lineEndings, orderHeaders, parseServerTiming, responseStats, statsText, timingBars, timingFacts,
   type ResourceTimingLike,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { runJob } from '../lib/json-lines';
-import { runResult } from './fixtures';
+import { runResult } from '../testfixtures';
 import { replyJob, replyLang, replyText, SLICE_FROM } from './reply';
 import { PRETTY_MAX } from './responsetext';
 

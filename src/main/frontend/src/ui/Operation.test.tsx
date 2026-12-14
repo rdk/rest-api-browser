@@ -2,7 +2,7 @@
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { module, op, summary } from '../core/fixtures';
+import { module, op, summary } from '../testfixtures';
 import { clearEscapeStack } from '../lib/overlay';
 import { OperationView, type Draft } from './Operation';
 import type { RequestRunner } from './runner';

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createMatcher } from './routes';
 import { buildRows, groupRows, matchUrlQuery, parseSearchQuery, search } from './search';
-import { index, module, op, summary } from './fixtures';
+import { index, module, op, summary } from '../testfixtures';
 
 const mods = [
   module('jira:api2', 'api/2'),

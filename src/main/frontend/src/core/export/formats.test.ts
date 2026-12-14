@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { runResult } from '../fixtures';
+import { runResult } from '../../testfixtures';
 import { REQUEST_ID_HEADER, type RunResult } from '../responsetext';
 import { shellQuote } from '../../lib/text';
 import { absoluteUrl, exchangeOf, fence, psQuote, TEXT_CAP, type ExportOptions } from './exchange';

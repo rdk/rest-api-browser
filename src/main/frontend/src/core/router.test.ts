@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { emptyDraft } from './operationform';
-import { op, module } from './fixtures';
+import { op, module } from '../testfixtures';
 import {
   buildOperationShareUrl, buildScalpelTraceUrl, buildSourceShareUrl, formatState, parseState,
 } from './router';

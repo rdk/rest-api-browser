@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildRequest, historyUrl, mediaChoices, pathParamsOf, setHeader, toCurl, urlMaskingPathSecrets, urlParts, type RequestValues } from './request';
 import { checkValue } from './validate';
 import type { Param } from './types';
-import { module, op, summary } from './fixtures';
+import { module, op, summary } from '../testfixtures';
 
 const s = summary([module('jira:api2', 'api/2')]);
 const empty: RequestValues = { path: {}, query: {}, header: {}, matrix: {} };

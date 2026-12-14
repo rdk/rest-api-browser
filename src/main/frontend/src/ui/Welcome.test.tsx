@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { render } from 'preact';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { module, op, summary } from '../core/fixtures';
+import { module, op, summary } from '../testfixtures';
 import { Welcome } from './Welcome';
 import { unmountAll } from './testing';
 

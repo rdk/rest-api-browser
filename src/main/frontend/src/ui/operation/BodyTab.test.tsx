@@ -2,7 +2,7 @@
 import { render } from 'preact';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { clearDetails } from '../../core/details';
-import { op } from '../../core/fixtures';
+import { op } from '../../testfixtures';
 import type { RequestValues } from '../../core/request';
 import { clearEscapeStack } from '../../lib/overlay';
 import { BodyTab } from './BodyTab';

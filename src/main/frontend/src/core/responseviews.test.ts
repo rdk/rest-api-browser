@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { runResult } from './fixtures';
+import { runResult } from '../testfixtures';
 import { downloadOf, textOf, TOOLBAR_VIEWS } from './responseviews';
 
 describe('responseviews', () => {

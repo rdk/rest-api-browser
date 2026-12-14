@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cardLabel, isWaiting, moduleReason, reasonInfo, rowLabel, statusInfo, statusTone } from './explain';
-import { module } from './fixtures';
+import { module } from '../testfixtures';
 
 describe('reasonInfo', () => {
   it('tells a module waiting to start, one left out on purpose and one that failed apart', () => {

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { render } from 'preact';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { index, module, op, summary } from '../core/fixtures';
+import { index, module, op, summary } from '../testfixtures';
 import { createMatcher } from '../core/routes';
 import { buildRows } from '../core/search';
 import { clearEscapeStack } from '../lib/overlay';

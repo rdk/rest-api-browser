@@ -1,5 +1,6 @@
-import type { RunResult } from './responsetext';
-import type { Index, Module, Operation, Summary } from './types';
+// Catalog and response fixtures for the unit tests (test code only: nothing in the app imports it).
+import type { RunResult } from './core/responsetext';
+import type { Index, Module, Operation, Summary } from './core/types';
 
 export function module(id: string, path: string, extra: Partial<Module> = {}): Module {
   return {
