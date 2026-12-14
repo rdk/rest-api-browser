@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanRequestBody, cleanUrlSecrets, isCredentialHeader, isCredentialParam, isSecretAny, isSecretMember } from './redact';
+import { cleanRequestBody, cleanUrlSecrets, isCredentialHeader, isCredentialParam, isSecretAny, isSecretMember, maskUrlSecrets } from './redact';
 
 describe('http-redact', () => {
   it('detects credential headers while keeping safe headers visible', () => {
@@ -12,7 +12,8 @@ describe('http-redact', () => {
   });
 
   it('detects credential parameters without flagging benign pagination names', () => {
-    for (const p of ['password', 'os_password', 'userPasswd', 'adminPwd', 'clientSecret', 'access_token', 'auth_code', 'authorization']) {
+    for (const p of ['password', 'os_password', 'userPasswd', 'adminPwd', 'clientSecret', 'access_token', 'auth_code', 'authorization',
+      'private_token', 'oauth_token', 'x-api-key', 'csrf_token', 'xsrf_token', 'personal_access_token']) {
       expect(isCredentialParam(p), p).toBe(true);
     }
     for (const p of ['pageToken', 'syncToken', 'author', 'os_username', 'session']) {
@@ -71,5 +72,21 @@ describe('http-redact', () => {
       url: '/rest/x?pageToken=next&author=alice%ZZ',
       redacted: false,
     });
+  });
+
+  it('leaves out or masks the user info, and credential parameters in a fragment written as a query', () => {
+    expect(cleanUrlSecrets('https://admin:pw@h/x?a=1')).toEqual({ url: 'https://h/x?a=1', redacted: true });
+    expect(cleanUrlSecrets('https://tok@h/x')).toEqual({ url: 'https://h/x', redacted: true });
+    expect(maskUrlSecrets('https://admin:pw@h/x', 'M')).toBe('https://admin:M@h/x');
+    expect(maskUrlSecrets('https://tok@h/x', 'M')).toBe('https://M@h/x');
+    expect(cleanUrlSecrets('/cb#access_token=abc&state=s')).toEqual({ url: '/cb#state=s', redacted: true });
+    expect(maskUrlSecrets('/cb?private_token=p&x=1#oauth_token=o', 'M')).toBe('/cb?private_token=M&x=1#oauth_token=M');
+    // an @ after the authority is not user info
+    expect(cleanUrlSecrets('/x/a@b?q=1')).toEqual({ url: '/x/a@b?q=1', redacted: false });
+  });
+
+  it('masks only filled values, keeping names; leaves out a credential parameter whatever its value', () => {
+    expect(maskUrlSecrets('/x;token=;jsessionid=abc?password=&token=%20&q=1', 'M')).toBe('/x;token=;jsessionid=M?password=&token=%20&q=1');
+    expect(cleanUrlSecrets('/x;token;ok=1?password&q=1')).toEqual({ url: '/x;ok=1?q=1', redacted: true });
   });
 });

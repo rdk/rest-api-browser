@@ -70,11 +70,13 @@ export function isCredentialHeader(name: string): boolean {
 const SECRET_PARAMS = new Set([
   'password', 'passwd', 'pwd', 'secret', 'token', 'accesstoken', 'refreshtoken', 'idtoken', 'authtoken', 'apikey', 'apitoken',
   'atltoken', 'clientsecret', 'privatekey', 'signingkey', 'authorization', 'authcode', 'jwt', 'sessionid', 'jsessionid',
+  'privatetoken', 'oauthtoken', 'xapikey', 'csrftoken', 'xsrftoken', 'personalaccesstoken',
 ]);
 
 /**
- * Whether a query, matrix or path parameter carries a credential by exact normalized name or `"*password"` / `"*secret"` suffix.
- * Keeps benign pagination/metadata names such as `author`, `pageToken`, `syncToken`, `os_username` visible.
+ * Whether a query, matrix or path parameter carries a credential by exact normalized name (`private_token`,
+ * `oauth_token`, `x-api-key`, `personal_access_token`) or `"*password"` / `"*secret"` suffix. Keeps benign
+ * pagination/metadata names such as `author`, `pageToken`, `syncToken`, `os_username` visible.
  */
 export function isCredentialParam(name: string): boolean {
   const n = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '');
@@ -127,20 +129,62 @@ export function cleanRequestBody(body: string, contentType: string | undefined):
   return SECRET_TEXT.test(body) ? { body: undefined, redacted: true } : { body, redacted: false };
 }
 
-/** Strips credential query and `;matrix=` parameters from a URL string. */
-export function cleanUrlSecrets(url: string): { url: string; redacted: boolean } {
-  const q0 = url.search(/[?#]/);
-  const path = q0 < 0 ? url : url.slice(0, q0);
-  const cleanPath = path.replace(/;([^;/?#=]*)(=[^;/?#]*)?/g, (m, name: string) =>
-    isCredentialParam(safeDecode(name)) ? '' : m);
-  let redacted = cleanPath !== path;
-  if (redacted) url = cleanPath + (q0 < 0 ? '' : url.slice(q0));
-  const q = url.indexOf('?');
-  if (q < 0) return { url, redacted };
+// A URL's user info ("user:password@"), after its scheme.
+const USERINFO = /^([a-z][a-z0-9+.-]*:\/\/)([^/?#@]*)@/i;
+// A ";name=value" matrix parameter (the value may be missing).
+const MATRIX = /;([^;/?#=]*)(?:=([^;/?#]*))?/g;
+
+/**
+ * The URL without its credentials: the user info, and the credential parameters (isCredentialParam) of the path's
+ * matrix parameters, the query and a fragment written as a query ("#access_token=…", as OAuth's implicit flow
+ * answers). With `mask`, a value is replaced by it and the names stay (what the page shows); without, the parameter
+ * is left out (what is kept or exported). Path values are not seen here: they are values of a template (see
+ * core/requestview.ts).
+ */
+export function redactUrl(url: string, mask?: string): { url: string; redacted: boolean } {
+  let redacted = false;
+  const user = USERINFO.exec(url);
+  if (user) {
+    redacted = true;
+    const colon = user[2].indexOf(':');
+    const info = mask === undefined ? '' : (colon < 0 ? mask : user[2].slice(0, colon + 1) + mask) + '@';
+    url = user[1] + info + url.slice(user[0].length);
+  }
+  const q = url.search(/[?#]/);
+  const path = (q < 0 ? url : url.slice(0, q)).replace(MATRIX, (m, name: string, value: string | undefined) => {
+    if (!isCredentialParam(safeDecode(name))) return m;
+    if (mask === undefined) {
+      redacted = true;
+      return '';
+    }
+    if (value === undefined || !safeDecode(value, true).trim()) return m;
+    redacted = true;
+    return `;${name}=${mask}`;
+  });
+  // the query, then the fragment: pairs separated by "&"
+  const pairs = (text: string): string => text.split('&').flatMap((pair) => {
+    const eq = pair.indexOf('=');
+    if (!isCredentialParam(safeDecode(eq < 0 ? pair : pair.slice(0, eq), true))) return [pair];
+    if (mask === undefined) {
+      redacted = true;
+      return [];
+    }
+    if (eq < 0 || !safeDecode(pair.slice(eq + 1), true).trim()) return [pair];
+    redacted = true;
+    return [pair.slice(0, eq + 1) + mask];
+  }).join('&');
+  if (q < 0) return { url: path, redacted };
   const hash = url.indexOf('#', q);
-  const query = url.slice(q + 1, hash < 0 ? undefined : hash);
-  const pairs = query.split('&');
-  const kept = pairs.filter((pair) => !isCredentialParam(safeDecode(pair.split('=')[0], true)));
-  if (kept.length !== pairs.length) redacted = true;
-  return { url: url.slice(0, q) + (kept.length ? '?' + kept.join('&') : '') + (hash < 0 ? '' : url.slice(hash)), redacted };
+  const query = url[q] === '?' ? pairs(url.slice(q + 1, hash < 0 ? undefined : hash)) : undefined;
+  const fragment = hash < 0 ? undefined : pairs(url.slice(hash + 1));
+  return {
+    url: path + (query ? '?' + query : '') + (fragment !== undefined ? '#' + fragment : ''),
+    redacted,
+  };
 }
+
+/** The URL with its credential parameters and user info left out (see redactUrl): for history and exports. */
+export const cleanUrlSecrets = (url: string): { url: string; redacted: boolean } => redactUrl(url);
+
+/** The URL with the values of its credential parameters and user info replaced by `mask` (see redactUrl). */
+export const maskUrlSecrets = (url: string, mask: string): string => redactUrl(url, mask).url;
