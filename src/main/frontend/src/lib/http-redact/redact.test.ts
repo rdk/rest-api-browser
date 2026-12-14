@@ -1,7 +1,17 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { cleanRequestBody, cleanUrlSecrets, isCredentialHeader, isCredentialParam, isSecretAny, isSecretMember, maskUrlSecrets } from './redact';
 
 describe('http-redact', () => {
+  it('agrees with the server on every header name in the shared fixture', () => {
+    const names = JSON.parse(readFileSync(new URL('../../../../../test/resources/redaction/headers.json', import.meta.url), 'utf8')) as {
+      secret: string[];
+      visible: string[];
+    };
+    for (const h of names.secret) expect(isCredentialHeader(h), h).toBe(true);
+    for (const h of names.visible) expect(isCredentialHeader(h), h).toBe(false);
+  });
+
   it('detects credential headers while keeping safe headers visible', () => {
     for (const h of ['Authorization', 'Proxy-Authorization', 'Cookie', 'Set-Cookie2', 'X-Api-Key', 'X-MyCookies', 'X-CSRF-Token']) {
       expect(isCredentialHeader(h), h).toBe(true);

@@ -1,6 +1,7 @@
 package com.atlassian.labs.restbrowser.rest;
 
 import com.atlassian.annotations.security.XsrfProtectionExcluded;
+import com.atlassian.labs.restbrowser.json.JsonParser;
 import com.atlassian.sal.api.user.UserKey;
 import com.atlassian.sal.api.user.UserManager;
 import jakarta.servlet.http.HttpServletRequest;
@@ -9,6 +10,7 @@ import org.junit.Test;
 import java.lang.reflect.Method;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -46,6 +48,22 @@ public class EchoResourceTest {
         assertEquals("… (hidden)", EchoResource.safe("X-Session-Id", "s"));
         assertEquals("no-check", EchoResource.safe("X-Atlassian-Token", "no-check"));
         assertEquals("Mozilla/5.0", EchoResource.safe("User-Agent", "Mozilla/5.0"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void agreesWithTheFrontendOnEveryHeaderNameInTheSharedFixture() throws Exception {
+        Map<String, Object> names;
+        try (java.io.InputStream in = EchoResourceTest.class.getResourceAsStream("/redaction/headers.json")) {
+            names = JsonParser.parseObject(new String(java.util.Objects.requireNonNull(in).readAllBytes(),
+                    java.nio.charset.StandardCharsets.UTF_8));
+        }
+        for (Object name : (List<Object>) names.get("secret")) {
+            assertTrue((String) name, EchoResource.secret((String) name));
+        }
+        for (Object name : (List<Object>) names.get("visible")) {
+            assertFalse((String) name, EchoResource.secret((String) name));
+        }
     }
 
     @Test

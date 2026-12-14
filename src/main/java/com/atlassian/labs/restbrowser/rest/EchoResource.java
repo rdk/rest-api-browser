@@ -37,7 +37,8 @@ public class EchoResource {
 
     /**
      * Whole words (or hyphenated bigrams) that mark a request header as secret.
-     * Kept strictly synchronized with {@code isCredentialHeader} in frontend {@code lib/http-redact/redact.ts}.
+     * Kept the same as {@code isCredentialHeader} in frontend {@code lib/http-redact/redact.ts}; both test suites
+     * read the names in {@code src/test/resources/redaction/headers.json}.
      */
     static final Set<String> SECRET_WORDS = Set.of(
             "secret", "secrets", "password", "passwords", "passwd", "pwd",
@@ -58,7 +59,7 @@ public class EchoResource {
             "passkey", "passkeys", "hmac-key",
             "token", "tokens", "credential", "credentials",
             "jwt", "assertion", "assertions", "signature", "signatures",
-            "auth", "authz", "authorization", "authn", "bearer",
+            "auth", "authz", "authorization", "authn", "authentication", "bearer",
             "passphrase", "passphrases", "hmac", "digest", "otp", "mfa",
             "cert", "certs", "certificate", "certificates",
             "oidc", "sso", "saml", "principal", "jsessionid", "oauth", "csrf", "xsrf");
