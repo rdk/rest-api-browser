@@ -1,3 +1,4 @@
+import { dict, safeDecode } from '../text';
 import { findTemplates, spansSegments, splitSegments, trimModulePath, trimOpPath } from './template';
 
 export interface RouteModule {
@@ -55,19 +56,11 @@ const newNode = <TOp extends RouteOp>(): Node<TOp> => ({
   ops: [],
 });
 
-const dict = <T>(): Record<string, T> => Object.create(null) as Record<string, T>;
 
 function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function safeDecode(s: string): string {
-  try {
-    return decodeURIComponent(s);
-  } catch {
-    return s;
-  }
-}
 
 function tryRegExp(source: string): RegExp | null {
   try {
@@ -180,8 +173,8 @@ function parseQuery(qs: string): Record<string, string[]> {
   for (const pair of qs.split('&')) {
     if (!pair) continue;
     const eq = pair.indexOf('=');
-    const name = safeDecode((eq < 0 ? pair : pair.slice(0, eq)).replace(/\+/g, ' '));
-    const value = eq < 0 ? '' : safeDecode(pair.slice(eq + 1).replace(/\+/g, ' '));
+    const name = safeDecode(eq < 0 ? pair : pair.slice(0, eq), true);
+    const value = eq < 0 ? '' : safeDecode(pair.slice(eq + 1), true);
     (out[name] ??= []).push(value);
   }
   return out;

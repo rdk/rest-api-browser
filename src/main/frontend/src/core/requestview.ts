@@ -1,4 +1,5 @@
 import { cleanRequestBody, isCredentialHeader, isCredentialParam, isSecretMember } from '../lib/http-redact';
+import { safeDecode } from '../lib/text';
 import type { BuiltRequest } from './request';
 import { formatBytes } from './responsestats';
 import { headerLines, REQUEST_BODY_CAP, type RequestPart, type RequestSnapshot, type ResponseData } from './responsetext';
@@ -49,13 +50,7 @@ export type RequestSection =
   | { id: 'path' | 'matrix' | 'query' | 'form' | 'parts' | 'headers'; title: string; rows: RequestRow[] }
   | { id: 'body'; title: string; contentType?: string; text?: string; truncated?: boolean; note?: string };
 
-const decode = (s: string, plus = false) => {
-  try {
-    return decodeURIComponent(plus ? s.replace(/\+/g, ' ') : s);
-  } catch {
-    return s;
-  }
-};
+const decode = safeDecode;
 
 const row = (name: string, value: string, secret: boolean, reveal: boolean): RequestRow =>
   secret && !reveal && value.trim() ? { name, value: HIDDEN, hidden: true } : { name, value };

@@ -144,9 +144,6 @@ export function fence(text: string): string {
   return '`'.repeat(Math.max(3, longest + 1));
 }
 
-/** A POSIX shell word: single quotes, with the single quotes inside escaped. */
-export const shellQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
-
 /** A PowerShell literal string: single quotes, doubled inside; PowerShell takes the typographic ones (‘ ’ ‚ ‛) as quotes too. */
 export const psQuote = (s: string) => `'${s.replace(/['\u2018\u2019\u201A\u201B]/g, (c) => c + c)}'`;
 

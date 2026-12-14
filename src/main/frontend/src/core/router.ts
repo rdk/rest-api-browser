@@ -1,4 +1,5 @@
 import { isCredentialHeader, isCredentialParam, isSecretMember } from '../lib/http-redact/redact';
+import { dict, safeDecode } from '../lib/text';
 import type { Draft } from './operationform';
 import type { Module, Operation } from './types';
 
@@ -16,16 +17,8 @@ export interface RouteState {
   supportedOnly?: boolean;
 }
 
-function decode(s: string): string {
-  try {
-    return decodeURIComponent(s.replace(/\+/g, ' '));
-  } catch {
-    return s;
-  }
-}
-
-// The names come from the URL, so the maps have no prototype: "constructor" or "__proto__" is a name like any other.
-const dict = <T>(): Record<string, T> => Object.create(null) as Record<string, T>;
+// The names come from the URL, so the maps have no prototype (dict): "constructor" or "__proto__" is a name like any other.
+const decode = (s: string) => safeDecode(s, true);
 
 function positiveInt(raw: string): number | undefined {
   if (!/^\d+$/.test(raw)) return undefined;

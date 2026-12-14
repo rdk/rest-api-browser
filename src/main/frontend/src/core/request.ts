@@ -1,4 +1,5 @@
 import { findTemplates, pathKinds, spansSegments, trimModulePath, trimOpPath, type PartKind } from '../lib/jaxrs-router';
+import { shellQuote } from '../lib/text';
 import type { Operation, ParamIn, Summary } from './types';
 
 export interface RequestValues {
@@ -241,8 +242,6 @@ export function buildRequest(summary: Summary, op: Operation, values: RequestVal
   return req;
 }
 
-const quote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
-
 export type CurlAuthMode = 'basic' | 'pat';
 
 /**
@@ -253,26 +252,26 @@ export function toCurl(req: BuiltRequest, authMode: CurlAuthMode = 'basic'): str
   const parts = ['curl'];
   if (req.method === 'HEAD') parts.push('-I');
   else if (req.method !== 'GET') {
-    parts.push('-X', /^[A-Za-z][A-Za-z0-9-]*$/.test(req.method) ? req.method : quote(req.method));
+    parts.push('-X', /^[A-Za-z][A-Za-z0-9-]*$/.test(req.method) ? req.method : shellQuote(req.method));
   }
   if (!hasHeader(req.headers, 'Authorization')) {
     // double quotes: the shell expands $PAT (in single quotes it would send the text "$PAT")
     if (authMode === 'pat') parts.push('-H', '"Authorization: Bearer $PAT"');
     else parts.push('-u', '"$USER:$PASSWORD"');
   }
-  for (const [name, value] of Object.entries(req.headers)) parts.push('-H', quote(`${name}: ${value}`));
+  for (const [name, value] of Object.entries(req.headers)) parts.push('-H', shellQuote(`${name}: ${value}`));
   if (typeof FormData !== 'undefined' && req.body instanceof FormData) {
     for (const [name, value] of req.body.entries()) {
       if (typeof value === 'string') {
-        parts.push('--form-string', quote(`${name}=${value}`));
+        parts.push('--form-string', shellQuote(`${name}=${value}`));
       } else {
         const safeFile = (value.name || 'file').replace(/[\r\n\0";,\\]/g, '_');
-        parts.push('-F', quote(`${name}=@${safeFile}`));
+        parts.push('-F', shellQuote(`${name}=@${safeFile}`));
       }
     }
   } else if (typeof req.body === 'string') {
-    parts.push('--data-raw', quote(req.body));
+    parts.push('--data-raw', shellQuote(req.body));
   }
-  parts.push('--', quote(req.url));
+  parts.push('--', shellQuote(req.url));
   return parts.join(' ');
 }

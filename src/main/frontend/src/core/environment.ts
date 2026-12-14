@@ -1,3 +1,4 @@
+import { normalizeOrigin } from '../lib/text';
 import { isLoginAnswer } from './catalog';
 import { moduleReason } from './explain';
 import type { Summary } from './types';
@@ -225,20 +226,6 @@ export function extractHeaderNode(headers: Headers): HeaderNodeHint {
   ).trim();
   const nodeName = (headers.get('X-Confluence-Cluster-Node-Name') || '').trim();
   return { nodeId, nodeName };
-}
-
-function normalizeOrigin(rawUrl: string | undefined): string | null {
-  const trimmed = (rawUrl ?? '').trim();
-  if (!trimmed || trimmed.startsWith('/')) return null;
-  try {
-    const u = new URL(trimmed);
-    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
-    const defaultPort = (u.protocol === 'https:' && u.port === '443') || (u.protocol === 'http:' && u.port === '80');
-    const port = u.port && !defaultPort ? `:${u.port}` : '';
-    return `${u.protocol}//${u.hostname.toLowerCase()}${port}`;
-  } catch {
-    return null;
-  }
 }
 
 /**

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { runResult } from '../fixtures';
 import { REQUEST_ID_HEADER, type RunResult } from '../responsetext';
-import { absoluteUrl, exchangeOf, fence, psQuote, shellQuote, TEXT_CAP, type ExportOptions } from './exchange';
+import { shellQuote } from '../../lib/text';
+import { absoluteUrl, exchangeOf, fence, psQuote, TEXT_CAP, type ExportOptions } from './exchange';
 import { buildExport, EXPORT_FORMATS, previewOf, type ExportFormatId } from './formats';
 
 const options: ExportOptions = { credentials: false, origin: 'https://example.test', baseUrl: '/jira' };

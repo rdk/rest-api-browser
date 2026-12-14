@@ -1,4 +1,5 @@
 import { maskJson } from '../json-lines';
+import { safeDecode } from '../text';
 
 /**
  * Header, query/matrix/form parameter, URL and body credential redaction.
@@ -100,14 +101,6 @@ export function isSecretAny(name: string): boolean {
 /** Patterns indicating plain-text (non-JSON, non-form) request body likely contains secrets. */
 const SECRET_TEXT = /password|passwd|(?:^|[^a-z])pass\b|secret|token|api[-_]?key|private[-_]?key|credential|authorization|bearer\s+\S|cookie|sessionid|jsessionid|\bjwt\b/i;
 
-function safeDecodeComponent(s: string, plusAsSpace = false): string {
-  const input = plusAsSpace ? s.replace(/\+/g, ' ') : s;
-  try {
-    return decodeURIComponent(input);
-  } catch {
-    return input;
-  }
-}
 
 /** Sanitizes a request body for client history persistence; never touches HTTP response payloads. */
 export function cleanRequestBody(body: string, contentType: string | undefined): { body: string | undefined; redacted: boolean } {
@@ -124,8 +117,8 @@ export function cleanRequestBody(body: string, contentType: string | undefined):
     let redacted = false;
     const pairs = body.split('&').map((pair) => {
       const eq = pair.indexOf('=');
-      const n = safeDecodeComponent(eq < 0 ? pair : pair.slice(0, eq), true);
-      if (eq < 0 || !isSecretMember(n) || !safeDecodeComponent(pair.slice(eq + 1), true).trim()) return pair;
+      const n = safeDecode(eq < 0 ? pair : pair.slice(0, eq), true);
+      if (eq < 0 || !isSecretMember(n) || !safeDecode(pair.slice(eq + 1), true).trim()) return pair;
       redacted = true;
       return pair.slice(0, eq + 1) + encodeURIComponent('(hidden)');
     });
@@ -139,7 +132,7 @@ export function cleanUrlSecrets(url: string): { url: string; redacted: boolean }
   const q0 = url.search(/[?#]/);
   const path = q0 < 0 ? url : url.slice(0, q0);
   const cleanPath = path.replace(/;([^;/?#=]*)(=[^;/?#]*)?/g, (m, name: string) =>
-    isCredentialParam(safeDecodeComponent(name)) ? '' : m);
+    isCredentialParam(safeDecode(name)) ? '' : m);
   let redacted = cleanPath !== path;
   if (redacted) url = cleanPath + (q0 < 0 ? '' : url.slice(q0));
   const q = url.indexOf('?');
@@ -147,7 +140,7 @@ export function cleanUrlSecrets(url: string): { url: string; redacted: boolean }
   const hash = url.indexOf('#', q);
   const query = url.slice(q + 1, hash < 0 ? undefined : hash);
   const pairs = query.split('&');
-  const kept = pairs.filter((pair) => !isCredentialParam(safeDecodeComponent(pair.split('=')[0], true)));
+  const kept = pairs.filter((pair) => !isCredentialParam(safeDecode(pair.split('=')[0], true)));
   if (kept.length !== pairs.length) redacted = true;
   return { url: url.slice(0, q) + (kept.length ? '?' + kept.join('&') : '') + (hash < 0 ? '' : url.slice(hash)), redacted };
 }

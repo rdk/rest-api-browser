@@ -1,7 +1,8 @@
 import { toCurl } from '../request';
 import { formatBytes } from '../responsestats';
 import type { RunResult } from '../responsetext';
-import { base64Of, DATA_CAP, exchangeOf, fence, psQuote, shellQuote, TEXT_CAP, type Exchange, type ExportOptions } from './exchange';
+import { safeDecode, shellQuote } from '../../lib/text';
+import { base64Of, DATA_CAP, exchangeOf, fence, psQuote, TEXT_CAP, type Exchange, type ExportOptions } from './exchange';
 
 export type ExportFormatId = 'har' | 'http' | 'markdown' | 'json' | 'curl' | 'httpie' | 'powershell' | 'python' | 'fetch' | 'rab';
 
@@ -66,13 +67,7 @@ const out = (parts: string[], mime: string, name: string, notes: string[]): Expo
 const isoOf = (t?: number) => new Date(t ?? Date.now()).toISOString();
 
 /** A form value decoded, or as written when it is not valid percent-encoding. */
-const formDecode = (s: string) => {
-  try {
-    return decodeURIComponent(s.replace(/\+/g, ' '));
-  } catch {
-    return s;
-  }
-};
+const formDecode = (s: string) => safeDecode(s, true);
 
 function queryOf(url: string): { name: string; value: string }[] {
   const q = url.indexOf('?');

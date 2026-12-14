@@ -1,3 +1,4 @@
+import { normalizeOrigin } from '../lib/text';
 import type { Matcher, RouteMatch } from './routes';
 
 export interface RestLinkHit {
@@ -8,18 +9,6 @@ export interface RestLinkHit {
 }
 
 const HTTP_RE = /^https?:\/\//i;
-
-function normalizeOrigin(rawUrl: string): string | null {
-  try {
-    const u = new URL(rawUrl);
-    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
-    const defaultPort = (u.protocol === 'https:' && u.port === '443') || (u.protocol === 'http:' && u.port === '80');
-    const port = u.port && !defaultPort ? `:${u.port}` : '';
-    return `${u.protocol}//${u.hostname.toLowerCase()}${port}`;
-  } catch {
-    return null;
-  }
-}
 
 function skipWs(text: string, pos: number): number {
   let i = pos;
