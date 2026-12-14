@@ -24,7 +24,7 @@ administrators and app developers who need to know what an instance really offer
 </p>
 
 <p align="center">
-  <img src="docs/images/decompiler.png" width="760" alt="Tabbed Java decompiler window in REST API Browser 4.3.0: Vineflower 1.11.1, method outline with REST verb badges, clickable class references and inline REST endpoint links" /><br />
+  <img src="docs/images/decompiler.png" width="760" alt="Tabbed Java decompiler window in REST API Browser 4.7.3 on Jira 11: Vineflower 1.12.0, method outline with REST verb badges, clickable class references and inline REST endpoint links" /><br />
   <sub>Embedded Java decompiler (since 4.3.0, sysadmin only): floating tabbed window with Vineflower 1.12.0 (default) and CFR 0.152 switching, method outline with REST verb badges, clickable class references, inline endpoint links and ZIP export.</sub>
 </p>
 
