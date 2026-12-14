@@ -2,15 +2,17 @@
 """Zero-dependency Python client and CLI for REST API Browser (Atlassian Data Center).
 
 Designed for AI coding agents and diagnostic scripts: supports PAT (Bearer) and Basic
-authentication, sticky cluster session cookies, automatic XSRF headers on writes,
-Markdown/brief outputs by default with configurable `--max-chars` clipping, and an MCP
-JSON-RPC helper. Uses only the Python 3.9+ standard library.
+authentication, session cookies kept within one run (so a cluster's sticky node holds),
+redirects followed only within the instance's origin, automatic XSRF headers on writes,
+Markdown/brief outputs by default with `--max-chars` clipping of text (JSON is never cut),
+and an MCP JSON-RPC helper. Uses only the Python 3.9+ standard library.
 """
 
 from __future__ import annotations
 
 import argparse
 import base64
+import http.client
 import http.cookiejar
 import json
 import os
@@ -27,6 +29,9 @@ REST_PREFIX = "/rest/restbrowser/1"
 XSRF_HEADER = {"X-Atlassian-Token": "no-check"}
 REQUEST_ID_HEADER = "X-RAB-Request-Id"
 DEFAULT_MAX_CHARS = 6000
+# Limits of POST /code/batch (CodeResource.MAX_BATCH_BODY_BYTES; the service answers 10 items at most).
+BATCH_MAX_ITEMS = 10
+BATCH_MAX_BODY_BYTES = 16384
 
 
 class RabError(RuntimeError):
@@ -63,6 +68,54 @@ def clip_output(text: str, max_chars: int) -> str:
         return text
     omitted = len(text) - max_chars
     return text[:max_chars].rstrip() + f"\n[... truncated {omitted} chars; narrow query/flags or pass --max-chars 0]\n"
+
+
+# Characters left as they are when a URL is quoted: the reserved set of RFC 3986 and '%', so that a
+# URL that is already encoded stays the same and only spaces, control and non-ASCII characters change.
+_URL_SAFE = "!#$%&'()*+,/:;=?@[]~"
+
+
+def quote_url(url: str) -> str:
+    """Percent-encodes what may not appear in a URL (a space, a control or non-ASCII character)."""
+    return urllib.parse.quote(url, safe=_URL_SAFE)
+
+
+def _origin(url: str) -> Tuple[str, str, Optional[int]]:
+    parts = urllib.parse.urlsplit(url)
+    scheme = parts.scheme.lower()
+    port = parts.port or {"http": 80, "https": 443}.get(scheme)
+    return scheme, (parts.hostname or "").lower(), port
+
+
+def _short_url(url: str) -> str:
+    """scheme://host/path of a URL, without its query (an identity provider's query can be long)."""
+    parts = urllib.parse.urlsplit(url)
+    return urllib.parse.urlunsplit((parts.scheme, parts.netloc.rpartition("@")[2], parts.path, "", ""))[:200]
+
+
+class _SameOriginRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Follows a redirect only within the same scheme, host and port.
+
+    urllib's own handler copies every header to the new location, the Authorization header too. An
+    instance behind SSO answers 302 to its identity provider, which would then receive the token."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
+        if _origin(newurl) != _origin(req.full_url):
+            fp.close()
+            raise RabError(
+                f"HTTP {code} redirect from {_short_url(req.full_url)} to another origin "
+                f"({_short_url(newurl)}); not followed, so the credentials stay with the instance. "
+                "A login or SSO page means the credentials were not accepted: check the token, or use the "
+                "node's direct URL; for http to https, pass the https URL as --url",
+                status=code,
+                code="cross-origin-redirect",
+            )
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _is_html(hdrs: Dict[str, str]) -> bool:
+    ctype = (hdrs.get("content-type") or "").split(";")[0].strip().lower()
+    return ctype in ("text/html", "application/xhtml+xml")
 
 
 class RabClient:
@@ -105,6 +158,7 @@ class RabClient:
         self._opener = urllib.request.build_opener(
             urllib.request.HTTPSHandler(context=self._ctx),
             urllib.request.HTTPCookieProcessor(self._jar),
+            _SameOriginRedirectHandler(),
         )
         self.last_node: Optional[str] = None
 
@@ -179,7 +233,7 @@ class RabClient:
         if extra_headers:
             headers.update(extra_headers)
 
-        req = urllib.request.Request(url, data=data, headers=headers, method=upper)
+        req = urllib.request.Request(quote_url(url), data=data, headers=headers, method=upper)
         try:
             with self._opener.open(req, timeout=self.timeout) as resp:
                 hdrs = {k.lower(): v for k, v in resp.headers.items()}
@@ -202,19 +256,21 @@ class RabClient:
         body: Optional[Dict[str, Any]] = None,
         accept: str = "text/markdown, text/plain;q=0.9, application/json;q=0.5",
     ) -> str:
-        status, _hdrs, raw = self.request_raw(method, REST_PREFIX + endpoint, body=body, accept=accept)
+        status, hdrs, raw = self.request_raw(method, REST_PREFIX + endpoint, body=body, accept=accept)
         text = raw.decode("utf-8", "replace")
         if status >= 400:
             self._raise_error(status, text)
+        self._refuse_html(status, hdrs, endpoint)
         return text
 
     def api_json(self, method: str, endpoint: str, *, body: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-        status, _hdrs, raw = self.request_raw(
+        status, hdrs, raw = self.request_raw(
             method, REST_PREFIX + endpoint, body=body, accept="application/json"
         )
         text = raw.decode("utf-8", "replace")
         if status >= 400:
             self._raise_error(status, text)
+        self._refuse_html(status, hdrs, endpoint)
         try:
             parsed = json.loads(text)
         except ValueError as exc:
@@ -229,6 +285,17 @@ class RabClient:
             if v:
                 self.last_node = v
                 return
+
+    @staticmethod
+    def _refuse_html(status: int, hdrs: Dict[str, str], endpoint: str) -> None:
+        """The plugin answers JSON, Markdown or text only: an HTML page is a login, SSO or proxy page."""
+        if _is_html(hdrs):
+            raise RabError(
+                f"HTTP {status} answered {endpoint.split('?')[0]} with an HTML page, not the plugin's answer: "
+                "probably a login, SSO or proxy page. Check the credentials and that --url is the instance's base URL",
+                status=status,
+                code="html-answer",
+            )
 
     @staticmethod
     def _raise_error(status: int, text: str) -> None:
@@ -742,13 +809,42 @@ class RabClient:
         out["entries"] = entries
         return out
 
+    def search_classes(self, q: str, *, limit: int = 30, bundle_id: Optional[int] = None) -> Dict[str, Any]:
+        """Class names that contain the query, across active bundles (GET /code/search)."""
+        return self.api_json("GET", "/code/search" + _qs({"q": q, "limit": limit, "bundleId": bundle_id}))
+
+    def batch(self, body: Dict[str, Any]) -> Dict[str, Any]:
+        """Up to 10 classes or items in one call (POST /code/batch); see batch_body()."""
+        items = body.get("items") if "items" in body else body.get("classes")
+        if not isinstance(items, list) or not items:
+            raise ValueError('batch needs "classes":[...] or "items":[...]')
+        if len(items) > BATCH_MAX_ITEMS:
+            raise ValueError(f"batch takes at most {BATCH_MAX_ITEMS} classes or items; {len(items)} given")
+        size = len(json.dumps(body, separators=(",", ":")).encode("utf-8"))
+        if size > BATCH_MAX_BODY_BYTES:
+            raise ValueError(f"batch body is {size} bytes; the server takes at most {BATCH_MAX_BODY_BYTES}")
+        return self.api_json("POST", "/code/batch", body=body)
+
     def mcp(
         self, rpc_method: str, params: Optional[Dict[str, Any]] = None, *, rpc_id: int = 1
     ) -> Dict[str, Any]:
-        payload: Dict[str, Any] = {"jsonrpc": "2.0", "id": rpc_id, "method": rpc_method}
+        """One JSON-RPC call. A notification (notifications/*) has no id and no answer: returns {}."""
+        notification = rpc_method.startswith("notifications/")
+        payload: Dict[str, Any] = {"jsonrpc": "2.0", "method": rpc_method}
+        if not notification:
+            payload["id"] = rpc_id
         if params is not None:
             payload["params"] = params
-        return self.api_json("POST", "/mcp", body=payload)
+        if not notification:
+            return self.api_json("POST", "/mcp", body=payload)
+        status, hdrs, raw = self.request_raw(
+            "POST", REST_PREFIX + "/mcp", body=payload, accept="application/json, text/event-stream"
+        )
+        text = raw.decode("utf-8", "replace")
+        if status >= 400:
+            self._raise_error(status, text)
+        self._refuse_html(status, hdrs, "/mcp")
+        return {}
 
 
 # ---------- compact formatters ----------
@@ -864,6 +960,106 @@ def format_grep(data: Dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def format_classes(data: Dict[str, Any]) -> str:
+    lines = [
+        f"# Classes matching {data.get('query')!r} (count={data.get('count', 0)}"
+        + (", truncated: raise --limit or narrow the query" if data.get("truncated") else "")
+        + ")"
+    ]
+    for hit in data.get("results") or []:
+        lines.append(
+            f"{hit.get('class')}\tbundle={hit.get('bundleId')} {hit.get('bundle') or ''}".rstrip()
+            + f"\tplugin={hit.get('plugin') or '-'}"
+        )
+    return "\n".join(lines) + "\n"
+
+
+def format_batch(data: Dict[str, Any]) -> str:
+    lines = [f"# Batch (count={data.get('count', 0)}" + (", truncated to 10" if data.get("truncated") else "") + ")"]
+    for item in data.get("results") or []:
+        res = item.get("result") or {}
+        status = item.get("status")
+        lines.append("")
+        lines.append(f"## {item.get('requested')} (status {status})")
+        if status != 200:
+            err = res.get("error") or "error"
+            hint = res.get("hint") or res.get("detail") or ""
+            lines.append(f"error: {err}" + (f": {hint}" if hint else ""))
+            suggestions = res.get("suggestions")
+            if suggestions:
+                lines.append("suggestions: " + ", ".join(str(s) for s in suggestions))
+            continue
+        if "source" in res:
+            span = f"lines {res.get('startLine')}-{res.get('endLine')} of {res.get('totalLines')}"
+            lines.append(
+                f"{res.get('class')} · bundle={res.get('bundleId')} · {res.get('decompiler')} · {span}"
+                + (" · truncated" if res.get("truncated") else "")
+            )
+            if res.get("warnings"):
+                lines.append("warnings: " + "; ".join(res["warnings"]) + f" (try --decompiler {res.get('decompilerFallback')})")
+            if res.get("schema") is not None:
+                lines.append("schema: " + json.dumps(res["schema"], separators=(",", ":")))
+            lines.append("```java")
+            lines.append(str(res.get("source") or "").rstrip("\n"))
+            lines.append("```")
+        else:
+            lines.append(json.dumps(res, separators=(",", ":")))
+    return "\n".join(lines) + "\n"
+
+
+def batch_body(
+    classes: List[str],
+    *,
+    items: Optional[List[Any]] = None,
+    op: str = "",
+    from_bundle: Optional[int] = None,
+    scope: str = "class",
+    method: str = "",
+    decompiler: str = "vineflower",
+    start_line: Optional[int] = None,
+    max_lines: Optional[int] = 200,
+    line_numbers: bool = False,
+    include_source: bool = True,
+    include_meta: bool = False,
+    include_schema: bool = False,
+) -> Dict[str, Any]:
+    """The JSON body of POST /code/batch. The flags are defaults for every class or item."""
+    if bool(classes) == (items is not None):
+        raise ValueError("pass class names or --items, one of them")
+    body: Dict[str, Any] = {"items": items} if items is not None else {"classes": list(classes)}
+    if scope == "method" and not method and not items:
+        raise ValueError("--scope method needs --method")
+    defaults = {
+        "op": op or None,
+        "fromBundle": from_bundle,
+        "scope": scope if scope != "class" else None,
+        "method": method or None,
+        "decompiler": decompiler if decompiler != "vineflower" else None,
+        "startLine": start_line,
+        "maxLines": max_lines if max_lines else None,
+        "lineNumbers": True if line_numbers else None,
+        "includeSource": False if not include_source else None,
+        "includeMeta": True if include_meta else None,
+        "includeSchema": True if include_schema else None,
+    }
+    body.update({k: v for k, v in defaults.items() if v is not None})
+    return body
+
+
+def mcp_failure(res: Dict[str, Any]) -> Optional[str]:
+    """Why a JSON-RPC answer is a failure (an error object, or a tool result with isError), else None."""
+    err = res.get("error")
+    if err is not None:
+        if isinstance(err, dict):
+            return f"JSON-RPC error {err.get('code')}: {err.get('message')}"
+        return f"JSON-RPC error: {err}"
+    result = res.get("result")
+    if isinstance(result, dict) and result.get("isError") is True:
+        texts = [c.get("text") for c in result.get("content") or [] if isinstance(c, dict) and c.get("text")]
+        return "tool error" + (f": {str(texts[0])[:300]}" if texts else "")
+    return None
+
+
 def format_log(data: Dict[str, Any], status: Optional[int] = None) -> str:
     head = [f"# Log of request {data.get('request')}"]
     if status is not None:
@@ -906,7 +1102,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--ca-file", help="CA bundle PEM path (default: $SSL_CERT_FILE)")
     p.add_argument("--timeout", type=float, default=60.0, help="HTTP timeout seconds (default: 60)")
     p.add_argument("--json", action="store_true", dest="as_json", help="Emit raw JSON instead of compact text/Markdown")
-    p.add_argument("--max-chars", type=int, default=DEFAULT_MAX_CHARS, help="Output char cap (0=unlimited, default: 6000)")
+    p.add_argument(
+        "--max-chars",
+        type=int,
+        default=None,
+        help=f"Cap on text output (0=unlimited, default: {DEFAULT_MAX_CHARS}). JSON output is never cut: "
+        "it is not capped by default, and over an explicit cap the command fails instead",
+    )
 
     sub = p.add_subparsers(dest="cmd", required=True)
 
@@ -1013,6 +1215,31 @@ def build_parser() -> argparse.ArgumentParser:
     pgr.add_argument("--case-sensitive", action="store_true")
     pgr.add_argument("--limit", type=int, default=50)
 
+    pcls = sub.add_parser("classes", help="Search class names across active bundles (sysadmin)")
+    pcls.add_argument("q", help="Part of a class name, at least 2 characters")
+    pcls.add_argument("--bundle-id", type=int, default=None)
+    pcls.add_argument("--limit", type=int, default=30, help="Most results, 1-100 (default: 30)")
+
+    pbat = sub.add_parser(
+        "batch",
+        help=f"Decompile or inspect up to {BATCH_MAX_ITEMS} classes in one call (sysadmin)",
+        description=f"POST /code/batch: up to {BATCH_MAX_ITEMS} classes, or items, in one call; the body may be "
+        f"{BATCH_MAX_BODY_BYTES} bytes at most.",
+    )
+    pbat.add_argument("classes", nargs="*", help="Fully qualified class names")
+    pbat.add_argument("--items", default=None, help='Raw JSON array of items instead of classes, e.g. [{"class":"a.B","scope":"method","method":"run"},{"op":"..."}]')
+    pbat.add_argument("--op", default="", help="Operation key whose bundle resolves the classes")
+    pbat.add_argument("--from-bundle", type=int, default=None)
+    pbat.add_argument("--scope", choices=("class", "method"), default="class")
+    pbat.add_argument("--method", default="")
+    pbat.add_argument("--decompiler", choices=("vineflower", "cfr"), default="vineflower")
+    pbat.add_argument("--start-line", type=int, default=None)
+    pbat.add_argument("--max-lines", type=int, default=200, help="Lines per class (default: 200; 0 = all)")
+    pbat.add_argument("--line-numbers", action="store_true")
+    pbat.add_argument("--no-source", action="store_true", help="Class metadata instead of source")
+    pbat.add_argument("--meta", action="store_true", help="Add class metadata to the source")
+    pbat.add_argument("--schema", action="store_true", help="Add the JSON Schema and example of each class")
+
     pgraph = sub.add_parser("graph", help="Typed BFS dependency graph traversal")
     _add_target_args(pgraph)
     pgraph.add_argument("--depth", type=int, default=1)
@@ -1092,6 +1319,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         )
 
         out: Union[str, Dict[str, Any]]
+        failed: Optional[str] = None
         if args.cmd == "brief":
             out = client.brief(top=args.top, as_json=args.as_json)
         elif args.cmd == "catalog":
@@ -1123,7 +1351,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                 url=args.target_url,
                 method=args.method,
                 max_lines=args.max_lines,
-                max_chars=args.max_chars if args.max_chars > 0 else None,
+                max_chars=None if args.as_json or args.max_chars == 0 else (args.max_chars or DEFAULT_MAX_CHARS),
                 schema_depth=args.depth,
                 include_schemas=not args.no_schemas,
                 include_impls=not args.no_impls,
@@ -1221,6 +1449,32 @@ def main(argv: Optional[List[str]] = None) -> int:
                 limit=args.limit,
             )
             out = res if args.as_json else format_grep(res)
+        elif args.cmd == "classes":
+            res = client.search_classes(args.q, limit=args.limit, bundle_id=args.bundle_id)
+            out = res if args.as_json else format_classes(res)
+        elif args.cmd == "batch":
+            items = None
+            if args.items is not None:
+                items = json.loads(args.items)
+                if not isinstance(items, list):
+                    raise ValueError("--items takes a JSON array")
+            body = batch_body(
+                args.classes,
+                items=items,
+                op=args.op,
+                from_bundle=args.from_bundle,
+                scope=args.scope,
+                method=args.method,
+                decompiler=args.decompiler,
+                start_line=args.start_line,
+                max_lines=args.max_lines,
+                line_numbers=args.line_numbers,
+                include_source=not args.no_source,
+                include_meta=args.meta,
+                include_schema=args.schema,
+            )
+            res = client.batch(body)
+            out = res if args.as_json else format_batch(res)
         elif args.cmd == "graph":
             out = client.graph(
                 class_name=args.class_name,
@@ -1287,14 +1541,37 @@ def main(argv: Optional[List[str]] = None) -> int:
                 elif args.uri:
                     params = {"uri": args.uri}
             out = client.mcp(args.rpc_method, params)
+            if not out:
+                out = "accepted (notification: no answer)\n"
+            else:
+                failed = mcp_failure(out)
         else:
             raise ValueError(f"Unknown command: {args.cmd}")
 
-        text = json.dumps(out, separators=(",", ":")) + "\n" if isinstance(out, dict) else str(out)
-        if not text.endswith("\n"):
-            text += "\n"
-        max_chars = args.max_chars if getattr(args, "sub_max_chars", None) is None else args.sub_max_chars
-        sys.stdout.write(clip_output(text, max_chars))
+        sub_max = getattr(args, "sub_max_chars", None)
+        explicit_max = sub_max if sub_max is not None else args.max_chars
+        if isinstance(out, dict):
+            text = json.dumps(out, separators=(",", ":")) + "\n"
+            # JSON is never cut: a cut document is not JSON. Over an explicit cap, fail instead.
+            if explicit_max is not None and 0 < explicit_max < len(text):
+                raise ValueError(
+                    f"the JSON answer has {len(text)} chars, more than --max-chars {explicit_max}, and JSON is "
+                    "never cut: narrow the query (--limit, --max-lines, a filter) or pass --max-chars 0"
+                )
+        else:
+            text = str(out)
+            if not text.endswith("\n"):
+                text += "\n"
+            text = clip_output(text, DEFAULT_MAX_CHARS if explicit_max is None else explicit_max)
+        try:
+            sys.stdout.write(text)
+            sys.stdout.flush()
+        except UnicodeEncodeError as exc:  # a ValueError, but not a usage error
+            sys.stderr.write(f"output error: stdout cannot encode the answer ({exc.reason}); set PYTHONIOENCODING=utf-8\n")
+            return 1
+        if failed:
+            sys.stderr.write(f"rab error: {failed}\n")
+            return 1
         return 0
     except ValueError as exc:
         sys.stderr.write(f"usage error: {exc}\n")
@@ -1305,7 +1582,26 @@ def main(argv: Optional[List[str]] = None) -> int:
     except urllib.error.URLError as exc:
         sys.stderr.write(f"network error: {exc.reason}\n")
         return 1
+    except http.client.HTTPException as exc:
+        sys.stderr.write(f"http error: {type(exc).__name__}: {exc}\n")
+        return 1
+    except OSError as exc:  # TimeoutError, ConnectionResetError, ssl.SSLError
+        sys.stderr.write(f"network error: {type(exc).__name__}: {exc}\n")
+        return 1
+
+
+def _utf8_stdio() -> None:
+    """Writes UTF-8 whatever the console's code page: the answers carry characters such as '→',
+    which a Windows pipe in cp1252 cannot encode."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            try:
+                reconfigure(encoding="utf-8", errors="replace")
+            except (ValueError, OSError):
+                pass
 
 
 if __name__ == "__main__":
+    _utf8_stdio()
     sys.exit(main())

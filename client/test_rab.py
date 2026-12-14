@@ -3,6 +3,8 @@ import http.server
 import io
 import json
 import os
+import socket
+import subprocess
 import sys
 import threading
 import unittest
@@ -551,6 +553,229 @@ class RabClientTests(unittest.TestCase):
         finally:
             os.environ.clear()
             os.environ.update(old)
+
+    def _cli(self, argv, *responses):
+        """Runs the CLI against queued answers; returns (exit code, stdout, stderr)."""
+        RecordingHandler.requests.clear()
+        RecordingHandler.queued = list(responses)
+        old = os.environ.copy()
+        out, err = io.StringIO(), io.StringIO()
+        try:
+            for k in ("RAB_USER", "RAB_PASSWORD"):
+                os.environ.pop(k, None)
+            os.environ["RAB_URL"] = self.base_url
+            os.environ["RAB_TOKEN"] = "pat-secret"
+            with redirect_stdout(out), redirect_stderr(err):
+                rc = rab.main(argv)
+        finally:
+            os.environ.clear()
+            os.environ.update(old)
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_redirect_to_another_origin_is_refused_and_keeps_the_token(self) -> None:
+        other = http.server.ThreadingHTTPServer(("127.0.0.1", 0), RecordingHandler)
+        threading.Thread(target=other.serve_forever, daemon=True).start()
+        try:
+            idp = f"http://127.0.0.1:{other.server_port}/idp/login?SAMLRequest=abc"
+            rc, out, err = self._cli(["brief"], (302, "text/html", "", {"Location": idp}))
+            self.assertEqual(rc, 1)
+            self.assertEqual(out, "")
+            self.assertIn("redirect", err)
+            self.assertIn(f"127.0.0.1:{other.server_port}/idp/login", err)
+            self.assertNotIn("SAMLRequest", err)
+            self.assertEqual(len(RecordingHandler.requests), 1, "the other origin got no request")
+
+            # The same host and port over another scheme is another origin too.
+            RecordingHandler.queued = [(301, "text/plain", "", {"Location": "https://127.0.0.1:%d/jira/x" % self.port})]
+            with self.assertRaises(rab.RabError) as ctx:
+                rab.RabClient(self.base_url, token="t").echo()
+            self.assertEqual(ctx.exception.code, "cross-origin-redirect")
+        finally:
+            other.shutdown()
+            other.server_close()
+
+    def test_redirect_within_the_instance_is_followed(self) -> None:
+        RecordingHandler.queued = [
+            (302, "text/plain", "", {"Location": "/jira/rest/restbrowser/1/echo2"}),
+            (200, "application/json", '{"headers":[]}', {}),
+        ]
+        res = rab.RabClient(self.base_url, token="t").echo()
+        self.assertEqual(res, {"headers": []})
+        self.assertEqual(RecordingHandler.requests[1]["path"], "/jira/rest/restbrowser/1/echo2")
+        self.assertEqual(RecordingHandler.requests[1]["headers"]["authorization"], "Bearer t")
+
+    def test_html_login_page_is_an_error_not_an_answer(self) -> None:
+        page = "<!DOCTYPE html><html><body>Log in</body></html>"
+        rc, out, err = self._cli(["brief"], (200, "text/html;charset=UTF-8", page, {}))
+        self.assertEqual(rc, 1)
+        self.assertEqual(out, "")
+        self.assertIn("HTML page", err)
+        rc, out, err = self._cli(["--json", "catalog"], (200, "text/html", page, {}))
+        self.assertEqual(rc, 1)
+        self.assertIn("HTML page", err)
+
+    def test_json_output_is_never_cut(self) -> None:
+        big = json.dumps({"tools": [{"name": "t%d" % i, "description": "x" * 50} for i in range(200)]})
+        self.assertGreater(len(big), rab.DEFAULT_MAX_CHARS)
+        rc, out, _ = self._cli(["--json", "classes", "Foo"], (200, "application/json", big, {}))
+        self.assertEqual(rc, 0)
+        self.assertEqual(json.loads(out), json.loads(big))
+        rc, out, _ = self._cli(["openapi"], (200, "application/json", big, {}))
+        self.assertEqual(rc, 0)
+        json.loads(out)
+
+        # An explicit cap the JSON does not fit: an error, and nothing half-printed.
+        rc, out, err = self._cli(["--max-chars", "500", "openapi"], (200, "application/json", big, {}))
+        self.assertEqual(rc, 2)
+        self.assertEqual(out, "")
+        self.assertIn("never cut", err)
+        rc, out, _ = self._cli(["--max-chars", "0", "openapi"], (200, "application/json", big, {}))
+        self.assertEqual(rc, 0)
+        json.loads(out)
+
+        # Text is still cut at the default cap.
+        rc, out, _ = self._cli(["brief"], (200, "text/plain", "y" * 7000, {}))
+        self.assertEqual(rc, 0)
+        self.assertLess(len(out), 6200)
+        self.assertTrue(out.rstrip().endswith("truncated 1001 chars; narrow query/flags or pass --max-chars 0]"))
+
+    def test_piped_output_with_non_ansi_text_is_written_as_utf8(self) -> None:
+        RecordingHandler.requests.clear()
+        RecordingHandler.queued = [(200, "text/plain;charset=utf-8", "catalog → complete ✓\n", {})]
+        env = dict(os.environ, RAB_URL=self.base_url, RAB_TOKEN="t", PYTHONIOENCODING="cp1252")
+        for k in ("RAB_USER", "RAB_PASSWORD"):
+            env.pop(k, None)
+        script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "rab.py")
+        proc = subprocess.run([sys.executable, "-B", script, "brief"], env=env, capture_output=True, timeout=30)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stdout.decode("utf-8").strip(), "catalog → complete ✓")
+
+    def test_path_with_a_space_is_quoted(self) -> None:
+        RecordingHandler.queued = [(200, "application/json", "{}", {})]
+        client = rab.RabClient(self.base_url, token="t")
+        client.traced_get("/rest/api/2/search?jql=project = X&fields=*all")
+        self.assertEqual(RecordingHandler.requests[0]["path"], "/jira/rest/api/2/search?jql=project%20=%20X&fields=*all")
+        self.assertEqual(rab.quote_url("/a%20b/c?d=%2F+e"), "/a%20b/c?d=%2F+e")
+        self.assertEqual(rab.quote_url("/café"), "/caf%C3%A9")
+
+    def test_network_and_protocol_errors_exit_cleanly(self) -> None:
+        # Nothing listens on a port that was just closed.
+        sock = socket.socket()
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+        sock.close()
+        err = io.StringIO()
+        with redirect_stderr(err), redirect_stdout(io.StringIO()):
+            rc = rab.main(["--url", f"http://127.0.0.1:{port}/jira", "--token", "t", "brief"])
+        self.assertEqual(rc, 1)
+        self.assertIn("network error", err.getvalue())
+
+        # A server that does not speak HTTP.
+        srv = socket.socket()
+        srv.bind(("127.0.0.1", 0))
+        srv.listen(1)
+
+        def garbage() -> None:
+            conn, _ = srv.accept()
+            conn.recv(4096)
+            conn.sendall(b"NOT-HTTP\r\n\r\n")
+            conn.close()
+
+        threading.Thread(target=garbage, daemon=True).start()
+        err = io.StringIO()
+        try:
+            with redirect_stderr(err), redirect_stdout(io.StringIO()):
+                rc = rab.main(["--url", f"http://127.0.0.1:{srv.getsockname()[1]}/jira", "--token", "t", "brief"])
+        finally:
+            srv.close()
+        self.assertEqual(rc, 1)
+        self.assertIn("error", err.getvalue())
+        self.assertNotIn("usage error", err.getvalue())
+
+    def test_classes_searches_class_names(self) -> None:
+        payload = json.dumps({"format": 1, "query": "IssueServ", "limit": 5, "count": 1, "truncated": True,
+                              "results": [{"class": "com.example.IssueService", "simpleName": "IssueService",
+                                           "bundleId": 12, "bundle": "com.example.app 1.0", "plugin": "com.example.app"}]})
+        rc, out, _ = self._cli(["classes", "IssueServ", "--limit", "5", "--bundle-id", "12"], (200, "application/json", payload, {}))
+        self.assertEqual(rc, 0)
+        parsed = urllib.parse.urlparse(RecordingHandler.requests[0]["path"])
+        self.assertEqual(parsed.path, "/jira/rest/restbrowser/1/code/search")
+        self.assertEqual(urllib.parse.parse_qs(parsed.query), {"q": ["IssueServ"], "limit": ["5"], "bundleId": ["12"]})
+        self.assertIn("count=1, truncated", out)
+        self.assertIn("com.example.IssueService\tbundle=12 com.example.app 1.0\tplugin=com.example.app", out)
+
+    def test_batch_posts_classes_with_shared_defaults(self) -> None:
+        payload = json.dumps({"format": 1, "count": 2, "truncated": False, "results": [
+            {"requested": "com.example.A", "status": 200, "result": {
+                "class": "com.example.A", "bundleId": 5, "decompiler": "Vineflower", "totalLines": 40,
+                "startLine": 1, "endLine": 3, "truncated": True, "source": "class A {\n}\n"}},
+            {"requested": "com.example.Missing", "status": 404, "result": {
+                "error": "class-not-found", "hint": "Check the name", "suggestions": ["com.example.Mission"]}},
+        ]})
+        rc, out, _ = self._cli(
+            ["batch", "com.example.A", "com.example.Missing", "--from-bundle", "5", "--decompiler", "cfr",
+             "--max-lines", "3", "--line-numbers", "--schema"],
+            (200, "application/json", payload, {}),
+        )
+        self.assertEqual(rc, 0)
+        req = RecordingHandler.requests[0]
+        self.assertEqual(req["method"], "POST")
+        self.assertEqual(req["path"], "/jira/rest/restbrowser/1/code/batch")
+        self.assertEqual(req["headers"]["x-atlassian-token"], "no-check")
+        self.assertEqual(json.loads(req["body"]), {
+            "classes": ["com.example.A", "com.example.Missing"], "fromBundle": 5, "decompiler": "cfr",
+            "maxLines": 3, "lineNumbers": True, "includeSchema": True})
+        self.assertIn("## com.example.A (status 200)", out)
+        self.assertIn("lines 1-3 of 40 · truncated", out)
+        self.assertIn("class A {", out)
+        self.assertIn("error: class-not-found: Check the name", out)
+        self.assertIn("suggestions: com.example.Mission", out)
+
+        rc, _, _ = self._cli(["batch", "--items", '[{"op":"jira:api2:GET:serverInfo"},{"class":"a.B","scope":"method","method":"run"}]'],
+                             (200, "application/json", '{"count":0,"results":[]}', {}))
+        self.assertEqual(rc, 0)
+        body = json.loads(RecordingHandler.requests[0]["body"])
+        self.assertEqual(body["items"][1], {"class": "a.B", "scope": "method", "method": "run"})
+        self.assertNotIn("classes", body)
+
+    def test_batch_refuses_what_the_server_would_cut_or_reject(self) -> None:
+        many = ["com.example.C%d" % i for i in range(11)]
+        for argv, needle in (
+            (["batch", *many], "at most 10"),
+            (["batch", "com.example." + "x" * 17000], "16384"),
+            (["batch"], "one of them"),
+            (["batch", "a.B", "--items", "[]"], "one of them"),
+            (["batch", "a.B", "--scope", "method"], "--method"),
+            (["batch", "--items", '{"class":"a.B"}'], "JSON array"),
+        ):
+            rc, _, err = self._cli(argv)
+            self.assertEqual(rc, 2, argv[:3])
+            self.assertIn(needle, err)
+            self.assertEqual(RecordingHandler.requests, [], "nothing was sent")
+
+    def test_mcp_error_answers_exit_non_zero(self) -> None:
+        rc, out, err = self._cli(["mcp", "nope/x"], (200, "application/json",
+                                                     '{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"Method not found: nope/x"}}', {}))
+        self.assertEqual(rc, 1)
+        self.assertIn('"error"', out)
+        self.assertIn("JSON-RPC error -32601: Method not found", err)
+
+        rc, _, err = self._cli(["mcp", "tools/call", "--name", "inspect_class", "--args", '{"class":"x"}'], (
+            200, "application/json",
+            '{"jsonrpc":"2.0","id":1,"result":{"isError":true,"content":[{"type":"text","text":"class-not-found"}]}}', {}))
+        self.assertEqual(rc, 1)
+        self.assertIn("tool error: class-not-found", err)
+
+        rc, _, _ = self._cli(["mcp", "tools/call", "--name", "x"], (
+            200, "application/json", '{"jsonrpc":"2.0","id":1,"result":{"isError":false,"content":[]}}', {}))
+        self.assertEqual(rc, 0)
+
+    def test_mcp_notification_has_no_id_and_accepts_an_empty_202(self) -> None:
+        rc, out, err = self._cli(["mcp", "notifications/initialized"], (202, "text/plain", "", {}))
+        self.assertEqual(rc, 0, err)
+        self.assertIn("accepted", out)
+        sent = json.loads(RecordingHandler.requests[0]["body"])
+        self.assertEqual(sent, {"jsonrpc": "2.0", "method": "notifications/initialized"})
 
 
 if __name__ == "__main__":

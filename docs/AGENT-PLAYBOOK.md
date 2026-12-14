@@ -27,7 +27,7 @@ administrator. Start the product with `-Drest.api.browser.decompile=false` to tu
 | Surface | Use it when | Output control |
 |---|---|---|
 | MCP (`POST /rest/restbrowser/1/mcp`) | Your client speaks MCP and reaches the instance directly | Markdown; every tool takes `maxChars` (200–200000) |
-| `client/rab.py` | Scripts, CI, a jump host or a VM that reaches the instance | `--max-chars` (default 6000), `--json` only when a script parses it |
+| `client/rab.py` | Scripts, CI, a jump host or a VM that reaches the instance | `--max-chars` (default 6000; cuts text, never JSON), `--json` only when a script parses it |
 | REST + `format=markdown` or `text` | curl, a guest script, anything else | `maxLines`, `startLine`, `limit`; `format=json` only for parsing |
 
 **Open every session with one cheap call:** `get_catalog_summary format=brief` (or `rab.py brief`, or
@@ -35,8 +35,9 @@ administrator. Start the product with `-Drest.api.browser.decompile=false` to tu
 in about 300 tokens.
 
 **Clusters.** Each answer comes from one node. The catalog, class loaders and plugin builds are per node, and during a
-rolling deploy two nodes can run different builds. Keep cookies between calls (`rab.py` does), note the node id from
-the brief, and ask the other node before you conclude that something is missing or different.
+rolling deploy two nodes can run different builds. Keep cookies between calls (MCP clients and scripts on one
+session; `rab.py` keeps them only within one run, such as `log --get`), note the node id from the brief, and ask the
+other node before you conclude that something is missing or different.
 
 ## 2. Which call answers which question
 
@@ -59,7 +60,7 @@ the brief, and ask the other node before you conclude that something is missing 
 | What did the server log while serving my request? | Send the request with a fresh `X-RAB-Request-Id` (sysadmin), then read the lines that node wrote for it | `rab.py log --get /rest/...`, or `GET /log?request=<id>` (in the UI: the Log tab) |
 | Which line of code is this Live Scalpel frame (`Class.method:42`)? | Decompile the class with its line map, or open the deep link | `decompile_source scope=class format=json` (`lineMap`), or `?class=&method=&line=` in the UI |
 | What surrounds this class? | Typed dependency graph without JDK noise | `traverse_graph preset=domain depth=1` (2 at most) |
-| I only know part of a class name | Class-name search | `search_classes q=` |
+| I only know part of a class name | Class-name search | `search_classes q=` (`GET /code/search` · `rab.py classes <q>`) |
 | How do I build a valid request body? | Schema plus an example payload | `get_dto_schema op=` |
 | A module is missing from the catalog (Confluence, or Jira right after a node started) | The product starts REST modules lazily, per node: probe one of its URLs, then re-read it. Once traffic has started it, the catalog also reads it by itself within about a minute | `POST /catalog/started?module=<id>` (the `not-started` error names the probe URL) |
 | What is this node (version, cluster, heap, paths)? | Environment snapshot | `get_environment format=brief` |
@@ -76,7 +77,7 @@ A typical investigation needs 3 to 6 calls: brief → resolve → context → on
 - **Search before you decompile.** `grep_bytecode` decompiles nothing and tells you which class to open.
 - **Scope searches.** Give `packagePrefix`, `plugin` or `bundleId` to `find_callers`, `find_event_listeners` and
   `grep_bytecode`, so they don't scan the whole JVM.
-- **Batch known lists.** `POST /code/batch` takes up to 10 classes or items in one call.
+- **Batch known lists.** `POST /code/batch` takes up to 10 classes or items in one call (`rab.py batch A B …`).
 - **Cache in scripts.** Send `If-None-Match`; unchanged answers come back as `304`.
 - **Don't paste whole sources into a report.** Quote the lines that matter and give the call that shows the rest.
 
