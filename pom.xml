@@ -333,6 +333,31 @@
                     </systemPropertyVariables>
                 </configuration>
             </plugin>
+            <!-- After AMPS unpacks the compile dependencies into target/classes (copy-bundled-dependencies): the jar's
+                 META-INF/LICENSE.txt is this project's (the one unpacked from atlassian-plugins-osgi-javaconfig is
+                 quoted in META-INF/THIRD-PARTY-NOTICES.txt), and Vineflower's plugin jars stay out: VineflowerEngine
+                 clears its plugin sources, so they are never loaded (1.6 MB of them for Kotlin) -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-antrun-plugin</artifactId>
+                <version>3.1.0</version>
+                <executions>
+                    <execution>
+                        <id>licence-and-unused-plugins</id>
+                        <phase>prepare-package</phase>
+                        <goals>
+                            <goal>run</goal>
+                        </goals>
+                        <configuration>
+                            <target>
+                                <copy file="${project.basedir}/LICENSE"
+                                      tofile="${project.build.outputDirectory}/META-INF/LICENSE.txt" overwrite="true"/>
+                                <delete dir="${project.build.outputDirectory}/META-INF/plugins"/>
+                            </target>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
         </plugins>
     </build>
 

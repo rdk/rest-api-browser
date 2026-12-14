@@ -1,0 +1,60 @@
+REST API Browser
+================
+
+REST API Browser is licensed under the Apache License, Version 2.0: see META-INF/LICENSE.txt, and
+META-INF/APACHE-LICENSE-2.0.txt for the text of the licence.
+
+This jar also contains the classes of the following libraries, unpacked from their own jars. Keep this
+file next to them.
+
+
+1. CFR 0.152
+------------
+
+Maven: org.benf:cfr:0.152
+Home: https://www.benf.org/other/cfr/
+Source: https://github.com/leibnitz27/cfr
+Licence: MIT. The text below is the LICENSE file of the CFR repository at tag 0.152 (the jar itself
+carries no licence file):
+
+    The MIT License (MIT)
+
+    Copyright (c) 2011-2019 Lee Benfield - https://www.benf.org/other/cfr
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in
+    all copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+    THE SOFTWARE.
+
+
+2. Vineflower 1.12.0
+--------------------
+
+Maven: org.vineflower:vineflower:1.12.0
+Home: https://vineflower.org
+Source: https://github.com/Vineflower/vineflower (a fork of JetBrains' Fernflower)
+Licence: Apache License, Version 2.0 (META-INF/APACHE-LICENSE-2.0.txt), as its POM and the LICENSE.md
+of its repository state. The repository has no NOTICE file. Unchanged; its optional plugin jars
+(META-INF/plugins in its jar) are left out, as REST API Browser does not load Vineflower plugins.
+
+
+3. Atlassian Plugins OSGi JavaConfig 0.7.0
+------------------------------------------
+
+Maven: com.atlassian.plugins:atlassian-plugins-osgi-javaconfig:0.7.0
+By Atlassian, for plugins of Atlassian products to embed. The META-INF/LICENSE.txt of its jar reads:
+
+    The license can be found here: https://www.atlassian.com/legal/software-license-agreement

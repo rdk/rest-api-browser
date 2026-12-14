@@ -42,6 +42,20 @@ runs:
       shell: bash
       run: mvn -B -ntp package
 
+    # The jar carries this project's licence and the notices of the libraries unpacked into it, not the one unpacked
+    # from atlassian-plugins-osgi-javaconfig, and none of Vineflower's plugin jars (pom.xml, antrun)
+    - name: Check the jar's licence files
+      if: ${{ inputs.mode == 'full' }}
+      shell: bash
+      run: |
+        jar="$(ls target/rest-api-browser-*.jar | grep -v -- '-tests\.jar$' | head -1)"
+        entries="$(unzip -Z1 "$jar")"
+        for f in META-INF/LICENSE.txt META-INF/APACHE-LICENSE-2.0.txt META-INF/THIRD-PARTY-NOTICES.txt; do
+          grep -qx "$f" <<< "$entries" || { echo "$jar lacks $f"; exit 1; }
+        done
+        unzip -p "$jar" META-INF/LICENSE.txt | grep -q 'Apache License, Version 2.0' || { echo "META-INF/LICENSE.txt is not this project's"; exit 1; }
+        if grep -q '^META-INF/plugins/.' <<< "$entries"; then echo "$jar contains Vineflower's plugin jars"; exit 1; fi
+
     - name: Maven test (fast)
       if: ${{ inputs.mode != 'full' }}
       shell: bash
