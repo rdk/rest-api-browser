@@ -51,7 +51,7 @@ public class NextServlet extends RequiresLoginServlet {
         if (uri != null) {
             String clean = uri.replaceAll(";[^/]*", "");
             if (clean.endsWith("/restbrowser/next") || clean.endsWith("/restbrowser/next/")) {
-                String base = stripTrailingSlashes(nonNull(applicationProperties.getBaseUrl(UrlMode.RELATIVE)));
+                String base = BaseUrls.relative(applicationProperties);
                 String target = base + "/plugins/servlet/rest-api-browser";
                 String qs = req.getQueryString();
                 if (qs != null && !qs.isEmpty()) {
@@ -72,20 +72,12 @@ public class NextServlet extends RequiresLoginServlet {
     @Override
     protected Map<String, Object> getContext(HttpServletRequest request) {
         Map<String, Object> context = new HashMap<>();
-        context.put("baseUrl", stripTrailingSlashes(nonNull(applicationProperties.getBaseUrl(UrlMode.RELATIVE))));
+        context.put("baseUrl", BaseUrls.relative(applicationProperties));
         context.put("siteUrl", nonNull(applicationProperties.getBaseUrl(UrlMode.CANONICAL)));
         context.put("productName", nonNull(applicationProperties.getDisplayName()));
         context.put("pluginVersion", pluginVersion());
         context.put("user", user(request));
         return context;
-    }
-
-    private static String stripTrailingSlashes(String value) {
-        int end = value.length();
-        while (end > 0 && value.charAt(end - 1) == '/') {
-            end--;
-        }
-        return value.substring(0, end);
     }
 
     private String user(HttpServletRequest request) {

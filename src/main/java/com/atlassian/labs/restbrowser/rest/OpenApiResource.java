@@ -5,7 +5,7 @@ import com.atlassian.labs.restbrowser.catalog.OpenApiExporter;
 import com.atlassian.labs.restbrowser.spring.LocalBeans;
 import com.atlassian.plugin.PluginAccessor;
 import com.atlassian.sal.api.ApplicationProperties;
-import com.atlassian.sal.api.UrlMode;
+import com.atlassian.labs.restbrowser.servlet.BaseUrls;
 import com.atlassian.sal.api.user.UserKey;
 import com.atlassian.sal.api.user.UserManager;
 import jakarta.inject.Inject;
@@ -47,10 +47,7 @@ public class OpenApiResource {
         }
         UserKey user = RestAuth.remoteUser(userManager, request);
         boolean sysadmin = RestAuth.isSystemAdmin(userManager, user);
-        String base = applicationProperties.getBaseUrl(UrlMode.CANONICAL);
-        if (base == null || base.isBlank()) {
-            base = applicationProperties.getBaseUrl(UrlMode.RELATIVE);
-        }
+        String base = BaseUrls.canonicalOrRelative(applicationProperties);
         String version = LocalBeans.pluginVersion(pluginAccessor);
         String json = OpenApiExporter.selfSpecJson(base, version, sysadmin);
         return RestAuth.cacheableResponse(request, 200, RestAuth.JSON_MEDIA_TYPE, json);

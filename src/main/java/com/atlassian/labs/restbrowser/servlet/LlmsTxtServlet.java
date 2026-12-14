@@ -8,7 +8,6 @@ import com.atlassian.labs.restbrowser.rest.RestAuth;
 import com.atlassian.labs.restbrowser.spring.LocalBeans;
 import com.atlassian.plugin.PluginAccessor;
 import com.atlassian.sal.api.ApplicationProperties;
-import com.atlassian.sal.api.UrlMode;
 import com.atlassian.sal.api.user.UserKey;
 import com.atlassian.sal.api.user.UserManager;
 import jakarta.servlet.ServletOutputStream;
@@ -84,7 +83,7 @@ public class LlmsTxtServlet extends HttpServlet {
     /** Renders compact {@code llms.txt} or extended {@code llms-full.txt} Markdown for REST and MCP callers. */
     public static String renderGuide(ApplicationProperties appProps, PluginAccessor pluginAccessor,
                                      CatalogService catalog, boolean licensed, boolean sysadmin, boolean full) {
-        String base = licensed ? stripTrailingSlash(canonicalOrRelativeBase(appProps)) : "";
+        String base = licensed ? BaseUrls.canonicalOrRelative(appProps) : "";
         String api = base + "/rest/restbrowser/1";
         String ui = base + "/plugins/servlet/rest-api-browser";
         String compact = renderCompact(appProps, pluginAccessor, catalog, licensed, sysadmin, base, api, ui);
@@ -237,16 +236,7 @@ public class LlmsTxtServlet extends HttpServlet {
         md.append(" and can be disabled via `-D").append(OperationSource.ENABLED_PROPERTY).append("=false`.\n\n");
     }
 
-    private static String canonicalOrRelativeBase(ApplicationProperties appProps) {
-        String canonical = safe(appProps.getBaseUrl(UrlMode.CANONICAL));
-        return !canonical.isEmpty() ? canonical : safe(appProps.getBaseUrl(UrlMode.RELATIVE));
-    }
-
     private static String safe(String s) {
         return s == null ? "" : s.trim();
-    }
-
-    private static String stripTrailingSlash(String s) {
-        return s.endsWith("/") ? s.substring(0, s.length() - 1) : s;
     }
 }

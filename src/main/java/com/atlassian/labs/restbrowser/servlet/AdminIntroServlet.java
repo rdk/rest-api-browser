@@ -4,10 +4,10 @@ import com.atlassian.annotations.security.UnrestrictedAccess;
 import com.atlassian.labs.restbrowser.catalog.CatalogService;
 import com.atlassian.labs.restbrowser.catalog.CatalogSnapshot;
 import com.atlassian.labs.restbrowser.rest.RestAuth;
+import com.atlassian.labs.restbrowser.json.Json;
 import com.atlassian.labs.restbrowser.spring.LocalBeans;
 import com.atlassian.plugin.PluginAccessor;
 import com.atlassian.sal.api.ApplicationProperties;
-import com.atlassian.sal.api.UrlMode;
 import com.atlassian.sal.api.auth.LoginUriProvider;
 import com.atlassian.sal.api.user.UserKey;
 import com.atlassian.sal.api.user.UserManager;
@@ -76,8 +76,8 @@ public class AdminIntroServlet extends RequiresLoginServlet {
 
     @Override
     protected Map<String, Object> getContext(final HttpServletRequest request) {
-        final String baseUrl = stripTrailingSlashes(nonNull(applicationProperties.getBaseUrl(UrlMode.RELATIVE)));
-        final String canonicalRaw = stripTrailingSlashes(nonNull(applicationProperties.getBaseUrl(UrlMode.CANONICAL)));
+        final String baseUrl = BaseUrls.relative(applicationProperties);
+        final String canonicalRaw = BaseUrls.canonical(applicationProperties);
         final String canonicalBaseUrl = canonicalRaw.isEmpty() ? baseUrl : canonicalRaw;
         final String apiBase = canonicalBaseUrl + "/rest/restbrowser/1";
         final String scalpelApiBase = canonicalBaseUrl + "/rest/scalpel/1";
@@ -162,12 +162,11 @@ public class AdminIntroServlet extends RequiresLoginServlet {
     }
 
     static String buildMcpConfigJson(final String apiBase) {
-        final String escapedUrl = escapeJsonString(apiBase + "/mcp");
         return "{\n"
                 + "  \"mcpServers\": {\n"
                 + "    \"rest-api-browser\": {\n"
                 + "      \"type\": \"http\",\n"
-                + "      \"url\": \"" + escapedUrl + "\",\n"
+                + "      \"url\": " + Json.quote(apiBase + "/mcp") + ",\n"
                 + "      \"headers\": {\n"
                 + "        \"Authorization\": \"Bearer <PERSONAL_ACCESS_TOKEN>\"\n"
                 + "      }\n"
@@ -216,14 +215,14 @@ public class AdminIntroServlet extends RequiresLoginServlet {
                 + "  \"mcpServers\": {\n"
                 + "    \"rest-api-browser\": {\n"
                 + "      \"type\": \"http\",\n"
-                + "      \"url\": \"" + escapeJsonString(rabApiBase + "/mcp") + "\",\n"
+                + "      \"url\": " + Json.quote(rabApiBase + "/mcp") + ",\n"
                 + "      \"headers\": {\n"
                 + "        \"Authorization\": \"Bearer <PERSONAL_ACCESS_TOKEN>\"\n"
                 + "      }\n"
                 + "    },\n"
                 + "    \"live-scalpel\": {\n"
                 + "      \"type\": \"http\",\n"
-                + "      \"url\": \"" + escapeJsonString(scalpelApiBase + "/mcp") + "\",\n"
+                + "      \"url\": " + Json.quote(scalpelApiBase + "/mcp") + ",\n"
                 + "      \"headers\": {\n"
                 + "        \"Authorization\": \"Bearer <PERSONAL_ACCESS_TOKEN>\"\n"
                 + "      }\n"
@@ -240,38 +239,6 @@ public class AdminIntroServlet extends RequiresLoginServlet {
                 + "2. Capture a live request stack trace on the same sticky node with Live Scalpel (`scalpel_trace` or `POST " + scalpelApiBase + "/traces/arm`) to see actual wall/CPU time, wait reasons, and hot stack frames.\n"
                 + "3. Pass the hottest non-JDK frame (`class`, `method`) back to REST API Browser `decompile_source` (`/code/source`) and inspect OSGi descriptors via `read_bundle_resource`.\n"
                 + "4. After applying a fix or configuration tuning, re-run `scalpel_trace` and compare before/after with `traces/diff/{idA}/{idB}?format=brief`.";
-    }
-
-    private static String escapeJsonString(final String value) {
-        final StringBuilder out = new StringBuilder(value.length());
-        for (int i = 0; i < value.length(); i++) {
-            final char c = value.charAt(i);
-            switch (c) {
-                case '"' -> out.append("\\\"");
-                case '\\' -> out.append("\\\\");
-                case '\b' -> out.append("\\b");
-                case '\f' -> out.append("\\f");
-                case '\n' -> out.append("\\n");
-                case '\r' -> out.append("\\r");
-                case '\t' -> out.append("\\t");
-                default -> {
-                    if (c < 0x20) {
-                        out.append(String.format("\\u%04x", (int) c));
-                    } else {
-                        out.append(c);
-                    }
-                }
-            }
-        }
-        return out.toString();
-    }
-
-    private static String stripTrailingSlashes(final String value) {
-        int end = value.length();
-        while (end > 0 && value.charAt(end - 1) == '/') {
-            end--;
-        }
-        return value.substring(0, end);
     }
 
     private static String nonNull(final String s) {

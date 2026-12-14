@@ -5,7 +5,6 @@ import com.atlassian.labs.restbrowser.catalog.ModuleDiscovery;
 import com.atlassian.labs.restbrowser.json.Json;
 import com.atlassian.labs.restbrowser.rest.model.RestDescriptor;
 import com.atlassian.sal.api.ApplicationProperties;
-import com.atlassian.sal.api.UrlMode;
 import com.atlassian.sal.api.auth.LoginUriProvider;
 import com.atlassian.sal.api.user.UserManager;
 import com.atlassian.templaterenderer.TemplateRenderer;
@@ -46,7 +45,7 @@ public class RestBrowserServlet extends RequiresLoginServlet {
     @Override
     protected Map<String, Object> getContext(final HttpServletRequest req) {
         // relative, as the other pages: a canonical URL on another host or scheme than the page made every call cross-origin
-        final String baseUrl = stripTrailingSlashes(nullToEmpty(applicationProperties.getBaseUrl(UrlMode.RELATIVE)));
+        final String baseUrl = BaseUrls.relative(applicationProperties);
         final String product = nullToEmpty(applicationProperties.getDisplayName());
         final List<RestDescriptor> descriptors = getRestDescriptors();
         final String configJson = buildConfigJson(product, baseUrl, descriptors);
@@ -59,7 +58,7 @@ public class RestBrowserServlet extends RequiresLoginServlet {
     }
 
     static String buildConfigJson(final String product, final String baseUrl, final List<RestDescriptor> descriptors) {
-        final String cleanBase = stripTrailingSlashes(nullToEmpty(baseUrl));
+        final String cleanBase = BaseUrls.stripTrailingSlashes(baseUrl);
         final Json json = new Json().beginObject()
                 .field("product", product)
                 .field("baseUrl", cleanBase)
@@ -74,14 +73,6 @@ public class RestBrowserServlet extends RequiresLoginServlet {
                     .endObject();
         }
         return json.endArray().endObject().toString();
-    }
-
-    private static String stripTrailingSlashes(final String value) {
-        int end = value.length();
-        while (end > 0 && value.charAt(end - 1) == '/') {
-            end--;
-        }
-        return value.substring(0, end);
     }
 
     private static String normalizeRestPath(final String restPath) {

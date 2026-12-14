@@ -15,6 +15,7 @@ import com.atlassian.labs.restbrowser.inspect.ClusterInfoCollector;
 import com.atlassian.labs.restbrowser.inspect.EnvironmentInspector;
 import com.atlassian.labs.restbrowser.json.Json;
 import com.atlassian.labs.restbrowser.json.JsonParser;
+import com.atlassian.labs.restbrowser.servlet.BaseUrls;
 import com.atlassian.labs.restbrowser.servlet.LlmsTxtServlet;
 import com.atlassian.labs.restbrowser.spring.LocalBeans;
 import com.atlassian.plugin.PluginAccessor;
@@ -211,7 +212,7 @@ public class McpResource {
                 case "resources/read" -> handleResourceRead(id, req.get("params"), sysadmin, request);
                 case "prompts/list" -> rpcResultResponse(id,
                         McpProtocolCatalog.buildPromptsList(sysadmin, sysadmin && LocalBeans.isLiveScalpelEnabled(pluginAccessor)));
-                case "prompts/get" -> McpProtocolCatalog.renderPromptGet(id, req.get("params"), sysadmin, canonicalOrRelativeBase());
+                case "prompts/get" -> McpProtocolCatalog.renderPromptGet(id, req.get("params"), sysadmin, BaseUrls.canonicalOrRelative(applicationProperties));
                 default -> rpcErrorResponse(id, -32601, "Method not found: " + method);
             };
         } catch (McpProtocolCatalog.InvalidArgument e) {
@@ -455,21 +456,6 @@ public class McpResource {
                 withSchemas, schemaDepth, withSchemas ? source : null);
     }
 
-    private String canonicalOrRelativeBase() {
-        String base = applicationProperties.getBaseUrl(UrlMode.CANONICAL);
-        if (base == null || base.isBlank()) {
-            base = applicationProperties.getBaseUrl(UrlMode.RELATIVE);
-        }
-        if (base == null) {
-            return "";
-        }
-        int end = base.length();
-        while (end > 0 && base.charAt(end - 1) == '/') {
-            end--;
-        }
-        return base.substring(0, end);
-    }
-
     private Response handleResourceRead(Object id, Object rawParams, boolean sysadmin, HttpServletRequest request) {
         if (!(rawParams instanceof Map<?, ?> params)) {
             return rpcErrorResponse(id, -32602, "Invalid params: expected object");
@@ -488,7 +474,7 @@ public class McpResource {
             case "rab://catalog/brief" -> rpcResourceText(id, uri, "text/plain",
                     buildCatalogBrief(sysadmin, 12, request));
             case "rab://openapi/self" -> rpcResourceText(id, uri, "application/json",
-                    OpenApiExporter.selfSpecJson(canonicalOrRelativeBase(), LocalBeans.pluginVersion(pluginAccessor), sysadmin));
+                    OpenApiExporter.selfSpecJson(BaseUrls.canonicalOrRelative(applicationProperties), LocalBeans.pluginVersion(pluginAccessor), sysadmin));
             case "rab://environment" -> {
                 if (!sysadmin) {
                     yield rpcErrorResponse(id, -32003, "Forbidden: system administrator privileges required for " + uri);

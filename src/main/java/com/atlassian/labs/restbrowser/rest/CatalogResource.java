@@ -134,7 +134,7 @@ public class CatalogResource {
         return base + (hasNode ? "-" + RestAuth.shortEtag(nodeId.trim()) : "") + (liveScalpel ? "-ls" : "");
     }
 
-    private static final String MARKDOWN = "text/markdown;charset=UTF-8";
+    private static final String MARKDOWN = RestAuth.MARKDOWN_MEDIA_TYPE;
 
     @GET
     @Path("/index/{hash}")
