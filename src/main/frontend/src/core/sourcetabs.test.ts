@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  canNavigateSourceBack, canNavigateSourceForward, closeAllSourceTabs, closeSourceTab, EMPTY_SOURCE_TABS,
+  canNavigateSourceBack, canNavigateSourceForward, closeAllSourceTabs, closeSourceTab, EMPTY_SOURCE_TABS, isUndoCloseKey,
   hydrateSourceTabs, minimizeSourceDialog, navigateSourceBack, navigateSourceForward, openSourceTab, recordSourceLocation,
   resolveSourceTab, selectSourceTab, serializeSourceTabs, showSourceDialog, undoCloseSourceTabs,
 } from './sourcetabs';
@@ -180,5 +180,17 @@ describe('sourcetabs', () => {
       open: false,
       activeId: 'a.Keep',
     });
+  });
+});
+
+describe('isUndoCloseKey', () => {
+  const key = (k: Partial<KeyboardEvent>) => ({ key: 'z', ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, repeat: false, ...k });
+  it('is Ctrl+Z or Cmd+Z, not the browser-reserved Ctrl+Shift+T, nor a held or extended chord', () => {
+    expect(isUndoCloseKey(key({ ctrlKey: true }))).toBe(true);
+    expect(isUndoCloseKey(key({ metaKey: true, key: 'Z' }))).toBe(true);
+    expect(isUndoCloseKey(key({ ctrlKey: true, shiftKey: true, key: 'T' }))).toBe(false);
+    expect(isUndoCloseKey(key({ ctrlKey: true, shiftKey: true }))).toBe(false);
+    expect(isUndoCloseKey(key({ ctrlKey: true, repeat: true }))).toBe(false);
+    expect(isUndoCloseKey(key({}))).toBe(false);
   });
 });

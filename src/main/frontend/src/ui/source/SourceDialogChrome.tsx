@@ -3,7 +3,7 @@ import { memo } from 'preact/compat';
 import type { RefObject } from 'preact';
 import { fetchClassSearch, type ClassSearchHit } from '../../core/codeintel';
 import { mapDecompiledToOriginal } from '../../core/sourcelines';
-import type { ClosedSnapshot, SourceTab } from '../../core/sourcetabs';
+import { UNDO_CLOSE_SHORTCUT, type ClosedSnapshot, type SourceTab } from '../../core/sourcetabs';
 import type { ResizeDir } from '../../core/sourcewindow';
 import { tipProps } from '../../core/uitips';
 import { ESCAPE_PRIORITY, useEscape } from '../../lib/overlay';
@@ -213,7 +213,7 @@ export function SourceDialogHeader({
           disabled={!lastUndo}
           onClick={onUndo}
           {...tipProps(lastUndo
-            ? { title: 'Undo close', body: `Reopen ${lastUndo.label}.`, shortcut: 'Ctrl+Shift+T' }
+            ? { title: 'Undo close', body: `Reopen ${lastUndo.label}.`, shortcut: UNDO_CLOSE_SHORTCUT }
             : { title: 'Undo close', body: 'No recently closed tabs to restore.' })}
         >
           Undo

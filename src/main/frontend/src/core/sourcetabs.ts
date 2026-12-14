@@ -215,6 +215,17 @@ export function closeAllSourceTabs(state: SourceTabsState): SourceTabsState {
 }
 
 /** Restores the most recently closed tab (or batch of tabs) and opens the dialog. */
+/**
+ * The decompiler window's Undo close key, outside a text field: Ctrl+Z, Cmd+Z on a Mac. Not Ctrl+Shift+T, the usual
+ * one in editors: browsers keep it to reopen their own closed tabs, and the page never sees it.
+ */
+export const UNDO_CLOSE_SHORTCUT = 'Ctrl+Z';
+
+/** Whether a key press is the Undo close key (UNDO_CLOSE_SHORTCUT), held keys and repeats left out. */
+export function isUndoCloseKey(e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey' | 'repeat'>): boolean {
+  return (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && !e.repeat && e.key.toLowerCase() === 'z';
+}
+
 export function undoCloseSourceTabs(state: SourceTabsState): SourceTabsState {
   if (!state.undoStack.length) return state;
   const snap = state.undoStack[state.undoStack.length - 1];

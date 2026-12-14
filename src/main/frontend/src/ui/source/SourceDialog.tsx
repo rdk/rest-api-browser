@@ -3,7 +3,7 @@ import { memo } from 'preact/compat';
 import { fetchClassInfo, fetchSource, type ClassInfo, type DecompilerId } from '../../core/details';
 import { describeDetailsError } from '../../core/detailserror';
 import { buildSourceArchive, buildSourceExportItem, type ExportClassMeta, type ExportErrorMeta } from '../../core/sourceexport';
-import type { ClassSearchRequest, OpenTabRequest, SourceNavEntry, SourceTabsState } from '../../core/sourcetabs';
+import { isUndoCloseKey, type ClassSearchRequest, type OpenTabRequest, type SourceNavEntry, type SourceTabsState } from '../../core/sourcetabs';
 import { clampBounds, DEFAULT_OUTLINE_W, defaultBounds, resizeBounds, type ResizeDir, type WindowBounds } from '../../core/sourcewindow';
 import type { Module, Operation } from '../../core/types';
 import { acquireInert, ESCAPE_PRIORITY, isInsideInert, useEscape, usePointerDrag } from '../../lib/overlay';
@@ -139,20 +139,22 @@ export const SourceDialog = memo(function SourceDialog({
     return true;
   }, ESCAPE_PRIORITY.MODAL);
 
-  // Ctrl+Shift+T undoes last closed tab(s); Alt+Left / Alt+Right steps back/forward while dialog is open.
+  // Ctrl+Z (Cmd+Z) outside a text field undoes the last close (UNDO_CLOSE_SHORTCUT; Ctrl+Shift+T never reaches the
+  // page: the browser keeps it to reopen its own tabs); Alt+Left / Alt+Right steps back/forward while dialog is open.
   useEffect(() => {
     if (!state.open) return;
     const onKey = (e: KeyboardEvent) => {
       if (isInsideInert(modalRef.current)) return;
-      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 't') {
+      const t = e.target as HTMLElement | null;
+      const typing = !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
+      if (isUndoCloseKey(e) && !typing) {
         e.preventDefault();
         e.stopPropagation();
         undoRef.current();
         return;
       }
       if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
-        const t = e.target as HTMLElement | null;
-        if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+        if (typing) return;
         e.preventDefault();
         e.stopPropagation();
         if (e.key === 'ArrowLeft') backRef.current?.();
