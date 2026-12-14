@@ -76,7 +76,8 @@ A typical investigation needs 3 to 6 calls: brief → resolve → context → on
 - **Cap.** Set `maxChars` (MCP) or `--max-chars` (CLI) on every call that can grow.
 - **Search before you decompile.** `grep_bytecode` decompiles nothing and tells you which class to open.
 - **Scope searches.** Give `packagePrefix`, `plugin` or `bundleId` to `find_callers`, `find_event_listeners` and
-  `grep_bytecode`, so they don't scan the whole JVM.
+  `grep_bytecode`, so they don't scan the whole JVM. An unscoped scan reads up to 8,000 classes, user-installed apps
+  first; on `truncated`, narrow it. Classes in jars a bundle embeds (`META-INF/lib/*.jar`) are not read.
 - **Batch known lists.** `POST /code/batch` takes up to 10 classes or items in one call (`rab.py batch A B …`).
 - **Cache in scripts.** Send `If-None-Match`; unchanged answers come back as `304`.
 - **Don't paste whole sources into a report.** Quote the lines that matter and give the call that shows the rest.

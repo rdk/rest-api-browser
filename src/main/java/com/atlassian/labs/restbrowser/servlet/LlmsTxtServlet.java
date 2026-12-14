@@ -140,7 +140,7 @@ public class LlmsTxtServlet extends HttpServlet {
         md.append("- **`not-started` (503)**: Lazy Confluence/Jira REST modules initialize on first HTTP hit; response `hint` includes the exact `/rest/{path}` probe URL and `POST ").append(api).append("/catalog/started?module={id}` call. Once traffic has started the module, the node also reads it by itself (checked at most every 30 s while the catalog is read).\n");
         md.append("- **`unknown-operation` (404)** & **`class-not-found` (404)**: Responses return `hint` and `suggestions` with closest valid operation keys or candidate FQCNs.\n");
         md.append("- **`xsrf-check-failed` (403)**: Add `X-Atlassian-Token: no-check` on browser/cookie `POST` calls (not needed on `/mcp` with `Authorization: Bearer ...`).\n");
-        md.append("- **Decompiler diagnostics**: `/code/source`, `/code/operation`, and `/code/context` emit `warnings` and `decompilerFallback` (e.g. `cfr`) if a decompiler emits incomplete output.\n");
+        md.append("- **Decompiler diagnostics**: `/code/source`, `/code/operation`, and `/code/context` emit `warnings` and `decompilerFallback` (e.g. `cfr`) if a decompiler emits incomplete output; a decompile that runs out of time answers `503 decompile-timeout`, one that comes back empty `500 decompile-empty`, and a method the class does not declare `404 method-not-found` with suggestions.\n");
         return md.toString();
     }
 

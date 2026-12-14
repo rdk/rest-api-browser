@@ -278,7 +278,7 @@ final class McpProtocolCatalog {
                     Map.of("class", "string", "op", "string", "fromBundle", "integer", "bundleId", "integer",
                             "plugin", "string", "includeAbstract", "boolean", "limit", "integer"),
                     List.of());
-            tool(j, "find_callers", "Use when you need who calls a class or method (method=, narrowed by packagePrefix or plugin): scans wired bundles' constant pools, no decompiling; not for text search (grep_bytecode). Returns calling classes.",
+            tool(j, "find_callers", "Use when you need who calls a class or method (method=, narrowed by packagePrefix or plugin): scans the constant pools of bundles wired to the class's package (user apps first; embedded META-INF/lib jars not read), no decompiling; not for text search (grep_bytecode). Returns calling classes.",
                     Map.of("class", "string", "method", "string", "op", "string", "fromBundle", "integer",
                             "bundleId", "integer", "plugin", "string", "packagePrefix", "string", "limit", "integer"),
                     List.of());
@@ -289,7 +289,7 @@ final class McpProtocolCatalog {
             tool(j, "inspect_package", "Use when you need who exports a Java package and at which version, who imports each export, which bundles carry a private copy, and (fromBundle=B) which copy bundle B is wired to; no class loading. Not for one class (inspect_class). Returns exporters, private copies, B's view and the package's classes.",
                     Map.of("name", "string", "fromBundle", "integer", "limit", "integer"),
                     List.of("name"));
-            tool(j, "grep_bytecode", "Use when you need where a log line, error message or other text comes from: searches string constants (includeUtf8=true adds UTF-8 names) across active bundles without decompiling; then inspect_class outline=true and find_callers. Returns matching classes.",
+            tool(j, "grep_bytecode", "Use when you need where a log line, error message or other text comes from: searches string constants (includeUtf8=true adds UTF-8 names) across active bundles, user apps first (embedded META-INF/lib jars not read), without decompiling; then inspect_class outline=true and find_callers. Returns matching classes.",
                     Map.of("q", "string", "bundleId", "integer", "plugin", "string", "packagePrefix", "string",
                             "caseSensitive", "boolean", "includeUtf8", "boolean", "limit", "integer"),
                     List.of("q"));

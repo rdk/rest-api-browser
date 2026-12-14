@@ -624,7 +624,7 @@ final class CodeInvestigationService {
                     depCount++;
                     Bundle fb = OsgiBundleInspector.bundleOf(ft);
                     ImplementationResult ir = OsgiImplementationFinder.find(
-                            ftn, fb == null ? -1L : fb.getBundleId(), null, null, false, 5, targets::pluginKeyForBundle);
+                            ftn, ft, fb == null ? -1L : fb.getBundleId(), null, null, false, 5, targets::pluginKeyForBundle);
                     j.beginObject()
                             .field("field", f.getName())
                             .field("type", ftn)

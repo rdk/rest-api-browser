@@ -102,4 +102,13 @@ public class AgentMarkdownTest {
         assertTrue(filtersMd.contains("for `/rest/api/2/issue`"));
         assertTrue(filtersMd.contains("com.acme.Filter"));
     }
+
+    @Test
+    public void otherCopiesSayWhenTheLookRanOutOfTime() {
+        java.util.Map<String, Object> m = com.atlassian.labs.restbrowser.json.JsonParser.parseObject(
+                "{\"loadedFrom\":{\"servedBy\":\"host\",\"alsoCarriedBy\":{\"count\":2,\"truncated\":true,"
+                        + "\"bundles\":[{\"id\":7,\"symbolicName\":\"a\"}]}}}");
+        String md = AgentMarkdown.loadedFromLines(m);
+        assertTrue(md, md.contains("2 bundles carry their own (#7 `a`, …) (more may exist"));
+    }
 }

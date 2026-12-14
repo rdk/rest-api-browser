@@ -113,6 +113,9 @@ public final class AgentMarkdown {
                     return "#" + b.get("id") + " `" + b.get("symbolicName") + "`";
                 }).collect(java.util.stream.Collectors.joining(", "))).append(n.intValue() > list.size() ? ", …" : "").append(')');
             }
+            if (carriers.get("truncated") == Boolean.TRUE) {
+                md.append(" (more may exist: the look ran out of time)");
+            }
             md.append('\n');
         }
         if (!str(o, "note").isEmpty()) {
