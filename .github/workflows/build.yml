@@ -29,6 +29,8 @@ jobs:
     timeout-minutes: 20 # a hung step would otherwise hold the runner for 6 hours
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v6
         with:
           distribution: temurin

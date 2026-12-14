@@ -1,5 +1,8 @@
 # Pushing a tag such as 4.0.5 builds the jar of that version and creates a draft release with it. Check the jar,
 # write the release notes and publish the draft by hand.
+#
+# Two jobs: the build (Maven, npm ci and everything they download and run) has a read-only token; only the small
+# release job, which runs nothing from the repository or its dependencies, may write.
 name: Release
 
 on:
@@ -7,14 +10,18 @@ on:
     tags: ['[0-9]+.[0-9]+.[0-9]+']
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  release:
+  build:
     runs-on: ubuntu-latest
     timeout-minutes: 30 # a hung step would otherwise hold the runner for 6 hours
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -30,15 +37,38 @@ jobs:
       - uses: ./.github/actions/verify
         with:
           mode: full
+      - name: Put the release files together
+        run: |
+          mkdir -p "$RUNNER_TEMP/release"
+          cp "target/rest-api-browser-$GITHUB_REF_NAME.jar" client/rab.py "$RUNNER_TEMP/release/"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-files
+          path: ${{ runner.temp }}/release/
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-files
+          path: release
       - name: Create a draft release with the jar
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             echo "Release $GITHUB_REF_NAME already exists; skipping create."
           else
             gh release create "$GITHUB_REF_NAME" \
-              "target/rest-api-browser-$GITHUB_REF_NAME.jar" \
-              "client/rab.py" \
-              --draft --title "$GITHUB_REF_NAME" --notes "Built by GitHub Actions from $GITHUB_SHA."
+              "release/rest-api-browser-$GITHUB_REF_NAME.jar" \
+              "release/rab.py" \
+              --verify-tag --draft --title "$GITHUB_REF_NAME" --notes "Built by GitHub Actions from $GITHUB_SHA."
           fi
