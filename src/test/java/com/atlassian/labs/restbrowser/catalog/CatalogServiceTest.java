@@ -24,6 +24,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 
@@ -262,6 +263,60 @@ public class CatalogServiceTest {
         assertEquals(JerseyModelSource.NOT_STARTABLE, entry(service.current(null), "b").reason());
         Thread.sleep(60);
         assertEquals(JerseyModelSource.NOT_STARTED, entry(service.current(null), "b").reason());
+    }
+
+    @Test
+    public void buildRetriesAfterAnErrorInsteadOfStayingIncompleteForGood() throws Exception {
+        service.destroy();
+        AtomicInteger discoverCalls = new AtomicInteger();
+        FakeDiscovery failingOnce = new FakeDiscovery() {
+            @Override
+            public List<RestModule> discover() {
+                if (discoverCalls.incrementAndGet() == 2) {
+                    throw new OutOfMemoryError("simulated");
+                }
+                return super.discover();
+            }
+        };
+        failingOnce.modules = List.of(module("a", "plugin.a"));
+        service = new CatalogService(failingOnce, List.of(source), new ProductAdapter("jira", () -> null), null, () -> "1.0.0");
+        service.setTimingForTests(10, 0, new long[]{20, 20}, 60_000L);
+        service.afterPropertiesSet();
+        service.current(null);
+        await(() -> service.current(null).complete());
+        assertEquals(State.ok, entry(service.current(null), "a").state());
+        assertTrue(discoverCalls.get() >= 3);
+    }
+
+    @Test
+    public void aRetryAfterAFailureMidBuildStillRebuildsWhatWasAsked() throws Exception {
+        service.destroy();
+        AtomicBoolean failNext = new AtomicBoolean();
+        ProductAdapter flaky = new ProductAdapter("jira", () -> null) {
+            @Override
+            public String origin(Plugin plugin) {
+                if ("plugin.b".equals(plugin.getKey()) && failNext.getAndSet(false)) {
+                    throw new IllegalStateException("simulated");
+                }
+                return super.origin(plugin);
+            }
+        };
+        service = new CatalogService(discovery, List.of(source), flaky, null, () -> "1.0.0");
+        service.setTimingForTests(10, 0, new long[]{20, 20}, 60_000L);
+        service.afterPropertiesSet();
+        service.current(null);
+        await(() -> service.current(null).complete());
+        assertEquals(1, source.count("a"));
+        assertEquals(1, source.count("b"));
+        assertEquals(1, source.count("c"));
+
+        failNext.set(true);
+        service.refresh(null);
+        await(() -> service.current(null).complete() && source.count("c") == 2);
+        assertEquals(2, source.count("a")); // read once: the retry reads only what the failed round had left
+        assertEquals(2, source.count("b"));
+        assertEquals(2, source.count("c"));
+        assertEquals(State.ok, entry(service.current(null), "b").state());
     }
 
     @Test

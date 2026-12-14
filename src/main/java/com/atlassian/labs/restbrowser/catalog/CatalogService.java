@@ -597,7 +597,9 @@ public class CatalogService implements InitializingBean, DisposableBean {
         try {
             buildOnce();
             consecutiveBuildFailures.set(0);
-        } catch (RuntimeException | LinkageError e) {
+        } catch (Throwable e) {
+            // Throwable: an Error escaping here (OutOfMemoryError while serializing a big catalog, StackOverflowError)
+            // would be swallowed by the executor and leave the catalog "building" for good
             int attempt = consecutiveBuildFailures.incrementAndGet();
             long[] delays = buildRetryDelaysMs;
             if (attempt <= delays.length) {
@@ -609,13 +611,21 @@ public class CatalogService implements InitializingBean, DisposableBean {
                 LOGGER.warn("Building the REST API catalog failed after {} retries; marking unread modules failed",
                         delays.length, e);
                 consecutiveBuildFailures.set(0);
-                publishBuildFailure(e);
+                try {
+                    publishBuildFailure(e);
+                } catch (Throwable again) {
+                    LOGGER.error("Publishing the failed REST API catalog failed too", again);
+                }
             }
         }
     }
 
+    /**
+     * Takes the work queued so far, then builds it. The work is taken before the modules are discovered, so a plugin
+     * event that comes in meanwhile is built by the next round from a fresh discovery. A build that fails puts the work
+     * it took back for the retry: otherwise the retry would find nothing to do and publish stale modules as complete.
+     */
     private void buildOnce() {
-        List<RestModule> modules = discovery.discover();
         Set<String> stale;
         boolean all;
         synchronized (stalePlugins) {
@@ -624,6 +634,32 @@ public class CatalogService implements InitializingBean, DisposableBean {
             all = rebuildAll;
             rebuildAll = false;
         }
+        List<String> left = new ArrayList<>();
+        boolean[] planned = {false};
+        try {
+            buildOnce(stale, all, left, planned);
+        } catch (Throwable e) {
+            synchronized (stalePlugins) {
+                if (planned[0]) {
+                    // the modules this round had still to read, each by itself
+                    for (String id : left) {
+                        stalePlugins.add("module:" + id);
+                    }
+                } else {
+                    stalePlugins.addAll(stale);
+                    rebuildAll |= all;
+                }
+            }
+            throw e;
+        }
+    }
+
+    /**
+     * {@code left} receives the ids of the modules still to read, emptied as they are read; {@code planned[0]} says
+     * that it holds this round's whole plan.
+     */
+    private void buildOnce(Set<String> stale, boolean all, List<String> left, boolean[] planned) {
+        List<RestModule> modules = discovery.discover();
         CatalogSnapshot curSnap = current.get();
         boolean changed = all || curSnap == null || !curSnap.complete();
         Set<String> present = new HashSet<>(modules.size() * 2);
@@ -642,6 +678,10 @@ public class CatalogService implements InitializingBean, DisposableBean {
                 todo.add(m);
             }
         }
+        for (RestModule m : todo) {
+            left.add(m.id());
+        }
+        planned[0] = true;
         if (todo.isEmpty() && !changed) {
             return;
         }
@@ -659,6 +699,7 @@ public class CatalogService implements InitializingBean, DisposableBean {
                 return;
             }
             built.put(m.id(), b);
+            left.remove(m.id());
             done++;
             if (System.currentTimeMillis() - lastPublish >= PUBLISH_EVERY_MS) {
                 publish(modules, done, false);
