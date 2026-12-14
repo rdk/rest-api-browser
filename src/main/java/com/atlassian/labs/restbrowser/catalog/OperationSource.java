@@ -5,6 +5,8 @@ import com.atlassian.labs.restbrowser.catalog.OperationTargetResolver.ResolvedOp
 import com.atlassian.labs.restbrowser.catalog.OperationTargetResolver.TargetResolution;
 import com.atlassian.labs.restbrowser.catalog.SpecSource.SpecException;
 import com.atlassian.labs.restbrowser.decompile.CfrEngine;
+import com.atlassian.labs.restbrowser.decompile.DecompileRunner;
+import com.atlassian.labs.restbrowser.decompile.DecompileRunner.DecompileTimeoutException;
 import com.atlassian.labs.restbrowser.decompile.DecompilerEngine;
 import com.atlassian.labs.restbrowser.decompile.DecompilerEngine.BytecodeInput;
 import com.atlassian.labs.restbrowser.decompile.DecompilerEngine.DecompileOptions;
@@ -60,6 +62,9 @@ public class OperationSource {
     static final int MAX_SOURCE = DecompilerEngine.DEFAULT_MAX_SOURCE;
     private static final int MAX_CONCURRENT_DECOMPILES = 4;
     private static final long DECOMPILE_PERMIT_TIMEOUT_MS = 25_000L;
+    /** A whole class, not one method: Vineflower's own 30 s per-method limit could not stop anything on Java 21. */
+    static final long DECOMPILE_DEADLINE_MS = 45_000L;
+    private static final int MAX_METHOD_SUGGESTIONS = 50;
 
     public record BatchItem(String cls, long fromBundle, String opKey, String scope, String method, String decompiler,
                             boolean includeSource, boolean includeMeta, boolean includeSchema,
@@ -111,8 +116,9 @@ public class OperationSource {
     private final OperationTargetResolver targets;
     private final CodeInvestigationService investigations;
 
-    private final SingleFlightLruCache<CacheKey, CachedOutput> cache =
-            new SingleFlightLruCache<>(MAX_CACHE, MAX_CONCURRENT_DECOMPILES, DECOMPILE_PERMIT_TIMEOUT_MS);
+    private final DecompileRunner runner;
+    /** Single flight per class only: the runner bounds the concurrency, and a waiter waits as long as a worker may. */
+    private final SingleFlightLruCache<CacheKey, CachedOutput> cache;
     private final SingleFlightLruCache<InspectKey, String> inspectCache =
             new SingleFlightLruCache<>(MAX_INSPECT_CACHE, 8, DECOMPILE_PERMIT_TIMEOUT_MS);
 
@@ -132,6 +138,16 @@ public class OperationSource {
 
     OperationSource(ModuleDiscovery discovery, Supplier<JerseyModelSource> jersey,
                     PluginAccessor pluginAccessor, ProductAdapter product, BooleanSupplier enabled) {
+        this(discovery, jersey, pluginAccessor, product, enabled,
+                new DecompileRunner(MAX_CONCURRENT_DECOMPILES, DECOMPILE_PERMIT_TIMEOUT_MS, DECOMPILE_DEADLINE_MS));
+    }
+
+    OperationSource(ModuleDiscovery discovery, Supplier<JerseyModelSource> jersey,
+                    PluginAccessor pluginAccessor, ProductAdapter product, BooleanSupplier enabled,
+                    DecompileRunner runner) {
+        this.runner = requireNonNull(runner);
+        this.cache = new SingleFlightLruCache<>(MAX_CACHE, 0,
+                DECOMPILE_PERMIT_TIMEOUT_MS + runner.deadlineMs() + 5_000L);
         ModuleDiscovery reqDiscovery = requireNonNull(discovery);
         Supplier<JerseyModelSource> reqJersey = requireNonNull(jersey);
         this.pluginAccessor = pluginAccessor;
@@ -273,13 +289,11 @@ public class OperationSource {
         CachedOutput cached;
         try {
             cached = decompileCached(resolved, scope, methodName, overloadParams, engine, new long[1], new boolean[1], null);
-        } catch (SingleFlightLruCache.CacheBusyException e) {
-            return error(503, "decompile-busy");
         } catch (RuntimeException | LinkageError e) {
-            return error(500, "decompile-failed");
+            return decompileError(e, engine);
         }
-        if (cached == null) {
-            return error(404, "class-not-found");
+        if (methodMissing(resolved, scope, methodName, cached, overloadParams)) {
+            return methodNotFound(resolved, methodName);
         }
         Slice slice = LineSlicer.slice(cached.source(), cached.totalLines(), startLine, maxLines);
         String body = lineNumbers ? LineSlicer.formatWithLineNumbers(slice.text(), slice.startLine()) : slice.text();
@@ -294,13 +308,8 @@ public class OperationSource {
         CachedOutput cached;
         try {
             cached = decompileCached(resolved, scope, methodName, overloadParams, engine, elapsed, fromCache, null);
-        } catch (SingleFlightLruCache.CacheBusyException e) {
-            return error(503, "decompile-busy");
         } catch (RuntimeException | LinkageError e) {
-            return error(500, "decompile-failed");
-        }
-        if (cached == null) {
-            return error(404, "class-not-found");
+            return decompileError(e, engine);
         }
         Slice slice = LineSlicer.slice(cached.source(), cached.totalLines(), startLine, maxLines);
         String text = lineNumbers ? LineSlicer.formatWithLineNumbers(slice.text(), slice.startLine()) : slice.text();
@@ -308,6 +317,16 @@ public class OperationSource {
         int methodLine = methodName != null && !methodName.isBlank()
                 ? SourceMethodExtractor.findMethodLine(cached.source(), methodName, overloadParams)
                 : 0;
+        String note = null;
+        if ("method".equals(scope) && methodName != null && methodLine == 0) {
+            if (!declaresMethod(resolved, methodName)) {
+                return methodNotFound(resolved, methodName);
+            }
+            // The class has it, but it was not found in the decompiled text: say so instead of passing the class off as it.
+            scope = "class";
+            note = "Method " + methodName + " is in the class but was not located in the decompiled source;"
+                    + " the whole class is shown.";
+        }
         Json j = new Json().beginObject()
                 .field("format", 1)
                 .optional("key", key)
@@ -333,6 +352,7 @@ public class OperationSource {
         }
         j.field("decompileMs", elapsed[0])
                 .field("cached", fromCache[0])
+                .optional("note", note)
                 .field("source", text);
         if (!cached.warnings().isEmpty()) {
             j.strings("warnings", cached.warnings());
@@ -371,21 +391,105 @@ public class OperationSource {
                 methodScope ? overloadParams : -1,
                 engine);
         long t0 = System.nanoTime();
-        CachedOutput out = cache.getOrCompute(cacheKey, () -> {
+        CachedOutput out = cache.getOrCompute(cacheKey, () -> runner.run(cacheKey, () -> {
             DecompileOptions opts = new DecompileOptions(methodScope ? methodName : null, overloadParams);
-            DecompileOutput diag = engine.impl.decompileWithDiagnostics(
+            DecompileOutput diag = runEngine(engine,
                     new BytecodeInput(resolved.name(), resolved.loader(), resolved.bytes()), opts);
             String text = diag.source();
             if (text == null || text.isBlank()) {
-                return null;
+                throw new EmptyDecompileException(diag.warnings());
             }
             List<String> refs = precomputedRefs != null
                     ? precomputedRefs
                     : ClassFileInspector.collectReferencedClasses(resolved.loader(), resolved.name(), resolved.bytes());
             return new CachedOutput(text, refs, LineSlicer.countLines(text), diag.warnings(), diag.lineMap());
-        }, fromCache);
+        }), fromCache);
         elapsedMs[0] = fromCache[0] ? 0L : Math.max(1L, (System.nanoTime() - t0) / 1_000_000L);
         return out;
+    }
+
+    /** The engine call; a test overrides it with an engine that answers nothing or never finishes. */
+    DecompileOutput runEngine(Engine engine, BytecodeInput input, DecompileOptions options) {
+        return engine.impl.decompileWithDiagnostics(input, options);
+    }
+
+    /** The decompiler ran but produced no source: a failure of that engine on this class, not a missing class. */
+    static final class EmptyDecompileException extends RuntimeException {
+        private final List<String> warnings;
+
+        EmptyDecompileException(List<String> warnings) {
+            super("decompile-empty: the decompiler produced no source");
+            this.warnings = warnings == null ? List.of() : List.copyOf(warnings);
+        }
+
+        List<String> warnings() {
+            return warnings;
+        }
+    }
+
+    static Result decompileError(Throwable e, Engine engine) {
+        String other = engine == Engine.VINEFLOWER ? Engine.CFR.id : Engine.VINEFLOWER.id;
+        if (e instanceof SingleFlightLruCache.CacheBusyException) {
+            return error(503, "decompile-busy", "Other decompiles hold every slot; try again shortly.");
+        }
+        if (e instanceof DecompileTimeoutException) {
+            return new Result(503, new Json().beginObject()
+                    .field("error", "decompile-timeout")
+                    .field("hint", "The decompiler had no result within " + DECOMPILE_DEADLINE_MS / 1000
+                            + " s and was stopped. Try decompiler=" + other + ", or /code/class for the outline.")
+                    .field("decompilerFallback", other)
+                    .endObject().toString());
+        }
+        if (e instanceof EmptyDecompileException empty) {
+            Json j = new Json().beginObject()
+                    .field("error", "decompile-empty")
+                    .field("hint", "The class was read, but the decompiler produced no source. Try decompiler=" + other + ".");
+            if (!empty.warnings().isEmpty()) {
+                j.strings("warnings", empty.warnings());
+            }
+            return new Result(500, j.field("decompilerFallback", other).endObject().toString());
+        }
+        return error(500, "decompile-failed", "Try decompiler=" + other + ".");
+    }
+
+    /** Whether the class or one of its nested classes declares {@code methodName} (a constructor by its simple name). */
+    private static boolean declaresMethod(ResolvedClassInfo resolved, String methodName) {
+        return declaredMethodNames(resolved, true).contains(methodName);
+    }
+
+    private static List<String> declaredMethodNames(ResolvedClassInfo resolved, boolean withNested) {
+        java.util.LinkedHashSet<String> names = new java.util.LinkedHashSet<>();
+        addMethodNames(resolved.name(), resolved.bytes(), names);
+        if (withNested) {
+            ClassFileInspector.collectNestedClassBytes(resolved.loader(), resolved.name(), resolved.bytes())
+                    .classes().forEach((internal, bytes) -> addMethodNames(internal.replace('/', '.'), bytes, names));
+        }
+        return List.copyOf(names);
+    }
+
+    private static void addMethodNames(String className, byte[] bytes, Set<String> out) {
+        String simple = className.substring(Math.max(className.lastIndexOf('.'), className.lastIndexOf('$')) + 1);
+        for (ClassFileInspector.MethodOutline m : ClassFileInspector.readMethodOutlines(bytes)) {
+            if ("<clinit>".equals(m.name())) {
+                continue;
+            }
+            out.add("<init>".equals(m.name()) ? simple : m.name());
+        }
+    }
+
+    /** scope=method for a method that neither the source nor the bytecode has. */
+    private static boolean methodMissing(ResolvedClassInfo resolved, String scope, String methodName,
+                                         CachedOutput cached, int overloadParams) {
+        return "method".equals(scope) && methodName != null
+                && SourceMethodExtractor.findMethodLine(cached.source(), methodName, overloadParams) == 0
+                && !declaresMethod(resolved, methodName);
+    }
+
+    private static Result methodNotFound(ResolvedClassInfo resolved, String methodName) {
+        List<String> names = declaredMethodNames(resolved, false);
+        List<String> shown = names.size() > MAX_METHOD_SUGGESTIONS ? names.subList(0, MAX_METHOD_SUGGESTIONS) : names;
+        return error(404, "method-not-found", "Class " + resolved.name() + " declares no method " + methodName
+                + "; suggestions lists the methods it declares (a constructor by the class's simple name).", shown);
     }
 
     private static void writeLineMap(Json j, int[] lineMap, int startLine, int endLine) {

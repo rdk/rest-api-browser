@@ -4,6 +4,8 @@ import static org.mockito.Mockito.when;
 
 import com.atlassian.labs.restbrowser.catalog.OperationDetails.Result;
 import com.atlassian.labs.restbrowser.catalog.OperationSource.Engine;
+import com.atlassian.labs.restbrowser.decompile.DecompileRunner;
+import com.atlassian.labs.restbrowser.decompile.DecompilerEngine;
 import org.junit.Test;
 
 import java.lang.reflect.Method;
@@ -387,5 +389,98 @@ public class OperationSourceTest {
 
     public enum SampleEnum {
         ALPHA, BETA
+    }
+
+    private static OperationSource withEngine(DecompileRunner runner,
+                                              java.util.function.Supplier<DecompilerEngine.DecompileOutput> engine) {
+        return new OperationSource(mock(ModuleDiscovery.class), () -> null, null, null, () -> true, runner) {
+            @Override
+            DecompilerEngine.DecompileOutput runEngine(Engine e, DecompilerEngine.BytecodeInput input,
+                                                       DecompilerEngine.DecompileOptions options) {
+                return engine.get();
+            }
+        };
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void anEmptyDecompileIsDecompileEmptyWithItsWarningsNotClassNotFound() {
+        OperationSource source = withEngine(new DecompileRunner(2, 1_000, 5_000),
+                () -> new DecompilerEngine.DecompileOutput("  \n", List.of("Method m couldn't be decompiled")));
+        for (Engine engine : Engine.values()) {
+            Result r = source.decompile(null, SampleResource.class.getName(), -1, "class", engine.id,
+                    null, null, null, false);
+            assertEquals(500, r.status());
+            Map<String, Object> body = (Map<String, Object>) parseJson(r.json());
+            assertEquals("decompile-empty", body.get("error"));
+            assertEquals(List.of("Method m couldn't be decompiled"), body.get("warnings"));
+            assertEquals(engine == Engine.CFR ? "vineflower" : "cfr", body.get("decompilerFallback"));
+
+            Result text = source.decompileText(null, SampleResource.class.getName(), -1, "class", engine.id,
+                    null, null, null);
+            assertEquals(500, text.status());
+            assertTrue(text.json(), text.json().contains("decompile-empty"));
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void anEngineThatNeverFinishesAnswersDecompileTimeoutAndKeepsItsSlot() throws Exception {
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        DecompileRunner runner = new DecompileRunner(1, 50, 150);
+        OperationSource source = withEngine(runner, () -> {
+            while (true) {
+                try {
+                    if (release.await(10, java.util.concurrent.TimeUnit.SECONDS)) {
+                        return new DecompilerEngine.DecompileOutput("class X {}", List.of());
+                    }
+                } catch (InterruptedException ignored) {
+                    // a decompiler that never checks for interrupts
+                }
+            }
+        });
+        try {
+            Result r = source.decompile(null, SampleResource.class.getName(), -1, "class", "vineflower",
+                    null, null, null, false);
+            assertEquals(503, r.status());
+            Map<String, Object> body = (Map<String, Object>) parseJson(r.json());
+            assertEquals("decompile-timeout", body.get("error"));
+            assertEquals("cfr", body.get("decompilerFallback"));
+            assertEquals(1, runner.busyWorkers());
+
+            // The stuck worker still counts: another class waits for its slot and is refused as busy.
+            Result other = source.decompile(null, Greeting.class.getName(), -1, "class", "cfr",
+                    null, null, null, false);
+            assertEquals(503, other.status());
+            assertEquals("decompile-busy", ((Map<String, Object>) parseJson(other.json())).get("error"));
+        } finally {
+            release.countDown();
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void scopeMethodForAMissingMethodIsMethodNotFoundWithTheMethodsAvailable() {
+        OperationSource source = new OperationSource(mock(ModuleDiscovery.class), () -> null, () -> true);
+        for (Engine engine : Engine.values()) {
+            Result r = source.decompile(null, SampleResource.class.getName(), -1, "method", engine.id,
+                    "noSuchMethod", null, null, false);
+            assertEquals(engine.name(), 404, r.status());
+            Map<String, Object> body = (Map<String, Object>) parseJson(r.json());
+            assertEquals("method-not-found", body.get("error"));
+            List<String> suggestions = (List<String>) body.get("suggestions");
+            assertTrue(String.valueOf(suggestions), suggestions.containsAll(List.of("greet", "count", "SampleResource")));
+
+            Result text = source.decompileText(null, SampleResource.class.getName(), -1, "method", engine.id,
+                    "noSuchMethod", null, null);
+            assertEquals(404, text.status());
+
+            Result found = source.decompile(null, SampleResource.class.getName(), -1, "method", engine.id,
+                    "count", null, null, false);
+            assertEquals(200, found.status());
+            Map<String, Object> foundBody = (Map<String, Object>) parseJson(found.json());
+            assertEquals("method", foundBody.get("scope"));
+            assertFalse(((String) foundBody.get("source")).contains("greet"));
+        }
     }
 }

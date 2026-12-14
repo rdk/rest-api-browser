@@ -100,4 +100,30 @@ public class VineflowerEngineTest {
         assertNotNull(out.source());
         assertTrue(out.warnings().toString(), out.warnings().stream().anyMatch(w -> w.contains("nested classes")));
     }
+
+    @Test
+    public void aCancelledDecompileStopsAtVineflowersCancellationChecks() throws Exception {
+        byte[] bytes;
+        try (InputStream in = SampleTarget.class.getClassLoader()
+                .getResourceAsStream(SampleTarget.class.getName().replace('.', '/') + ".class")) {
+            bytes = in.readAllBytes();
+        }
+        BytecodeInput input = new BytecodeInput(SampleTarget.class.getName(), SampleTarget.class.getClassLoader(), bytes);
+        Thread caller = Thread.currentThread();
+        java.util.concurrent.atomic.AtomicInteger poolChecks = new java.util.concurrent.atomic.AtomicInteger();
+        org.junit.Assert.assertThrows(DecompileRunner.DecompileTimeoutException.class,
+                () -> DecompileRunner.withCancellation(() -> {
+                            if (Thread.currentThread() != caller) {
+                                poolChecks.incrementAndGet();
+                            }
+                            return true;
+                        },
+                        () -> new VineflowerEngine().decompileWithDiagnostics(input, new DecompileOptions(null, -1))));
+        // Vineflower's own pool thread consulted this decompile's flag, so it stopped there, not just this thread.
+        assertTrue("pool checks: " + poolChecks.get(), poolChecks.get() >= 1);
+
+        // Not cancelled: the same class decompiles as usual.
+        assertNotNull(DecompileRunner.withCancellation(() -> false,
+                () -> new VineflowerEngine().decompileWithDiagnostics(input, new DecompileOptions(null, -1))).source());
+    }
 }

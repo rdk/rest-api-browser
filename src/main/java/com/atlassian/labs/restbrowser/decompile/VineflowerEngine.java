@@ -4,6 +4,7 @@ import com.atlassian.labs.restbrowser.inspect.BytecodeReader;
 import com.atlassian.labs.restbrowser.inspect.ClassFileInspector;
 import org.jetbrains.java.decompiler.api.Decompiler;
 import org.jetbrains.java.decompiler.main.DecompilerContext;
+import org.jetbrains.java.decompiler.main.decompiler.CancelationManager;
 import org.jetbrains.java.decompiler.main.extern.IContextSource;
 import org.jetbrains.java.decompiler.main.extern.IFernflowerLogger;
 import org.jetbrains.java.decompiler.main.extern.IFernflowerPreferences;
@@ -18,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 import java.util.jar.Manifest;
 
 /**
@@ -25,7 +27,11 @@ import java.util.jar.Manifest;
  * <ul>
  *     <li>Uses {@link IFernflowerPreferences#THREADS} ({@code "thread-count"}) instead of short {@code "thr"} to bypass
  *     Vineflower's unsynchronized {@code OptionParser.SHORT_TO_LONG_NAME_MAP} initialization race.</li>
- *     <li>Caps per-method processing time via {@link IFernflowerPreferences#MAX_PROCESSING_METHOD}.</li>
+ *     <li>Turns off Vineflower's own per-method time limit ({@link IFernflowerPreferences#MAX_PROCESSING_METHOD}): it
+ *     runs each method on an extra thread and stops it with {@code Thread.stop()}, which throws on Java 21, so the
+ *     method kept running. The whole class runs under {@link DecompileRunner}'s deadline instead, and a cancelled
+ *     decompile stops at Vineflower's next cancellation check (between passes, through {@link CancelationManager},
+ *     and at each method start).</li>
  *     <li>Clears {@link DecompilerContext} in {@code finally} so OSGi classloaders are never pinned to Tomcat threads
  *     when builder initialization fails.</li>
  *     <li>Uses an {@link AtomicReference} sink and returns {@code null} on missing library entries.</li>
@@ -35,7 +41,8 @@ public final class VineflowerEngine implements DecompilerEngine {
 
     public static final String ID = "vineflower";
     public static final String DISPLAY_NAME = "Vineflower 1.12.0";
-    private static final String MAX_METHOD_SECONDS = "30";
+    /** 0 turns Vineflower's thread-per-method limit off; see the class comment. */
+    private static final String MAX_METHOD_SECONDS = "0";
 
     static {
         try {
@@ -46,6 +53,69 @@ public final class VineflowerEngine implements DecompilerEngine {
             initField.setBoolean(null, true);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
             // Fall back to default Vineflower initialization if internal fields change
+        }
+        try {
+            // Vineflower's copy is embedded in this plugin, so this global checker is ours alone.
+            CancelationManager.setCancelationChecker(VineflowerEngine::stopWhenCancelled);
+        } catch (RuntimeException | LinkageError ignored) {
+            // an older Vineflower without cancellation: the worker runs to its end, still holding its permit
+        }
+    }
+
+    /**
+     * Vineflower's cancellation check, called between passes on whichever thread decompiles (its own pool's): the
+     * decompile it belongs to is found through the logger of the current Vineflower context.
+     */
+    static void stopWhenCancelled() {
+        IFernflowerLogger logger;
+        try {
+            logger = DecompilerContext.getLogger();
+        } catch (RuntimeException e) {
+            return;
+        }
+        if (logger instanceof CancellableLogger own) {
+            own.checkCancelled();
+        }
+    }
+
+    /** Collects warnings, and stops the decompile it serves once that is cancelled (also at each method start). */
+    static final class CancellableLogger extends IFernflowerLogger {
+        private final List<String> warnings;
+        private final BooleanSupplier cancelled;
+
+        CancellableLogger(List<String> warnings, BooleanSupplier cancelled) {
+            this.warnings = warnings;
+            this.cancelled = cancelled;
+        }
+
+        void checkCancelled() {
+            if (cancelled.getAsBoolean()) {
+                CancelationManager.cancel();
+            }
+        }
+
+        @Override
+        public boolean accepts(Severity severity) {
+            return severity == Severity.WARN || severity == Severity.ERROR;
+        }
+
+        @Override
+        public void writeMessage(String message, Severity severity) {
+            synchronized (warnings) {
+                recordWarning(warnings, severity, message, null);
+            }
+        }
+
+        @Override
+        public void writeMessage(String message, Severity severity, Throwable t) {
+            synchronized (warnings) {
+                recordWarning(warnings, severity, message, t);
+            }
+        }
+
+        @Override
+        public void startMethod(String methodName) {
+            checkCancelled();
         }
     }
 
@@ -179,22 +249,8 @@ public final class VineflowerEngine implements DecompilerEngine {
             @Override public void closeArchive(String path, String archiveName) {}
         };
 
-        IFernflowerLogger warningLogger = new IFernflowerLogger() {
-            @Override
-            public boolean accepts(Severity severity) {
-                return severity == Severity.WARN || severity == Severity.ERROR;
-            }
-
-            @Override
-            public void writeMessage(String message, Severity severity) {
-                recordWarning(capturedWarnings, severity, message, null);
-            }
-
-            @Override
-            public void writeMessage(String message, Severity severity, Throwable t) {
-                recordWarning(capturedWarnings, severity, message, t);
-            }
-        };
+        BooleanSupplier cancelled = DecompileRunner.cancellation();
+        IFernflowerLogger warningLogger = new CancellableLogger(capturedWarnings, cancelled);
 
         try {
             Decompiler.builder()
@@ -210,8 +266,14 @@ public final class VineflowerEngine implements DecompilerEngine {
                     .option(IFernflowerPreferences.MAX_PROCESSING_METHOD, MAX_METHOD_SECONDS)
                     .build()
                     .decompile();
+        } catch (CancelationManager.CanceledException e) {
+            throw new DecompileRunner.DecompileTimeoutException("decompile-timeout: Vineflower stopped at the deadline");
         } finally {
             DecompilerContext.setCurrentContext(null);
+        }
+        if (cancelled.getAsBoolean()) {
+            // Stopped part-way: Vineflower writes what it has, which is not this class's source.
+            throw new DecompileRunner.DecompileTimeoutException("decompile-timeout: Vineflower stopped at the deadline");
         }
 
         String rawOut = out.get();
