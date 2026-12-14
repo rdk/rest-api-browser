@@ -72,11 +72,22 @@ public class ClassFileInspectorAndGraphTest {
     @Test
     public void collectsNestedClassBytesAndReferencedClasses() throws Exception {
         byte[] outerBytes = readBytes(OuterSample.class);
-        Map<String, byte[]> nested = ClassFileInspector.collectNestedClassBytes(
+        ClassFileInspector.NestedClasses found = ClassFileInspector.collectNestedClassBytes(
                 OuterSample.class.getClassLoader(), OuterSample.class.getName(), outerBytes);
+        assertFalse(found.truncated());
+        Map<String, byte[]> nested = found.classes();
         String innerInternal = OuterSample.InnerSample.class.getName().replace('.', '/');
         assertTrue(nested.containsKey(innerInternal));
         assertFalse(ClassFileInspector.readBytecodeVersion(outerBytes).label().isEmpty());
+    }
+
+    @Test
+    public void reportsNestedClassesPastTheCap() throws Exception {
+        ClassFileInspector.NestedClasses found = ClassFileInspector.collectNestedClassBytes(
+                ManyNestedClasses.class.getClassLoader(), ManyNestedClasses.class.getName(),
+                readBytes(ManyNestedClasses.class));
+        assertTrue(found.truncated());
+        assertEquals(ClassFileInspector.MAX_NESTED_CLASSES, found.classes().size());
     }
 
     public static class WithAnonymousInner {

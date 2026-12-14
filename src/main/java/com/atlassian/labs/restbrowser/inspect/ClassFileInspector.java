@@ -166,42 +166,47 @@ public final class ClassFileInspector {
         return List.copyOf(all);
     }
 
+    /**
+     * A class's transitive nested classes keyed by internal JVM name, at most {@value #MAX_RECURSIVE_INNERS};
+     * {@code truncated} when it has more.
+     */
+    public record NestedClasses(Map<String, byte[]> classes, boolean truncated) {
+    }
+
+    public static final int MAX_NESTED_CLASSES = MAX_RECURSIVE_INNERS;
+
     /** Collects transitive nested inner-class bytecode entries keyed by internal JVM name (with bytes). */
-    public static Map<String, byte[]> collectNestedClassBytes(ClassLoader loader, String className, byte[] classBytes) {
+    public static NestedClasses collectNestedClassBytes(ClassLoader loader, String className, byte[] classBytes) {
         Map<String, byte[]> nested = new LinkedHashMap<>();
+        Set<String> missing = new HashSet<>();
         Queue<byte[]> toScan = new ArrayDeque<>();
         if (classBytes != null) {
             toScan.add(classBytes);
         }
         String prefix = className + "$";
-        while (!toScan.isEmpty() && nested.size() < MAX_RECURSIVE_INNERS) {
+        while (!toScan.isEmpty()) {
             byte[] bytes = toScan.poll();
             for (String ref : constantPoolClasses(bytes)) {
-                if (ref.startsWith(prefix)) {
-                    String internal = ref.replace('.', '/');
-                    if (!nested.containsKey(internal)) {
-                        byte[] innerBytes = BytecodeReader.readWithFallback(loader, internal + ".class");
-                        if (innerBytes != null) {
-                            nested.put(internal, innerBytes);
-                            toScan.add(innerBytes);
-                        }
-                        if (nested.size() >= MAX_RECURSIVE_INNERS) {
-                            break;
-                        }
-                    }
+                if (!ref.startsWith(prefix)) {
+                    continue;
+                }
+                String internal = ref.replace('.', '/');
+                if (nested.containsKey(internal) || missing.contains(internal)) {
+                    continue;
+                }
+                if (nested.size() >= MAX_RECURSIVE_INNERS) {
+                    return new NestedClasses(nested, true);
+                }
+                byte[] innerBytes = BytecodeReader.readWithFallback(loader, internal + ".class");
+                if (innerBytes != null) {
+                    nested.put(internal, innerBytes);
+                    toScan.add(innerBytes);
+                } else {
+                    missing.add(internal);
                 }
             }
         }
-        return nested;
-    }
-
-    /** Collects transitive nested inner-class FQCNs (delegating to {@link #collectNestedClassBytes}). */
-    public static Set<String> collectNestedClassNames(ClassLoader loader, String className, byte[] classBytes) {
-        Set<String> names = new TreeSet<>();
-        for (String internal : collectNestedClassBytes(loader, className, classBytes).keySet()) {
-            names.add(internal.replace('/', '.'));
-        }
-        return names;
+        return new NestedClasses(nested, false);
     }
 
     private record RawMethodRef(boolean iface, int classIdx, int ntIdx) {

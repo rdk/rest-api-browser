@@ -87,4 +87,17 @@ public class VineflowerEngineTest {
         assertNotNull(out.source());
         assertNull("Single-method extraction should omit full-class lineMap", out.lineMap());
     }
+
+    @Test
+    public void warnsWhenNestedClassesWereLeftOut() throws Exception {
+        Class<?> many = com.atlassian.labs.restbrowser.inspect.ManyNestedClasses.class;
+        byte[] bytes;
+        try (InputStream in = many.getClassLoader().getResourceAsStream(many.getName().replace('.', '/') + ".class")) {
+            bytes = in.readAllBytes();
+        }
+        DecompileOutput out = new VineflowerEngine().decompileWithDiagnostics(
+                new BytecodeInput(many.getName(), many.getClassLoader(), bytes), new DecompileOptions(null, -1));
+        assertNotNull(out.source());
+        assertTrue(out.warnings().toString(), out.warnings().stream().anyMatch(w -> w.contains("nested classes")));
+    }
 }

@@ -76,7 +76,13 @@ public final class VineflowerEngine implements DecompilerEngine {
         String internalBase = className.replace('.', '/');
         Map<String, byte[]> inputClasses = new LinkedHashMap<>();
         inputClasses.put(internalBase, classBytes);
-        inputClasses.putAll(ClassFileInspector.collectNestedClassBytes(loader, className, classBytes));
+        ClassFileInspector.NestedClasses nested = ClassFileInspector.collectNestedClassBytes(loader, className, classBytes);
+        inputClasses.putAll(nested.classes());
+        if (nested.truncated()) {
+            capturedWarnings.add("The class has more than " + ClassFileInspector.MAX_NESTED_CLASSES
+                    + " nested classes; only the first " + ClassFileInspector.MAX_NESTED_CLASSES
+                    + " were decompiled with it, the others are missing from this source.");
+        }
 
         AtomicReference<String> out = new AtomicReference<>();
         AtomicReference<int[]> outMapping = new AtomicReference<>();
