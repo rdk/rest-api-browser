@@ -33,7 +33,7 @@ const ODD = 'no such?#%&$&', ODD_ENCODED = 'no%20such%3F%23%25%26%24%26';
     const c = checker();
     let b;
     try {
-        b = await launch({ user: USER, password: PASS });
+        b = await launch({ user: USER, password: PASS, origin: BASE });
     } catch (e) {
         console.log('ui_next.js: ' + e.message);
         process.exit(2);

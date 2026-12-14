@@ -6,7 +6,7 @@ const assert = require('node:assert');
 const http = require('node:http');
 const fs = require('node:fs');
 const { EventEmitter } = require('node:events');
-const { launch, stop } = require('./cdp');
+const { launch, stop, sendsCredential } = require('./cdp');
 
 const BROWSER = [process.env.RAB_BROWSER,
     'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
@@ -56,6 +56,17 @@ test('open() loads a page again when it arrived cut off, and only once', { skip:
         server.closeAllConnections();
         server.close();
     }
+});
+
+test('the Basic credential goes to the instance\'s own pages and calls only', () => {
+    const origin = 'http://localhost:2992/jira';
+    assert.strictEqual(sendsCredential('http://localhost:2992/jira/rest/api/2/myself', 'XHR', origin), true);
+    assert.strictEqual(sendsCredential('http://localhost:2992/jira/plugins/servlet/restbrowser', 'Document', origin), true);
+    assert.strictEqual(sendsCredential('http://localhost:2992/jira/s/x/batch.js', 'Script', origin), false, 'static resources are public');
+    assert.strictEqual(sendsCredential('https://idp.example.invalid/login', 'Document', origin), false, 'another host');
+    assert.strictEqual(sendsCredential('http://localhost:1992/x', 'Fetch', origin), false, 'another port');
+    assert.strictEqual(sendsCredential('https://localhost:2992/jira/x', 'Fetch', origin), false, 'another scheme');
+    assert.strictEqual(sendsCredential('http://localhost:2992/jira/x', 'Fetch', undefined), false, 'no origin, no credential');
 });
 
 test('stop() kills a browser that does not end when asked, and never waits for it for good', async () => {

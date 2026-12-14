@@ -44,7 +44,7 @@ const check = (name, ok, detail) => c.check(name, ok, detail);
 
     let b;
     try {
-        b = await launch({ user: USER, password: PASS });
+        b = await launch({ user: USER, password: PASS, origin: BASE });
     } catch (e) {
         console.log(`ui.js: ${e.message}`);
         process.exit(2);

@@ -33,10 +33,24 @@ async function stop(proc, askMs = 5000, killMs = 2000) {
 }
 
 /**
- * Starts a headless (or headed when RAB_HEADED=1) browser that sends Basic credentials with the page and its
- * XHR/fetch requests (static web resources are public; Basic auth on all of them makes some decorators drop the session).
+ * Whether a paused request gets the Basic credential: a page, XHR or fetch request to the instance's own origin only
+ * (static web resources are public; Basic auth on all of them makes some decorators drop the session), never one to
+ * another host such as a CDN or an identity provider.
  */
-async function launch({ user, password, width = 1500, height = 1000 }) {
+function sendsCredential(url, resourceType, origin) {
+    if (!origin || !['Document', 'XHR', 'Fetch'].includes(resourceType)) return false;
+    try {
+        return new URL(url).origin === new URL(origin).origin;
+    } catch (e) {
+        return false;
+    }
+}
+
+/**
+ * Starts a headless (or headed when RAB_HEADED=1) browser that sends Basic credentials with the pages and the
+ * XHR/fetch requests of origin (the instance's base URL); see sendsCredential.
+ */
+async function launch({ user, password, origin, width = 1500, height = 1000 }) {
     const exe = BROWSERS.find(p => fs.existsSync(p));
     if (!exe) throw new Error('no Edge or Chrome found (set RAB_BROWSER)');
     const port = 9400 + Math.floor(Math.random() * 500);
@@ -94,7 +108,7 @@ async function launch({ user, password, width = 1500, height = 1000 }) {
         } else if (d.method === 'Fetch.requestPaused') {
             const p = d.params;
             const headers = Object.entries(p.request.headers).map(([name, value]) => ({ name, value }));
-            if (['Document', 'XHR', 'Fetch'].includes(p.resourceType)) headers.push({ name: 'Authorization', value: auth });
+            if (sendsCredential(p.request.url, p.resourceType, origin)) headers.push({ name: 'Authorization', value: auth });
             ws.send(JSON.stringify({ id: ++id, method: 'Fetch.continueRequest', params: { requestId: p.requestId, headers } }));
         } else if (d.method === 'Network.requestWillBeSent') {
             b.requests[d.params.requestId] = d.params.request.url;
@@ -206,4 +220,4 @@ function checker() {
     };
 }
 
-module.exports = { launch, stop, checker, sleep };
+module.exports = { launch, stop, checker, sleep, sendsCredential };
