@@ -68,7 +68,8 @@ public class OperationDetails {
         try {
             handler = source.handler(module, key);
         } catch (SpecException e) {
-            return error(503, e.reason());
+            return JerseyModelSource.NOT_STARTED.equals(e.reason()) ? OperationTargetResolver.notStarted(module)
+                    : error(503, e.reason());
         }
         if (handler.isEmpty() || handler.get().handling() == null) {
             return error(404, "unknown-operation");

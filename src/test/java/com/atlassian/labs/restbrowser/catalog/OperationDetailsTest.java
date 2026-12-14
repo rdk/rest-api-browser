@@ -444,4 +444,18 @@ public class OperationDetailsTest {
         assertEquals("{\"error\":\"not-described\"}", details.describe("p:rest:GET:x").json());
         assertEquals("ACTIVE", OperationDetails.state(org.osgi.framework.Bundle.ACTIVE));
     }
+
+    @Test
+    public void notStartedNamesTheProbeUrlAndTheReReadCall() throws Exception {
+        ModuleDiscovery discovery = mock(ModuleDiscovery.class);
+        JerseyModelSource jersey = mock(JerseyModelSource.class);
+        RestModule mod = new RestModule("p:mod", "demo/1", "/demo", "1", true, "p", "Plugin P", "1.0", "Demo",
+                mock(Plugin.class), null);
+        when(discovery.discover()).thenReturn(List.of(mod));
+        when(jersey.handler(mod, "p:mod:GET:x")).thenThrow(new SpecSource.SpecException("not-started", "cold", null));
+        OperationDetails.Result r = new OperationDetails(discovery, () -> jersey, new ProductAdapter("jira", null)).describe("p:mod:GET:x");
+        assertEquals(503, r.status());
+        assertTrue(r.json(), r.json().contains("\"error\":\"not-started\""));
+        assertTrue(r.json(), r.json().contains("/rest/demo/1") && r.json().contains("catalog/started?module=p:mod"));
+    }
 }

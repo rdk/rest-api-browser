@@ -57,9 +57,13 @@ public class ProductAdapter {
                     return "user";
                 }
                 return pmm.isSystemProvided(plugin) ? "product" : "bundled";
-            } catch (RuntimeException | LinkageError e) {
+            } catch (LinkageError e) {
+                // the manager's API is not there in this product version: it will not be for the next plugin either
                 metadataUnavailable = true;
                 LOGGER.debug("PluginMetadataManager is not available; using the plugins' own flags", e);
+            } catch (RuntimeException e) {
+                // one plugin's failure says nothing about the next one
+                LOGGER.debug("PluginMetadataManager failed for {}; using its own flags", plugin.getKey(), e);
             }
         }
         if (!plugin.isBundledPlugin()) {

@@ -137,16 +137,23 @@ public class ProductAdapterTest {
     }
 
     @Test
-    public void managerIsNotCalledAgainAfterItFailedOnce() {
+    public void managerIsAskedAgainAfterOnePluginFailedButNotAfterItsApiWentMissing() {
         PluginMetadataManager pmm = mock(PluginMetadataManager.class);
-        when(pmm.isUserInstalled(org.mockito.ArgumentMatchers.any())).thenThrow(new IllegalStateException("x"));
+        Plugin broken = plugin(true, false);
+        Plugin fine = plugin(false, false);   // flags say user, manager says product
+        when(pmm.isUserInstalled(broken)).thenThrow(new IllegalStateException("x"));
+        when(pmm.isSystemProvided(fine)).thenReturn(true);
         ProductAdapter adapter = new ProductAdapter("jira", () -> pmm);
-        assertEquals("bundled", adapter.origin(plugin(true, false)));
-        assertEquals("product", adapter.origin(plugin(true, true)));
-        assertEquals("user", adapter.origin(plugin(false, false)));
-        org.mockito.Mockito.verify(pmm, org.mockito.Mockito.times(1))
+        assertEquals("bundled", adapter.origin(broken));
+        assertEquals("product", adapter.origin(fine));
+
+        PluginMetadataManager gone = mock(PluginMetadataManager.class);
+        when(gone.isUserInstalled(org.mockito.ArgumentMatchers.any())).thenThrow(new NoSuchMethodError("isUserInstalled"));
+        ProductAdapter old = new ProductAdapter("jira", () -> gone);
+        assertEquals("bundled", old.origin(plugin(true, false)));
+        assertEquals("product", old.origin(plugin(true, true)));
+        assertEquals("user", old.origin(plugin(false, false)));
+        org.mockito.Mockito.verify(gone, org.mockito.Mockito.times(1))
                 .isUserInstalled(org.mockito.ArgumentMatchers.any());
-        org.mockito.Mockito.verify(pmm, org.mockito.Mockito.never())
-                .isSystemProvided(org.mockito.ArgumentMatchers.any());
     }
 }

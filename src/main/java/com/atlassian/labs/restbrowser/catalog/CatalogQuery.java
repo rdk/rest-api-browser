@@ -763,8 +763,13 @@ public final class CatalogQuery {
         return set;
     }
 
-    private static String[] parseTokens(String raw) {
+    /** The most words a search uses: each costs a pass over every operation. */
+    static final int MAX_QUERY_TOKENS = 16;
+
+    /** The query's distinct words, lower case, the first {@link #MAX_QUERY_TOKENS} of them. */
+    static String[] parseTokens(String raw) {
         if (raw == null || raw.isBlank()) return new String[0];
-        return raw.trim().toLowerCase(Locale.ROOT).split("\\s+");
+        return java.util.Arrays.stream(raw.trim().toLowerCase(Locale.ROOT).split("\\s+"))
+                .distinct().limit(MAX_QUERY_TOKENS).toArray(String[]::new);
     }
 }

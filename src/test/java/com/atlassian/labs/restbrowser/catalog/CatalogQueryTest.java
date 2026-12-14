@@ -140,4 +140,14 @@ public class CatalogQueryTest {
         assertTrue(md.contains("# URL Resolution"));
         assertTrue(md.contains("api2:GET:issue/{id}"));
     }
+
+    @Test
+    public void searchUsesEachWordOnceAndAtMostSixteen() {
+        assertEquals(List.of("a", "b"), List.of(CatalogQuery.parseTokens("A a  b A")));
+        StringBuilder many = new StringBuilder();
+        for (int i = 0; i < 5000; i++) {
+            many.append("w").append(i).append(' ');
+        }
+        assertEquals(CatalogQuery.MAX_QUERY_TOKENS, CatalogQuery.parseTokens(many.toString()).length);
+    }
 }

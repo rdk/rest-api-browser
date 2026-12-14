@@ -70,17 +70,22 @@ final class OperationTargetResolver {
         if (JerseyModelSource.NOT_STARTED.equals(e.reason()) && opKey != null) {
             RestModule mod = OperationDetails.moduleOf(discovery.discover(), opKey);
             if (mod != null) {
-                String json = new Json().beginObject()
-                        .field("error", JerseyModelSource.NOT_STARTED)
-                        .field("module", mod.id())
-                        .field("hint", "Module '" + mod.id() + "' has not initialized on this node. Probe GET /rest/"
-                                + stripLeadingSlashes(mod.path()) + " and then POST /rest/restbrowser/1/catalog/started?module="
-                                + mod.id() + " with header X-Atlassian-Token: no-check.")
-                        .endObject().toString();
-                return new Result(503, json);
+                return notStarted(mod);
             }
         }
         return error(503, e.reason());
+    }
+
+    /** 503 not-started with the probe URL and the call that re-reads the module once it has started. */
+    static Result notStarted(RestModule mod) {
+        String json = new Json().beginObject()
+                .field("error", JerseyModelSource.NOT_STARTED)
+                .field("module", mod.id())
+                .field("hint", "Module '" + mod.id() + "' has not initialized on this node. Probe GET /rest/"
+                        + stripLeadingSlashes(mod.path()) + " and then POST /rest/restbrowser/1/catalog/started?module="
+                        + mod.id() + " with header X-Atlassian-Token: no-check.")
+                .endObject().toString();
+        return new Result(503, json);
     }
 
     private Result unknownOperationResult(RestModule module, String opKey, JerseyModelSource src) {
