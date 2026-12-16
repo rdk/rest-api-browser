@@ -97,6 +97,24 @@ public class AgentMarkdownTest {
         assertFalse(past, past.contains("startLine="));
     }
 
+    /** The Markdown of a failed decompile names the other decompiler and the warnings, as its JSON does. */
+    @Test
+    public void anErrorInMarkdownKeepsTheDecompilerFallbackAndTheWarnings() {
+        String md = AgentMarkdown.renderSourceJson("{\"error\":\"decompile-empty\","
+                + "\"hint\":\"The class was read, but the decompiler produced no source. Try decompiler=cfr.\","
+                + "\"warnings\":[\"Vineflower: could not decompile run()\",\"Vineflower: 2 methods left out\"],"
+                + "\"decompilerFallback\":\"cfr\"}");
+        assertTrue(md, md.startsWith("**Error**: `decompile-empty`\n\n**Hint**: The class was read"));
+        assertTrue(md, md.contains("\n\n**Decompiler fallback**: `cfr`"));
+        assertTrue(md, md.contains("\n\n**Warnings**:\n- Vineflower: could not decompile run()\n- Vineflower: 2 methods left out\n"));
+
+        // an error without them reads as before
+        assertEquals("**Error**: `method-not-found`\n\n**Hint**: Pick one.\n\n**Suggestions**:\n- `run`\n",
+                AgentMarkdown.renderErrorJson("{\"error\":\"method-not-found\",\"hint\":\"Pick one.\",\"suggestions\":[\"run\"]}"));
+        assertEquals("**Error**: `decompile-busy`\n\n**Hint**: Try again shortly.",
+                AgentMarkdown.renderErrorJson("{\"error\":\"decompile-busy\",\"hint\":\"Try again shortly.\"}"));
+    }
+
     @Test
     public void rendersSourceAndClassMarkdownFromJson() {
         String srcJson = "{\"format\":1,\"class\":\"demo.Hello\",\"scope\":\"method\",\"method\":\"run\","

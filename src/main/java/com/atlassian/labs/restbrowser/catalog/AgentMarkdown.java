@@ -722,6 +722,17 @@ public final class AgentMarkdown {
                 md.append("- `").append(s).append("`\n");
             }
         }
+        // a failed decompile: the other decompiler to try, and what the one that ran complained of
+        if (m.get("decompilerFallback") != null) {
+            md.append(sug.isEmpty() ? "\n\n" : "\n").append("**Decompiler fallback**: `").append(m.get("decompilerFallback")).append("`");
+        }
+        List<String> warnings = strList(m.get("warnings"));
+        if (!warnings.isEmpty()) {
+            md.append(md.charAt(md.length() - 1) == '\n' ? "\n" : "\n\n").append("**Warnings**:\n");
+            for (String w : warnings) {
+                md.append("- ").append(w).append('\n');
+            }
+        }
         return md.toString();
     }
 
