@@ -5,6 +5,8 @@ import http.server
 import io
 import json
 import os
+import re
+import socket
 import sys
 import threading
 import unittest
@@ -150,6 +152,36 @@ class ProtocolChecksTest(unittest.TestCase):
             failed = [ln.split(' -- ')[0] for ln in lines if ln.startswith('FAIL ')]
             self.assertEqual(failed, ['FAIL ' + name], change)
             self.assertEqual(code, 1)
+
+
+class TargetTest(unittest.TestCase):
+    """Which instance it checks, and what it says when that instance does not answer."""
+
+    def test_the_url_is_rab_url_else_the_product_sh_instance_of_rab_product(self):
+        self.assertEqual(mcp_pat_check.default_url({}), 'http://localhost:2992/jira')
+        self.assertEqual(mcp_pat_check.default_url({'RAB_PRODUCT': 'confluence'}), 'http://localhost:1992/confluence')
+        self.assertEqual(mcp_pat_check.default_url({'RAB_PRODUCT': 'Jira'}), 'http://localhost:2992/jira')
+        self.assertEqual(mcp_pat_check.default_url({'RAB_PRODUCT': 'confluence', 'RAB_URL': 'http://localhost:9/x'}),
+                         'http://localhost:9/x')
+
+    def test_an_unknown_product_is_refused_with_exit_code_2(self):
+        err = io.StringIO()
+        with mock.patch.object(sys, 'argv', ['mcp_pat_check.py']), \
+                mock.patch.dict(os.environ, {'RAB_PRODUCT': 'bamboo'}, clear=True), contextlib.redirect_stderr(err):
+            self.assertEqual(mcp_pat_check.main(), 2)
+        self.assertIn('RAB_PRODUCT', err.getvalue())
+
+    def test_an_instance_that_does_not_answer_is_exit_code_2_without_a_traceback(self):
+        with socket.socket() as s:   # a port nothing listens on: bound, never listening
+            s.bind(('127.0.0.1', 0))
+            url = 'http://127.0.0.1:%d/jira' % s.getsockname()[1]
+            for extra in ([], ['--pat', 'stub-token']):   # the first call creates the PAT, or is initialize
+                out, err = io.StringIO(), io.StringIO()
+                with mock.patch.object(sys, 'argv', ['mcp_pat_check.py', '--url', url] + extra), \
+                        contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    self.assertEqual(mcp_pat_check.main(), 2, extra)
+                self.assertRegex(err.getvalue(), r'^FAIL %s does not answer: ' % re.escape(url), extra)
+                self.assertNotIn('Traceback', err.getvalue() + out.getvalue())
 
 
 if __name__ == '__main__':

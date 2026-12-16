@@ -53,9 +53,19 @@ def http_json(method, url, headers, body_obj=None, ctx=None, timeout=60):
         return e.code, parsed
 
 
+# the product.sh instance of each product, as smoke.py and the Playwright suite pick it
+PRODUCT_URLS = {'jira': 'http://localhost:2992/jira', 'confluence': 'http://localhost:1992/confluence'}
+
+
+def default_url(env):
+    """RAB_URL, else the product.sh instance of RAB_PRODUCT (Jira when unset); None for an unknown product."""
+    return env.get('RAB_URL') or PRODUCT_URLS.get(env.get('RAB_PRODUCT', 'jira').lower())
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('--url', default=os.environ.get('RAB_URL', 'http://localhost:2992/jira'))
+    ap.add_argument('--url', default=default_url(os.environ),
+                    help='default: RAB_URL, else the product.sh instance of RAB_PRODUCT (jira or confluence)')
     ap.add_argument('--pat', default=os.environ.get('RAB_PAT'))
     ap.add_argument('--user', default=os.environ.get('RAB_USER', 'admin'))
     ap.add_argument('--password', default=os.environ.get('RAB_PASSWORD', 'admin'))
@@ -63,7 +73,18 @@ def main():
     ap.add_argument('--insecure', action='store_true', help='skip TLS certificate verification')
     ap.add_argument('--allow-remote', action='store_true', help='allow non-localhost URL')
     a = ap.parse_args()
+    if not a.url:
+        print('FAIL RAB_PRODUCT is jira or confluence, not %s (or pass --url)' % os.environ.get('RAB_PRODUCT'),
+              file=sys.stderr)
+        return 2
+    try:
+        return run(a)
+    except urllib.error.URLError as e:   # no answer at all (an HTTP error is an answer: http_json returns it)
+        print('FAIL %s does not answer: %s' % (a.url.rstrip('/'), e.reason), file=sys.stderr)
+        return 2
 
+
+def run(a):
     base = a.url.rstrip('/')
     host = urllib.parse.urlparse(base).hostname or ''
     if not a.allow_remote and host not in ('localhost', '127.0.0.1', '::1'):
