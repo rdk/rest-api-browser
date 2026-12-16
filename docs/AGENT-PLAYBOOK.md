@@ -76,8 +76,10 @@ A typical investigation needs 3 to 6 calls: brief → resolve → context → on
 - **Cap.** Set `maxChars` (MCP) or `--max-chars` (CLI) on every call that can grow.
 - **Search before you decompile.** `grep_bytecode` decompiles nothing and tells you which class to open.
 - **Scope searches.** Give `packagePrefix`, `plugin` or `bundleId` to `find_callers`, `find_event_listeners` and
-  `grep_bytecode`, so they don't scan the whole JVM. An unscoped scan reads up to 8,000 classes, user-installed apps
-  first; on `truncated`, narrow it. Classes in jars a bundle embeds (`META-INF/lib/*.jar`) are not read.
+  `grep_bytecode` (`plugin` or `bundleId` to `find_implementations`), so they don't scan the whole JVM. An unscoped
+  scan reads up to 8,000 classes: `find_callers`, `grep_bytecode` and `find_implementations` read user-installed
+  apps first, `find_event_listeners` the bundles that use atlassian-event first. On `truncated`, narrow it. Classes
+  in jars a bundle embeds (`META-INF/lib/*.jar`) are not read.
 - **Batch known lists.** `POST /code/batch` takes up to 10 classes or items in one call (`rab.py batch A B …`).
 - **Cache in scripts.** Send `If-None-Match`; unchanged answers come back as `304`.
 - **Don't paste whole sources into a report.** Quote the lines that matter and give the call that shows the rest.
@@ -96,6 +98,9 @@ A typical investigation needs 3 to 6 calls: brief → resolve → context → on
 - **Decompiled is not source.** Local names, comments and generics may differ. Lambdas appear as `lambda$name$N`.
   Line numbers in the decompiled text are not the source's lines: translate them with `lineMap`. When the answer has
   `warnings` or `decompilerFallback`, try `decompiler=cfr`.
+- **A timed-out decompile may still be running.** After `503 decompile-timeout`, asking again with the same
+  decompiler gets the same answer at once until it ends. Use the decompiler `decompilerFallback` names (CFR with
+  `scope=method` reads that method alone), or `inspect_class` for the outline.
 - **Per-node answers.** See section 1. A class or module that "does not exist" may only be missing on that node.
 - **Lazy modules.** In Confluence, a module that hasn't started looks absent until one of its URLs is called.
 - **Code is not behaviour.** What the decompiled code would do depends on the libraries it runs against and on data.
