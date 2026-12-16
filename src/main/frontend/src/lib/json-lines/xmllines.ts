@@ -76,7 +76,8 @@ export function xmlLinesJob(text: string, html = false): Job<LineModel | null> {
   };
 
   // The end of a declaration that starts at `from` ("<!DOCTYPE"): the first ">" outside quotes and outside the
-  // internal subset in brackets, whose entity and element declarations hold ">" of their own.
+  // internal subset in brackets, whose entity and element declarations hold ">" of their own. A comment or a
+  // processing instruction in the subset is passed over whole: an apostrophe in it opens no quote.
   const declEnd = (from: number): number => {
     let quote = '';
     let depth = 0;
@@ -84,6 +85,11 @@ export function xmlLinesJob(text: string, html = false): Job<LineModel | null> {
       const c = text[j];
       if (quote) {
         if (c === quote) quote = '';
+      } else if (c === '<' && (text.startsWith('<!--', j) || text[j + 1] === '?')) {
+        const mark = text[j + 1] === '?' ? '?>' : '-->';
+        const at = text.indexOf(mark, j + (mark === '?>' ? 2 : 4));
+        if (at < 0) return -1;
+        j = at + mark.length - 1;
       } else if (c === '"' || c === "'") quote = c;
       else if (c === '[') depth++;
       else if (c === ']') depth = Math.max(0, depth - 1);

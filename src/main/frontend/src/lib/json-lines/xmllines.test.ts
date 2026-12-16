@@ -126,6 +126,16 @@ describe('xmlLinesJob', () => {
     expect(formatXml('<!DOCTYPE r [ <!ENTITY a "x"> <r/>')).toBeNull();
   });
 
+  it('reads past a comment or a processing instruction in a DOCTYPE\'s subset: their quotes, brackets and ">" are text', () => {
+    const comment = '<!DOCTYPE r [ <!-- it\'s a comment --> <!ENTITY a "x"> ]><r>&a;</r>';
+    expect(formatXml(comment)).toBe('<!DOCTYPE r [ <!-- it\'s a comment --> <!ENTITY a "x"> ]>\n<r>&a;</r>');
+    expect(formatXml('<!DOCTYPE r [ <!-- ]> "quoted --> <?pi don\'t ]> ?> <!ENTITY a "x"> ]><r/>'))
+      .toBe('<!DOCTYPE r [ <!-- ]> "quoted --> <?pi don\'t ]> ?> <!ENTITY a "x"> ]>\n<r/>');
+    // one that does not end leaves the declaration open: not XML
+    expect(formatXml('<!DOCTYPE r [ <!-- it\'s open ]><r/>')).toBeNull();
+    expect(formatXml('<!DOCTYPE r [ <?pi ]><r/>')).toBeNull();
+  });
+
   it('answers its result again when asked after its end', () => {
     const job = xmlLinesJob('<a><b>1</b></a>');
     const first = runJob(job);
