@@ -126,6 +126,26 @@ class _SameOriginRedirectHandler(urllib.request.HTTPRedirectHandler):
             raise _redirect_error(code, req.full_url, newurl)
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
+    def http_response(self, request, response):  # type: ignore[no-untyped-def]
+        """Sees every answer before urllib's redirect code does. That code raises ValueError on a Location
+        it cannot parse (a port that is no number, an unclosed bracket): the server's fault, not the caller's."""
+        location = response.headers.get("location")
+        if location and 300 <= response.status < 400:
+            try:
+                _origin(urllib.parse.urljoin(request.full_url, location))
+            except ValueError as exc:
+                response.close()
+                raise RabError(
+                    f"HTTP {response.status} redirect from {_short_url(request.full_url)} to a Location that "
+                    f"is no URL ({location.split('?')[0][:200]!r}: {exc}); not followed. The instance or a proxy "
+                    "in front of it sent it",
+                    status=response.status,
+                    code="bad-redirect",
+                ) from exc
+        return response
+
+    https_response = http_response
+
 
 def _is_html(hdrs: Dict[str, str]) -> bool:
     ctype = (hdrs.get("content-type") or "").split(";")[0].strip().lower()

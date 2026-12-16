@@ -654,6 +654,23 @@ class RabClientTests(unittest.TestCase):
             rab.RabClient(self.base_url, token="t").context(op="x")
         self.assertEqual((ctx.exception.status, ctx.exception.code), (307, "redirect-not-followed"))
 
+    def test_a_location_that_is_no_url_is_the_servers_fault_not_a_usage_error(self) -> None:
+        # urllib follows 302, refuses 307 to a POST and has no handler for 300: each read the Location elsewhere.
+        for argv, status in ((["brief"], 302), (["context", "--op", "x"], 307), (["brief"], 300)):
+            for location in ("http://127.0.0.1:abc/x?token=secret", "http://[::1/x"):
+                rc, out, err = self._cli(argv, (status, "text/plain", "", {"Location": location}))
+                self.assertEqual(rc, 1, (status, location, err))
+                self.assertEqual(out, "")
+                self.assertNotIn("usage error", err)
+                self.assertIn(f"rab error: HTTP {status} redirect", err)
+                self.assertIn(location.split("?")[0], err)
+                self.assertNotIn("secret", err)
+
+        RecordingHandler.queued = [(302, "text/plain", "", {"Location": "http://127.0.0.1:abc/x"})]
+        with self.assertRaises(rab.RabError) as ctx:
+            rab.RabClient(self.base_url, token="t").echo()
+        self.assertEqual((ctx.exception.status, ctx.exception.code), (302, "bad-redirect"))
+
     def test_html_login_page_is_an_error_not_an_answer(self) -> None:
         page = "<!DOCTYPE html><html><body>Log in</body></html>"
         rc, out, err = self._cli(["brief"], (200, "text/html;charset=UTF-8", page, {}))
