@@ -53,17 +53,46 @@ public class EchoResourceTest {
     @Test
     @SuppressWarnings("unchecked")
     public void agreesWithTheFrontendOnEveryHeaderNameInTheSharedFixture() throws Exception {
-        Map<String, Object> names;
-        try (java.io.InputStream in = EchoResourceTest.class.getResourceAsStream("/redaction/headers.json")) {
-            names = JsonParser.parseObject(new String(java.util.Objects.requireNonNull(in).readAllBytes(),
-                    java.nio.charset.StandardCharsets.UTF_8));
-        }
+        Map<String, Object> names = sharedFixture();
         for (Object name : (List<Object>) names.get("secret")) {
             assertTrue((String) name, EchoResource.secret((String) name));
         }
         for (Object name : (List<Object>) names.get("visible")) {
             assertFalse((String) name, EchoResource.secret((String) name));
         }
+    }
+
+    private static Map<String, Object> sharedFixture() throws java.io.IOException {
+        try (java.io.InputStream in = EchoResourceTest.class.getResourceAsStream("/redaction/headers.json")) {
+            return JsonParser.parseObject(new String(java.util.Objects.requireNonNull(in).readAllBytes(),
+                    java.nio.charset.StandardCharsets.UTF_8));
+        }
+    }
+
+    /**
+     * The fixture has a name for every entry of the three word lists: the entry as a word of its own, as the end of a
+     * word, inside a word. Where the entry alone makes that name secret, taking the entry out of either rule fails the
+     * fixture test on that side; and an entry added here has to be added to the fixture, which the other side reads.
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    public void theSharedFixtureHasANameForEveryEntryOfTheWordLists() throws Exception {
+        java.util.Set<String> inFixture = new java.util.HashSet<>();
+        for (Object name : (List<Object>) sharedFixture().get("secret")) {
+            inFixture.add(((String) name).toLowerCase(java.util.Locale.ROOT));
+        }
+        List<String> wanted = new java.util.ArrayList<>();
+        for (String word : new java.util.TreeSet<>(EchoResource.SECRET_WORDS)) {
+            wanted.add("x-" + word);
+        }
+        for (String ending : EchoResource.SECRET_ENDINGS) {
+            wanted.add("x-my" + ending);
+        }
+        for (String stem : EchoResource.SECRET_COMPOUND_STEMS) {
+            wanted.add("x-my" + stem + "info");
+        }
+        List<String> missing = wanted.stream().filter(name -> !inFixture.contains(name)).toList();
+        assertEquals("names to add to \"secret\" in src/test/resources/redaction/headers.json", List.of(), missing);
     }
 
     @Test
