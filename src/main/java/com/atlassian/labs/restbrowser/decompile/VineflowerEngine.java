@@ -30,8 +30,9 @@ import java.util.jar.Manifest;
  *     <li>Turns off Vineflower's own per-method time limit ({@link IFernflowerPreferences#MAX_PROCESSING_METHOD}): it
  *     runs each method on an extra thread and stops it with {@code Thread.stop()}, which throws on Java 21, so the
  *     method kept running. The whole class runs under {@link DecompileRunner}'s deadline instead, and a cancelled
- *     decompile stops at Vineflower's next cancellation check (between passes, through {@link CancelationManager},
- *     and at each method start).</li>
+ *     decompile stops at Vineflower's next cancellation check. Vineflower 1.12.0 has one, through
+ *     {@link CancelationManager}, where it starts a method, and none inside a method: a method that makes it run
+ *     away is not stopped, and its worker runs on after the deadline.</li>
  *     <li>Clears {@link DecompilerContext} in {@code finally} so OSGi classloaders are never pinned to Tomcat threads
  *     when builder initialization fails.</li>
  *     <li>Uses an {@link AtomicReference} sink and returns {@code null} on missing library entries.</li>
@@ -63,8 +64,8 @@ public final class VineflowerEngine implements DecompilerEngine {
     }
 
     /**
-     * Vineflower's cancellation check, called between passes on whichever thread decompiles (its own pool's): the
-     * decompile it belongs to is found through the logger of the current Vineflower context.
+     * Vineflower's cancellation check, called before each method on whichever thread decompiles (its own pool's):
+     * the decompile it belongs to is found through the logger of the current Vineflower context.
      */
     static void stopWhenCancelled() {
         IFernflowerLogger logger;
@@ -78,7 +79,7 @@ public final class VineflowerEngine implements DecompilerEngine {
         }
     }
 
-    /** Collects warnings, and stops the decompile it serves once that is cancelled (also at each method start). */
+    /** Collects warnings, and stops the decompile it serves, where its next method starts, once that is cancelled. */
     static final class CancellableLogger extends IFernflowerLogger {
         private final List<String> warnings;
         private final BooleanSupplier cancelled;

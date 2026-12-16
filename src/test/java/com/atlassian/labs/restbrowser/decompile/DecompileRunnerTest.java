@@ -54,7 +54,7 @@ public class DecompileRunnerTest {
 
     @Test
     public void workerThatNeverFinishesTimesOutAndKeepsItsPermitUntilItEnds() throws Exception {
-        DecompileRunner runner = new DecompileRunner(1, 50, 150);
+        DecompileRunner runner = new DecompileRunner(1, 50, 600);
         CountDownLatch started = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         AtomicInteger starts = new AtomicInteger();
@@ -66,25 +66,139 @@ public class DecompileRunnerTest {
                     return stubborn(started, release);
                 }));
         long ms = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0);
-        assertTrue("waited " + ms + " ms", ms >= 140 && ms < 3_000);
-        assertEquals(150, timeout.deadlineMs());
+        assertTrue("waited " + ms + " ms", ms >= 590 && ms < 3_000);
+        assertEquals(600, timeout.deadlineMs());
         assertTrue(started.await(1, TimeUnit.SECONDS));
 
         // The stuck worker still holds the only permit: another class is refused, not run beside it.
         assertEquals(1, runner.busyWorkers());
         assertThrows(CacheBusyException.class, () -> runner.run("other", () -> "x"));
 
-        // A retry of the same class joins the running worker instead of starting a second one.
-        assertThrows(DecompileTimeoutException.class, () -> runner.run("stuck", () -> {
-            starts.incrementAndGet();
-            return "second";
-        }));
+        // A retry of the same class is answered at once: no second worker, and no second wait for the deadline.
+        long t1 = System.nanoTime();
+        for (int i = 0; i < 3; i++) {
+            assertThrows(DecompileTimeoutException.class, () -> runner.run("stuck", () -> {
+                starts.incrementAndGet();
+                return "second";
+            }));
+        }
+        long retries = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t1);
+        assertTrue("three retries took " + retries + " ms", retries < 300);
         assertEquals(1, starts.get());
+        assertEquals(1, runner.busyWorkers());
 
-        // Once the worker really ends, its permit is free again.
+        // Once the worker really ends, its permit and its key are free again.
         release.countDown();
         waitUntil(() -> runner.busyWorkers() == 0);
         assertEquals("x", runner.run("other", () -> "x"));
+        assertEquals("second", runner.run("stuck", () -> "second"));
+    }
+
+    @Test
+    public void aKeyHasOneWorkerAndAnotherTaskForItRunsWhenThatWorkerEnds() throws Exception {
+        DecompileRunner runner = new DecompileRunner(4, 5_000, 5_000);
+        CountDownLatch firstStarted = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        AtomicInteger atOnce = new AtomicInteger();
+        AtomicInteger mostAtOnce = new AtomicInteger();
+        java.util.concurrent.ExecutorService callers = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            // The whole class and one of its methods are two tasks for one key.
+            java.util.concurrent.Future<String> whole = callers.submit(() -> runner.run("class", () -> {
+                mostAtOnce.accumulateAndGet(atOnce.incrementAndGet(), Math::max);
+                String out = stubborn(firstStarted, release);
+                atOnce.decrementAndGet();
+                return out;
+            }));
+            assertTrue(firstStarted.await(2, TimeUnit.SECONDS));
+            java.util.concurrent.Future<String> method = callers.submit(() -> runner.run("class", () -> {
+                mostAtOnce.accumulateAndGet(atOnce.incrementAndGet(), Math::max);
+                atOnce.decrementAndGet();
+                return "method";
+            }));
+            Thread.sleep(150);
+            assertTrue(!method.isDone());
+            assertEquals(1, runner.busyWorkers());
+
+            release.countDown();
+            assertEquals("late", whole.get(2, TimeUnit.SECONDS));
+            // Its own result, not the other task's.
+            assertEquals("method", method.get(2, TimeUnit.SECONDS));
+            assertEquals(1, mostAtOnce.get());
+        } finally {
+            release.countDown();
+            callers.shutdownNow();
+        }
+    }
+
+    @Test
+    public void aTaskWaitingForItsKeyIsBusyAfterThePermitWaitAndTimedOutOnceTheWorkerIsOverdue() throws Exception {
+        CountDownLatch release = new CountDownLatch(1);
+        java.util.concurrent.ExecutorService callers = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            // The worker is within its deadline when the permit wait ends: busy, try again.
+            DecompileRunner patient = new DecompileRunner(4, 100, 5_000);
+            CountDownLatch started = new CountDownLatch(1);
+            callers.submit(() -> patient.run("class", () -> stubborn(started, release)));
+            assertTrue(started.await(2, TimeUnit.SECONDS));
+            AtomicInteger starts = new AtomicInteger();
+            assertThrows(CacheBusyException.class, () -> patient.run("class", starts::incrementAndGet));
+
+            // The worker passes its deadline while the other task waits: that task times out with it, then and there.
+            DecompileRunner quick = new DecompileRunner(4, 5_000, 400);
+            CountDownLatch startedToo = new CountDownLatch(1);
+            callers.submit(() -> quick.run("class", () -> stubborn(startedToo, release)));
+            assertTrue(startedToo.await(2, TimeUnit.SECONDS));
+            long t0 = System.nanoTime();
+            assertThrows(DecompileTimeoutException.class, () -> quick.run("class", starts::incrementAndGet));
+            long ms = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0);
+            assertTrue("waited " + ms + " ms", ms < 3_000);
+            assertEquals(0, starts.get());
+            assertEquals(1, quick.busyWorkers());
+        } finally {
+            release.countDown();
+            callers.shutdownNow();
+        }
+    }
+
+    @Test
+    public void oneGroupLeavesAPermitForTheOthers() throws Exception {
+        DecompileRunner runner = new DecompileRunner(4, 50, 100);
+        CountDownLatch release = new CountDownLatch(1);
+        try {
+            // Three classes that never finish in one engine: each takes a slot and times out.
+            for (String heavy : java.util.List.of("vineflower:A", "vineflower:B", "vineflower:C")) {
+                assertThrows(DecompileTimeoutException.class,
+                        () -> runner.run(heavy, "vineflower", () -> stubborn(new CountDownLatch(1), release)));
+            }
+            assertEquals(3, runner.busyWorkers());
+            // The fourth slot is not that engine's to take ...
+            AtomicInteger starts = new AtomicInteger();
+            assertThrows(CacheBusyException.class, () -> runner.run("vineflower:D", "vineflower", starts::incrementAndGet));
+            assertEquals(0, starts.get());
+            // ... so the other engine still runs, for one of those classes or any other.
+            assertEquals("fallback", runner.run("cfr:A", "cfr", () -> "fallback"));
+            assertEquals("other", runner.run("cfr:D", "cfr", () -> "other"));
+            assertEquals(3, runner.busyWorkers());
+        } finally {
+            release.countDown();
+        }
+        waitUntil(() -> runner.busyWorkers() == 0);
+        assertEquals(1, (int) runner.run("vineflower:D", "vineflower", () -> 1));
+
+        // Tasks in no group share only the limit for all.
+        DecompileRunner ungrouped = new DecompileRunner(2, 50, 100);
+        CountDownLatch releaseToo = new CountDownLatch(1);
+        try {
+            for (String key : java.util.List.of("A", "B")) {
+                assertThrows(DecompileTimeoutException.class,
+                        () -> ungrouped.run(key, () -> stubborn(new CountDownLatch(1), releaseToo)));
+            }
+            assertEquals(2, ungrouped.busyWorkers());
+            assertThrows(CacheBusyException.class, () -> ungrouped.run("C", () -> "x"));
+        } finally {
+            releaseToo.countDown();
+        }
     }
 
     @Test

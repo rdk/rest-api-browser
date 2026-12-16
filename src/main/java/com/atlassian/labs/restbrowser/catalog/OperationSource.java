@@ -63,7 +63,12 @@ public class OperationSource {
     static final int MAX_SOURCE = DecompilerEngine.DEFAULT_MAX_SOURCE;
     private static final int MAX_CONCURRENT_DECOMPILES = 4;
     private static final long DECOMPILE_PERMIT_TIMEOUT_MS = 25_000L;
-    /** A whole class, not one method: Vineflower's own 30 s per-method limit could not stop anything on Java 21. */
+    /**
+     * A whole class, not one method: Vineflower's own 30 s per-method limit could not stop anything on Java 21.
+     * The deadline bounds how long a request waits, not what the decompiler uses: a worker that runs away inside one
+     * method keeps running after it, on one core and with no limit on the memory it takes from the product's heap.
+     * Only a decompiler in a process of its own could be stopped and capped; this one is not.
+     */
     static final long DECOMPILE_DEADLINE_MS = 45_000L;
     private static final int MAX_METHOD_SUGGESTIONS = 50;
 
@@ -96,6 +101,13 @@ public class OperationSource {
 
     private record CacheKey(String className, long bundleId, long bundleModified,
                             String scope, String methodName, int overloadParamCount, Engine engine) {
+    }
+
+    /**
+     * What a decompile reads, whatever part of the class was asked for: the runner keeps one worker for it, so a
+     * class that makes a decompiler run away takes one slot, not one for every method requested.
+     */
+    private record RunKey(String className, long bundleId, long bundleModified, Engine engine) {
     }
 
     record CachedOutput(String source, List<String> refs, int totalLines, List<String> warnings, int[] lineMap) {
@@ -391,8 +403,9 @@ public class OperationSource {
                 methodScope ? methodName : null,
                 methodScope ? overloadParams : -1,
                 engine);
+        RunKey runKey = new RunKey(resolved.name(), resolved.bundleId(), resolved.bundleModified(), engine);
         long t0 = System.nanoTime();
-        CachedOutput out = cache.getOrCompute(cacheKey, () -> runner.run(cacheKey, () -> {
+        CachedOutput out = cache.getOrCompute(cacheKey, () -> runner.run(runKey, engine, () -> {
             DecompileOptions opts = new DecompileOptions(methodScope ? methodName : null, overloadParams);
             DecompileOutput diag = runEngine(engine,
                     new BytecodeInput(resolved.name(), resolved.loader(), resolved.bytes()), opts);
@@ -431,13 +444,20 @@ public class OperationSource {
     static Result decompileError(Throwable e, Engine engine) {
         String other = engine == Engine.VINEFLOWER ? Engine.CFR.id : Engine.VINEFLOWER.id;
         if (e instanceof SingleFlightLruCache.CacheBusyException) {
-            return error(503, "decompile-busy", "Other decompiles hold every slot; try again shortly.");
+            return error(503, "decompile-busy", "Other decompiles hold every slot open to decompiler=" + engine.id
+                    + "; try again shortly, or try decompiler=" + other + ".");
         }
         if (e instanceof DecompileTimeoutException) {
+            // CFR reads only the methods named; Vineflower reads the whole class whatever the scope.
+            String otherHow = engine == Engine.VINEFLOWER
+                    ? " (with scope=method it reads that method alone, should the whole class be too much)"
+                    : "";
             return new Result(503, new Json().beginObject()
                     .field("error", "decompile-timeout")
-                    .field("hint", "The decompiler had no result within " + DECOMPILE_DEADLINE_MS / 1000
-                            + " s and was stopped. Try decompiler=" + other + ", or /code/class for the outline.")
+                    .field("hint", "The decompiler did not finish in " + DECOMPILE_DEADLINE_MS / 1000
+                            + " s and may still be running; until it ends, every request for this class with decompiler="
+                            + engine.id + " gets this answer at once. Try decompiler=" + other + otherHow
+                            + ", or /code/class for the outline.")
                     .field("decompilerFallback", other)
                     .endObject().toString());
         }

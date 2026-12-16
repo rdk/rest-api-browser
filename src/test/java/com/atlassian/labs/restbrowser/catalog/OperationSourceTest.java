@@ -460,6 +460,68 @@ public class OperationSourceTest {
 
     @Test
     @SuppressWarnings("unchecked")
+    public void aRunawayClassTakesOneSlotAndTheOtherDecompilerStillAnswers() throws Exception {
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        // Two slots, so one decompiler may hold one of them.
+        DecompileRunner runner = new DecompileRunner(2, 50, 400);
+        OperationSource source = new OperationSource(mock(ModuleDiscovery.class), () -> null, null, null, () -> true, runner) {
+            @Override
+            DecompilerEngine.DecompileOutput runEngine(Engine e, DecompilerEngine.BytecodeInput input,
+                                                       DecompilerEngine.DecompileOptions options) {
+                // Vineflower runs away on every class and reads no cancel flag inside a method; CFR answers.
+                while (e == Engine.VINEFLOWER) {
+                    try {
+                        if (release.await(10, java.util.concurrent.TimeUnit.SECONDS)) {
+                            break;
+                        }
+                    } catch (InterruptedException ignored) {
+                        // keeps going
+                    }
+                }
+                return new DecompilerEngine.DecompileOutput("class X {\n    void greet() {\n    }\n}", List.of());
+            }
+        };
+        String heavy = SampleResource.class.getName();
+        try {
+            Result whole = source.decompile(null, heavy, -1, "class", "vineflower", null, null, null, false);
+            assertEquals(503, whole.status());
+            Map<String, Object> body = (Map<String, Object>) parseJson(whole.json());
+            assertEquals("decompile-timeout", body.get("error"));
+            assertEquals("cfr", body.get("decompilerFallback"));
+            String hint = (String) body.get("hint");
+            assertTrue(hint, hint.contains("may still be running") && !hint.contains("was stopped"));
+            assertTrue(hint, hint.contains("decompiler=cfr") && hint.contains("scope=method"));
+
+            // Its methods are the same decompile of the same class: answered at once, by the worker that already runs.
+            long t0 = System.nanoTime();
+            for (String method : List.of("greet", "count")) {
+                Result one = source.decompile(null, heavy, -1, "method", "vineflower", method, null, null, false);
+                assertEquals(503, one.status());
+                assertEquals("decompile-timeout", ((Map<String, Object>) parseJson(one.json())).get("error"));
+            }
+            long ms = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0);
+            assertTrue("two more requests for the runaway class took " + ms + " ms", ms < 300);
+            assertEquals(1, runner.busyWorkers());
+
+            // Vineflower may not take the last slot too: another class is busy for it, with the way out in the hint.
+            Result second = source.decompile(null, Greeting.class.getName(), -1, "class", "vineflower", null, null, null, false);
+            assertEquals(503, second.status());
+            Map<String, Object> busy = (Map<String, Object>) parseJson(second.json());
+            assertEquals("decompile-busy", busy.get("error"));
+            assertTrue((String) busy.get("hint"), ((String) busy.get("hint")).contains("decompiler=cfr"));
+            assertEquals(1, runner.busyWorkers());
+
+            // The fallback the hints name is reachable, for the runaway class and for any other.
+            assertEquals(200, source.decompile(null, heavy, -1, "class", "cfr", null, null, null, false).status());
+            assertEquals(200, source.decompile(null, heavy, -1, "method", "cfr", "greet", null, null, false).status());
+            assertEquals(200, source.decompile(null, Greeting.class.getName(), -1, "class", "cfr", null, null, null, false).status());
+        } finally {
+            release.countDown();
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
     public void aSourceLineOfThirtyThousandCharactersDoesNotFailTheRequest() {
         // CFR prints an annotation on one line; Kotlin's @Metadata runs to thousands of characters.
         String longAnnotation = "@Metadata(mv={1, 9, 0}, d1={\"" + "x".repeat(30_000) + "\"})\n"
