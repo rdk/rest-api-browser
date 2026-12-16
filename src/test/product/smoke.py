@@ -557,8 +557,8 @@ def main():
         return 2
     if a.expect_version:
         check('%s is version %s' % (P['name'], a.expect_version), version == a.expect_version, version)
-    # the page builds every WADL URL from the base URL; AMPS's test data has the SDK's default port whatever the port
-    # (product.sh start/wait fixes it)
+    # the URLs the plugin hands out for use outside its pages (llms.txt, its OpenAPI document, the admin page) start
+    # with the base URL; AMPS's test data has the SDK's default port whatever the port (product.sh start/wait fixes it)
     hint = ('; set it with: curl -u admin:admin -X PUT -H "Content-Type: application/json" -H "X-Atlassian-Token: '
             'no-check" --data %s %s/rest/api/2/settings/baseUrl (the raw URL, not a JSON string)' % (j.url, j.url)
             if a.product == 'jira' else '')

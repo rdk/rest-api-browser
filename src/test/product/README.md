@@ -250,14 +250,16 @@ The same jar passed on Jira `11.3.13` and Confluence `10.2.20` (`smoke.py` `52/5
 
 ## Things to know
 
-- **Base URL**: AMPS's Jira test data has the base URL `http://localhost:2990/jira` whatever the port. The page builds
-  every WADL URL from the base URL, so on port 2992 it would load the WADLs from another Jira on 2990, or from none.
-  `product.sh start`/`wait` sets it to the URL under test (`PUT /rest/api/2/settings/baseUrl` with the **raw** URL as
-  the body: a JSON string answers 400 "The specified URL is not valid."), and `smoke.py` fails first when they differ.
+- **Base URL**: AMPS's Jira test data has the base URL `http://localhost:2990/jira` whatever the port. The plugin's
+  pages call the product relative to themselves, but the URLs it hands out for use outside a page (in `llms.txt`, in its
+  OpenAPI document, in the MCP prompts and on the admin page) start with the base URL, so on port 2992 they would lead
+  to another Jira on 2990, or to none. `product.sh start`/`wait` sets it to the URL under test
+  (`PUT /rest/api/2/settings/baseUrl` with the **raw** URL as the body: a JSON string answers 400 "The specified URL is
+  not valid."), and `smoke.py` fails first when they differ.
 - Confluence gets the base URL `http://<server>:<port>/confluence` from AMPS when AMPS creates its home, and AMPS's
-  `server` defaults to the machine's host name (not `localhost`, whatever the SDK's help says): the page would load
-  every WADL from another origin. `product.sh` passes `--server localhost`. A home created without it keeps the host
-  name: `product.sh` then stops with an error, and deleting the work directory fixes it.
+  `server` defaults to the machine's host name (not `localhost`, whatever the SDK's help says): those URLs would name
+  another origin than the one under test. `product.sh` passes `--server localhost`. A home created without it keeps the
+  host name: `product.sh` then stops with an error, and deleting the work directory fixes it.
 - Jira 11 refuses an anonymous `/rest/api/2/serverInfo` (an empty error object), so the scripts read the version and
   the base URL from the application links manifest (`/rest/applinks/1.0/manifest`), which Jira and Confluence serve
   anonymously.

@@ -103,9 +103,11 @@ product_version() {
         | sed -n 's/.*"version" *: *"\([^"]*\)".*/\1/p'
 }
 
-# The REST API Browser builds the WADL URLs of its page from the base URL, so with another base URL the page would load
-# them from another instance (or none). AMPS's Jira test data has the base URL http://localhost:2990/jira whatever the
-# port; Confluence gets http://<AMPS's server>:<port>/confluence, and launch passes --server localhost.
+# The REST API Browser's pages call the product relative to themselves, whatever the base URL. The URLs it hands out for
+# use outside a page (in llms.txt, in its OpenAPI document, in the MCP prompts and on the admin page) start with the
+# base URL, so with another base URL they would lead to another instance (or none). AMPS's Jira test data has the base
+# URL http://localhost:2990/jira whatever the port; Confluence gets http://<AMPS's server>:<port>/confluence, and launch
+# passes --server localhost.
 fix_base_url() {
     local auth="${RAB_USER:-admin}:${RAB_PASSWORD:-admin}" cur code
     cur="$(curl -s -m 10 -H 'Accept: application/json' "$BASE_URL/rest/applinks/1.0/manifest" \
