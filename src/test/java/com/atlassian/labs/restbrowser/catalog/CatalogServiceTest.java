@@ -330,6 +330,33 @@ public class CatalogServiceTest {
     }
 
     @Test
+    public void aRoundThatFailedWhilePublishingIsPublishedByItsRetry() throws Exception {
+        service.destroy();
+        AtomicBoolean failPublish = new AtomicBoolean();
+        AtomicInteger publishFailures = new AtomicInteger();
+        service = new CatalogService(discovery, List.of(source), new ProductAdapter("jira", () -> null), null, () -> {
+            if (Thread.currentThread().getName().startsWith("rest-api-browser-catalog") && failPublish.getAndSet(false)) {
+                publishFailures.incrementAndGet();
+                throw new IllegalStateException("simulated failure while publishing");
+            }
+            return "1.0.0";
+        });
+        service.setTimingForTests(10, 0, new long[]{20, 20}, 60_000L);
+        service.afterPropertiesSet();
+        service.current(null);
+        await(() -> service.current(null).complete());
+        assertEquals(3, service.current(null).modules().size());
+
+        discovery.modules = List.of(module("a", "plugin.a"), module("b", "plugin.b"));   // plugin.c is disabled
+        failPublish.set(true);
+        service.onPluginDisabled(disabledEvent("plugin.c"));
+        await(() -> publishFailures.get() == 1);
+        // the retry has no module to read; it must still publish the catalog without c
+        await(() -> service.current(null).complete() && service.current(null).modules().size() == 2);
+        assertEquals(4, countOps(service.current(null)));
+    }
+
+    @Test
     public void buildRetriesAfterDiscoveryFailureAndPublishesCompleteErrorSnapshotWhenExhausted() throws Exception {
         service.destroy();
         AtomicInteger discoverCalls = new AtomicInteger();

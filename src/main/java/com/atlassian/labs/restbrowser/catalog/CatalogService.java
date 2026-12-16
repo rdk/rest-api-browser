@@ -98,6 +98,12 @@ public class CatalogService implements InitializingBean, DisposableBean {
     private final Map<String, Long> notStartable = new ConcurrentHashMap<>();
     private final Set<String> stalePlugins = new HashSet<>();
     private boolean rebuildAll;
+    /**
+     * A round changed what the catalog holds (a module gone, a module read) and has not published its last snapshot
+     * yet; only touched by the build thread. It outlives a round that fails, so that the retry publishes even when it
+     * finds nothing to read.
+     */
+    private boolean publishOwed;
     private final AtomicInteger consecutiveBuildFailures = new AtomicInteger();
 
     private volatile ScheduledExecutorService buildThread;
@@ -630,6 +636,7 @@ public class CatalogService implements InitializingBean, DisposableBean {
      * Takes the work queued so far, then builds it. The work is taken before the modules are discovered, so a plugin
      * event that comes in meanwhile is built by the next round from a fresh discovery. A build that fails puts the work
      * it took back for the retry: otherwise the retry would find nothing to do and publish stale modules as complete.
+     * What a failed round had already done and not published (a removed module dropped) is kept by {@link #publishOwed}.
      */
     private void buildOnce() {
         Set<String> stale;
@@ -667,7 +674,7 @@ public class CatalogService implements InitializingBean, DisposableBean {
     private void buildOnce(Set<String> stale, boolean all, List<String> left, boolean[] planned) {
         List<RestModule> modules = discovery.discover();
         CatalogSnapshot curSnap = current.get();
-        boolean changed = all || curSnap == null || !curSnap.complete();
+        boolean changed = all || curSnap == null || !curSnap.complete() || publishOwed;
         Set<String> present = new HashSet<>(modules.size() * 2);
         for (RestModule m : modules) {
             present.add(m.id());
@@ -691,6 +698,7 @@ public class CatalogService implements InitializingBean, DisposableBean {
         if (todo.isEmpty() && !changed) {
             return;
         }
+        publishOwed = true;
         long lastPublish = System.currentTimeMillis();
         int done = modules.size() - todo.size();
         if (!todo.isEmpty()) {
@@ -717,6 +725,7 @@ public class CatalogService implements InitializingBean, DisposableBean {
             return;
         }
         publishDone(modules);
+        publishOwed = false;
     }
 
     private void publishBuildFailure(Throwable failure) {
