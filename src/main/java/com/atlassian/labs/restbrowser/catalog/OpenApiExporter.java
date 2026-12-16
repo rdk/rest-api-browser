@@ -8,6 +8,7 @@ import com.atlassian.labs.restbrowser.catalog.OperationSource.OperationSchemas;
 import com.atlassian.labs.restbrowser.json.Json;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -209,7 +210,8 @@ public final class OpenApiExporter {
         Set<String> operationIds = new HashSet<>();
         j.name("paths").beginObject();
         for (Map.Entry<String, List<Operation>> entry : byPath.entrySet()) {
-            j.name(pathKey.get(entry.getKey())).beginObject();
+            String path = pathKey.get(entry.getKey());
+            j.name(path).beginObject();
             Map<String, List<Operation>> byMethod = new LinkedHashMap<>();
             for (Operation op : entry.getValue()) {
                 byMethod.computeIfAbsent(op.spec().method().toLowerCase(Locale.ROOT), k -> new ArrayList<>()).add(op);
@@ -219,7 +221,7 @@ public final class OpenApiExporter {
                 // OpenAPI has room for one operation per method and path: the others (told apart by media type or a
                 // template's regex) are named in x-other-handlers instead of being dropped without a word
                 writeModuleOperation(j, me.getKey(), first, schemas.get(first.key()), uniqueId(operationIds, first.key()),
-                        me.getValue().subList(1, me.getValue().size()));
+                        me.getValue().subList(1, me.getValue().size()), path, CatalogQuery.fullPath(mod, first.spec()));
             }
             j.endObject();
         }
@@ -235,9 +237,27 @@ public final class OpenApiExporter {
         return id;
     }
 
+    /**
+     * What the path entry calls each variable of an operation's own template, by position: the entry is named after
+     * the first operation of its path, and another one may call the same variables otherwise.
+     */
+    static Map<String, String> pathEntryNames(String pathEntry, String ownFullPath) {
+        List<String> entryNames = PathTemplate.names(pathEntry);
+        List<String> ownNames = PathTemplate.names(ownFullPath);
+        Map<String, String> out = new HashMap<>();
+        if (entryNames.size() == ownNames.size()) {
+            for (int i = 0; i < ownNames.size(); i++) {
+                out.putIfAbsent(ownNames.get(i), entryNames.get(i));
+            }
+        }
+        return out;
+    }
+
     private static void writeModuleOperation(Json j, String httpMethod, Operation op, OperationSchemas schemas,
-                                             String operationId, List<Operation> others) {
+                                             String operationId, List<Operation> others,
+                                             String pathEntry, String ownFullPath) {
         OperationSpec spec = op.spec();
+        Map<String, String> entryNames = pathEntryNames(pathEntry, ownFullPath);
         j.name(httpMethod).beginObject()
                 .field("operationId", operationId)
                 .optional("summary", spec.summary())
@@ -249,7 +269,8 @@ public final class OpenApiExporter {
                 .optional("x-access", spec.access())
                 .optional("x-body-java-type", spec.bodyJavaType())
                 .optional("x-return-java-type", spec.returnJavaType());
-        if (!PathTemplate.withoutRegex(spec.path()).equals(spec.path())) {
+        // the operation's own template, when the path entry is not it: a regex dropped, or variables named otherwise
+        if (!pathEntry.equals("/" + ownFullPath)) {
             j.field("x-jaxrs-path", spec.path());
         }
         if (!others.isEmpty()) {
@@ -278,7 +299,7 @@ public final class OpenApiExporter {
             for (Param p : nonBodyParams) {
                 String in = normalizeParamIn(p.in());
                 j.beginObject()
-                        .field("name", p.name())
+                        .field("name", "path".equals(in) ? entryNames.getOrDefault(p.name(), p.name()) : p.name())
                         .field("in", in)
                         .field("required", "path".equals(in) || p.required())
                         .optional("description", p.description());

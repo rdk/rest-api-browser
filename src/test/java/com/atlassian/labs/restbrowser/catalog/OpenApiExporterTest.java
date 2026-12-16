@@ -149,6 +149,50 @@ public class OpenApiExporterTest {
         assertEquals("string", OpenApiExporter.mapOpenApiType("Point", "string"));
     }
 
+    /**
+     * OpenAPI has one entry per path, whatever each handler calls its variables. A path parameter the entry's template
+     * does not name is not a parameter of that path, so each one is written under the name the entry uses for its
+     * place, and the handler's own template says what it was called.
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    public void moduleSpecNamesPathParametersAsThePathEntryDoes() {
+        ModuleEntry m = CatalogTestSupport.module("demo", "demo/1", State.ok, "1.0");
+        CatalogSnapshot snap = CatalogTestSupport.snapshot(List.of(m), List.of(
+                op("demo:GET:item/{}/part/{}", "GET", "item/{id}/part/{no}", null, null,
+                        new Param("id", "path", "long", true, null, List.of(), false),
+                        new Param("no", "path", "int", true, null, List.of(), false)),
+                op("demo:DELETE:item/{}/part/{}", "DELETE", "item/{key}/part/{id}", null, null,
+                        new Param("id", "path", "int", true, null, List.of(), false),
+                        new Param("key", "path", "String", true, null, List.of(), false),
+                        new Param("key", "query", "String", false, null, List.of(), false)),
+                op("demo:GET:plain/{}", "GET", "plain/{id}", null, null,
+                        new Param("id", "path", "long", true, null, List.of(), false))), true, "1");
+        Map<String, Object> paths = (Map<String, Object>) JsonParser.parseObject(
+                OpenApiExporter.moduleSpecJson(snap, "demo", "/jira", false, 2, null)).get("paths");
+        // the entry is named after the first handler of the path: operations come sorted by key, DELETE before GET
+        assertEquals(List.of("/demo/1/item/{key}/part/{id}", "/demo/1/plain/{id}"), List.copyOf(paths.keySet()));
+        Map<String, Object> item = (Map<String, Object>) paths.get("/demo/1/item/{key}/part/{id}");
+
+        Map<String, Object> delete = (Map<String, Object>) item.get("delete");
+        assertEquals(List.of("path:id", "path:key", "query:key"), parameterNames(delete));
+        assertNull(delete.get("x-jaxrs-path"));
+
+        Map<String, Object> get = (Map<String, Object>) item.get("get");
+        assertEquals(List.of("path:key", "path:id"), parameterNames(get));   // its {id} is the entry's {key}, its {no} the {id}
+        assertEquals("item/{id}/part/{no}", get.get("x-jaxrs-path"));
+
+        Map<String, Object> plain = (Map<String, Object>) ((Map<String, Object>) paths.get("/demo/1/plain/{id}")).get("get");
+        assertEquals(List.of("path:id"), parameterNames(plain));
+        assertNull(plain.get("x-jaxrs-path"));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<String> parameterNames(Map<String, Object> operation) {
+        return ((List<Map<String, Object>>) operation.get("parameters")).stream()
+                .map(p -> p.get("in") + ":" + p.get("name")).toList();
+    }
+
     @Test
     @SuppressWarnings("unchecked")
     public void moduleSpecExportsPathsParamsFormBodiesAndHandlesUnknownModule() {
