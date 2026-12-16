@@ -54,6 +54,20 @@ public class PathTemplateTest {
         assertEquals(Map.of("a", "z", "b", "r", "c", "s t/u"), m.params());           // a later variable of the same name wins
     }
 
+    /**
+     * A segment of several variables is matched with one group per variable, and a segment that does not match tries
+     * every way to split it: 5 s for these 400 characters and four variables, and sixteen times as long for twice as
+     * many. The match stops after a budget of steps and counts as none.
+     */
+    @Test(timeout = 60_000)
+    public void aSegmentOfSeveralVariablesGivesUpOnALongSegmentThatDoesNotMatch() {
+        assertEquals(Map.of("a", "1", "b", "2", "c", "3", "d", "4"), match("{a}-{b}-{c}-{d}.json", "1-2-3-4.json"));
+        long t = System.nanoTime();
+        assertNull(match("{a}-{b}-{c}-{d}.json", "-".repeat(400)));
+        long ms = (System.nanoTime() - t) / 1_000_000;
+        assertTrue("took " + ms + " ms", ms < 1_000);
+    }
+
     @Test
     public void matchesUrlsAgainstTemplatesTheWayJerseyDoes() {
         assertEquals(Map.of("key", "ABC-1"), match("issue/{key: [^/]+}", "issue/ABC-1"));

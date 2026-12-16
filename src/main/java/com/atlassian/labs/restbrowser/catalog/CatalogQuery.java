@@ -650,7 +650,7 @@ public final class CatalogQuery {
         }
         rx.append('$');
         try {
-            Matcher m = Pattern.compile(rx.toString()).matcher(decoded);
+            Matcher m = Pattern.compile(rx.toString()).matcher(new BudgetedChars(decoded, REGEX_STEP_BUDGET));
             if (!m.matches()) {
                 return null;
             }
@@ -660,6 +660,8 @@ public final class CatalogQuery {
             return 6;
         } catch (PatternSyntaxException e) {
             return null;
+        } catch (BudgetedChars.Exhausted e) {
+            return null;   // a long segment that every split of n variables was tried on: no match
         }
     }
 
