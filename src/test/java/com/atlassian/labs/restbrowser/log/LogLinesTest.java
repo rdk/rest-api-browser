@@ -126,10 +126,15 @@ public class LogLinesTest {
         assertEquals("compass=north", LogLines.redact("compass=north"));
     }
 
+    /**
+     * The longest text redact() is given is one entry, MAX_ENTRY_CHARS: the quadratic rule took 55 s for such a run of
+     * dots, this one about 0.1 s. A longer input would only measure the machine (400,000 characters took 1.2 s on a
+     * desktop and more on a CI runner).
+     */
     @Test(timeout = 5_000)
     public void redactsLongRunsOfDotsAndDashesInLinearTime() {
-        String dots = "a.".repeat(200_000);
-        String dashes = "x-".repeat(200_000) + "token=abc";
+        String dots = "a.".repeat(LogLines.MAX_ENTRY_CHARS / 2);
+        String dashes = "x-".repeat(LogLines.MAX_ENTRY_CHARS / 2) + "token=abc";
         long t = System.nanoTime();
         assertEquals(dots, LogLines.redact(dots));
         assertTrue(LogLines.redact(dashes).endsWith("token=(hidden)"));
