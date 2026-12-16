@@ -16,6 +16,7 @@ import http.client
 import http.cookiejar
 import json
 import os
+import re
 import ssl
 import sys
 import time
@@ -32,6 +33,8 @@ DEFAULT_MAX_CHARS = 6000
 # Limits of POST /code/batch (CodeResource.MAX_BATCH_BODY_BYTES; the service answers 10 items at most).
 BATCH_MAX_ITEMS = 10
 BATCH_MAX_BODY_BYTES = 16384
+# Characters of an error answer's text, and of its suggestions, that an error message shows.
+ERROR_TEXT_LIMIT = 600
 
 
 class RabError(RuntimeError):
@@ -43,12 +46,14 @@ class RabError(RuntimeError):
         code: str = "",
         detail: str = "",
         hint: str = "",
+        suggestions: Optional[List[str]] = None,
     ) -> None:
         super().__init__(message)
         self.status = status
         self.code = code
         self.detail = detail
         self.hint = hint
+        self.suggestions = list(suggestions or [])  # all of them; the message may show only the first
 
 
 def _qs(params: Dict[str, Any]) -> str:
@@ -153,6 +158,44 @@ def _is_html(hdrs: Dict[str, str], text: str) -> bool:
     if ctype in ("text/html", "application/xhtml+xml"):
         return True
     return text[:256].lstrip("\ufeff \t\r\n").lower().startswith(("<!doctype html", "<html"))
+
+
+def _markdown_error(text: str) -> Optional[Tuple[str, str, List[str], str]]:
+    """(code, hint, suggestions, what else it says) of an error the server wrote as Markdown, None for other text.
+
+    AgentMarkdown.renderErrorJson writes **Error**: `code`, then **Hint**: and a **Suggestions**: list when the
+    error has them (a decompilerFallback is not written: the hint names the other decompiler).
+    """
+    body = text.strip()
+    first = re.match(r"\*\*Error\*\*: `([^`\n]*)`[ \t]*(?:\n|$)", body)
+    if not first:
+        return None
+    rest, suggestions = body[first.end():], []
+    listed = re.search(r"(?:^|\n)\*\*Suggestions\*\*:\n((?:- `[^\n]*`(?:\n|$))+)$", rest)
+    if listed:
+        suggestions = re.findall(r"(?m)^- `(.*)`$", listed.group(1))
+        rest = rest[: listed.start()]
+    rest, hint = rest.strip(), ""
+    if rest.startswith("**Hint**: "):
+        hint, rest = " ".join(rest[len("**Hint**: "):].split()), ""
+    return first.group(1), hint, suggestions, rest
+
+
+def _cut(text: str, limit: int) -> str:
+    return text if len(text) <= limit else f"{text[:limit]}... (+{len(text) - limit} characters)"
+
+
+def _short_list(items: List[str], limit: int = ERROR_TEXT_LIMIT) -> str:
+    """The items as far as they fit in `limit` characters (the first always), then how many are left out."""
+    shown: List[str] = []
+    size = 0
+    for item in items:
+        size += len(item) + 2
+        if shown and size > limit:
+            break
+        shown.append(item)
+    left_out = len(items) - len(shown)
+    return ", ".join(shown) + (f" (+{left_out} more)" if left_out else "")
 
 
 class RabClient:
@@ -349,25 +392,42 @@ class RabClient:
 
     @staticmethod
     def _raise_error(status: int, text: str) -> None:
-        code, detail, hint = "", "", ""
+        """The error of a 4xx or 5xx, with what the server says about it: its code, its hint, its suggestions
+        (the methods of a class for method-not-found) and the other decompiler to try. The server writes an error
+        as JSON, or as Markdown where Markdown was asked for; any other text is the product's or a proxy's."""
+        code, detail, hint, fallback = "", "", "", ""
+        suggestions: List[str] = []
         try:
             payload = json.loads(text)
-            if isinstance(payload, dict):
-                code = str(payload.get("error") or "")
-                detail = str(payload.get("detail") or payload.get("message") or "")
-                hint = str(payload.get("hint") or "")
         except ValueError:
-            pass
+            payload = None
+        if isinstance(payload, dict):
+            code = str(payload.get("error") or "")
+            detail = str(payload.get("detail") or payload.get("message") or "")
+            hint = str(payload.get("hint") or "")
+            if isinstance(payload.get("suggestions"), list):
+                suggestions = [str(s) for s in payload["suggestions"]]
+            fallback = str(payload.get("decompilerFallback") or "")
+        else:
+            written = _markdown_error(text)
+            if written:
+                code, hint, suggestions, detail = written
+                detail = _cut(detail, ERROR_TEXT_LIMIT)
         msg = f"HTTP {status}"
         if code:
             msg += f" {code}"
         if detail:
             msg += f": {detail}"
         elif not code and text.strip():
-            msg += f": {text.strip()[:160]}"
+            # markup is of no use to the reader: an HTML error page stays short
+            msg += ": " + _cut(text.strip(), 160 if _is_html({}, text) else ERROR_TEXT_LIMIT)
         if hint:
             msg += f" (hint: {hint})"
-        raise RabError(msg, status=status, code=code, detail=detail, hint=hint)
+        if suggestions:
+            msg += " suggestions: " + _short_list(suggestions)
+        if fallback:
+            msg += f" (try --decompiler {fallback})"
+        raise RabError(msg, status=status, code=code, detail=detail, hint=hint, suggestions=suggestions)
 
     # ---------- high-level workflows ----------
 

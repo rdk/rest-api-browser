@@ -3,6 +3,7 @@ import http.server
 import io
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -906,6 +907,100 @@ class RabClientTests(unittest.TestCase):
         self.assertIn("accepted", out)
         sent = json.loads(RecordingHandler.requests[0]["body"])
         self.assertEqual(sent, {"jsonrpc": "2.0", "method": "notifications/initialized"})
+
+    METHOD_HINT = ("Class com.example.Foo declares no method frob; suggestions lists the methods it declares "
+                   "(a constructor by the class's simple name).")
+    TIMEOUT_HINT = ("The decompiler had no result within 45 s and was stopped. Try decompiler=cfr, or /code/class "
+                    "for the outline.")
+
+    @staticmethod
+    def _markdown_error(error: dict) -> str:
+        """An error answer as the server's AgentMarkdown.renderErrorJson writes it for format=markdown."""
+        md = f"**Error**: `{error['error']}`"
+        if error.get("hint"):
+            md += f"\n\n**Hint**: {error['hint']}"
+        if error.get("suggestions"):
+            md += "\n\n**Suggestions**:\n" + "".join(f"- `{s}`\n" for s in error["suggestions"])
+        return md
+
+    def test_method_not_found_names_the_methods_the_class_declares(self) -> None:
+        error = {"error": "method-not-found", "hint": self.METHOD_HINT, "suggestions": ["Foo", "getBar", "setBar"]}
+        said = "HTTP 404 method-not-found (hint: " + self.METHOD_HINT + ") suggestions: Foo, getBar, setBar"
+        argv = ["source", "--class", "com.example.Foo", "--method", "frob", "--scope", "method"]
+        answers = {"json": (404, "application/json", json.dumps(error), {}),
+                   "markdown": (404, "text/markdown;charset=UTF-8", self._markdown_error(error), {})}
+        for mode, answer in answers.items():
+            with self.subTest(mode=mode):
+                rc, out, err = self._cli((["--json"] if mode == "json" else []) + argv, answer)
+                self.assertEqual((rc, out, err), (1, "", f"rab error: {said}\n"))
+                self.assertIn(f"format={mode}", RecordingHandler.requests[0]["path"])
+
+                RecordingHandler.next_response = answer
+                with self.assertRaises(rab.RabError) as ctx:
+                    rab.RabClient(self.base_url, token="t").source(
+                        class_name="com.example.Foo", method="frob", scope="method", as_json=mode == "json")
+                exc = ctx.exception
+                self.assertEqual((exc.status, exc.code, exc.hint), (404, "method-not-found", self.METHOD_HINT))
+                self.assertEqual(exc.suggestions, ["Foo", "getBar", "setBar"])
+
+    def test_a_failed_decompile_names_the_other_decompiler_to_try(self) -> None:
+        timeout = {"error": "decompile-timeout", "hint": self.TIMEOUT_HINT, "decompilerFallback": "cfr"}
+        rc, _, err = self._cli(["--json", "source", "--class", "com.example.Foo"],
+                               (503, "application/json", json.dumps(timeout), {}))
+        self.assertEqual((rc, err), (
+            1, f"rab error: HTTP 503 decompile-timeout (hint: {self.TIMEOUT_HINT}) (try --decompiler cfr)\n"))
+
+        # asked with --decompiler cfr, the other one is Vineflower; format=text answers an error as JSON too
+        empty = {"error": "decompile-empty", "warnings": ["no source for Foo"], "decompilerFallback": "vineflower",
+                 "hint": "The class was read, but the decompiler produced no source. Try decompiler=vineflower."}
+        rc, _, err = self._cli(["source", "--class", "com.example.Foo", "--decompiler", "cfr", "--text"],
+                               (500, "application/json", json.dumps(empty), {}))
+        self.assertEqual((rc, err), (
+            1, f"rab error: HTTP 500 decompile-empty (hint: {empty['hint']}) (try --decompiler vineflower)\n"))
+
+        # the Markdown form has no decompilerFallback: its hint names the other decompiler, and is not cut
+        rc, _, err = self._cli(["source", "--class", "com.example.Foo"],
+                               (503, "text/markdown;charset=UTF-8", self._markdown_error(timeout), {}))
+        self.assertEqual((rc, err), (1, f"rab error: HTTP 503 decompile-timeout (hint: {self.TIMEOUT_HINT})\n"))
+
+        busy = {"error": "decompile-busy", "hint": "Other decompiles hold every slot; try again shortly."}
+        rc, _, err = self._cli(["operation", "jira:GET /x"], (503, "text/markdown", self._markdown_error(busy), {}))
+        self.assertEqual((rc, err), (1, f"rab error: HTTP 503 decompile-busy (hint: {busy['hint']})\n"))
+
+    def test_a_long_list_of_suggestions_is_cut_and_says_how_many_are_left_out(self) -> None:
+        names = [f"getProperty{i:02d}OfTheIssue" for i in range(50)]  # the server sends at most 50 method names
+        error = {"error": "method-not-found", "hint": "No such method.", "suggestions": names}
+        for answer in ((404, "application/json", json.dumps(error), {}),
+                       (404, "text/markdown", self._markdown_error(error), {})):
+            RecordingHandler.next_response = answer
+            with self.assertRaises(rab.RabError) as ctx:
+                rab.RabClient(self.base_url, token="t").source(class_name="com.example.Foo", as_json="json" in answer[1])
+            self.assertEqual(ctx.exception.suggestions, names, "the exception has them all")
+            text = str(ctx.exception)
+            shown = text.split(" suggestions: ", 1)[1]
+            self.assertRegex(shown, r"^getProperty00OfTheIssue, getProperty01OfTheIssue, .* \(\+\d+ more\)$")
+            left_out = int(re.search(r"\(\+(\d+) more\)$", shown).group(1))
+            self.assertEqual(shown.count("getProperty") + left_out, 50)
+            self.assertTrue(10 <= shown.count("getProperty") < 50 and len(text) < 800, text)
+
+    def test_an_error_that_is_not_the_plugins_is_shown_up_to_600_characters(self) -> None:
+        said = "The request could not be handled. " + "x" * 400 + " END"
+        rc, _, err = self._cli(["catalog"], (502, "text/plain", said, {}))
+        self.assertEqual((rc, err), (1, f"rab error: HTTP 502: {said}\n"))
+
+        rc, _, err = self._cli(["catalog"], (502, "text/plain", "y" * 2000, {}))
+        self.assertEqual((rc, err), (1, "rab error: HTTP 502: " + "y" * 600 + "... (+1400 characters)\n"))
+
+        # Markdown that starts as the plugin's error and goes on otherwise: the code is taken, the rest is shown
+        rc, _, err = self._cli(["catalog"], (500, "text/markdown", "**Error**: `catalog-failed`\n\nSee the log.", {}))
+        self.assertEqual((rc, err), (1, "rab error: HTTP 500 catalog-failed: See the log.\n"))
+
+        # markup is of no use to the reader: an HTML error page stays short
+        page = "<!DOCTYPE html><html><head><title>Bad Gateway</title></head><body>" + "<p>z</p>" * 200 + "</body></html>"
+        rc, _, err = self._cli(["catalog"], (502, "text/html", page, {}))
+        self.assertEqual(rc, 1)
+        self.assertIn("<title>Bad Gateway</title>", err)
+        self.assertLess(len(err), 260)
 
 
 if __name__ == "__main__":
