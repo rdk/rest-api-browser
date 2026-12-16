@@ -97,7 +97,8 @@ public final class LogLines {
 
     /**
      * The entries of a run of lines; lines before the first timestamp make an entry of their own, without a time. An
-     * entry keeps at most {@link #MAX_ENTRY_CHARS} characters (its first line included) and says what it left out.
+     * entry keeps at most {@link #MAX_ENTRY_CHARS} characters (its first line included): it ends before the first line
+     * that does not fit, and says how many lines it left out.
      */
     public static List<Entry> group(List<String> lines, long[] starts, ZoneId zone) {
         List<Entry> out = new ArrayList<>();
@@ -125,10 +126,10 @@ public final class LogLines {
                 level = "";
                 time = -1;
                 offset = starts[i];
-            } else if (text.length() + 1 + line.length() <= MAX_ENTRY_CHARS) {
+            } else if (cutLines == 0 && text.length() + 1 + line.length() <= MAX_ENTRY_CHARS) {
                 text.append('\n').append(line);
             } else {
-                cutLines++;
+                cutLines++;   // and every line after the first one left out: the note says the entry ends here
             }
         }
         if (text != null) {

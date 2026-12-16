@@ -189,6 +189,17 @@ public class LogLinesTest {
     }
 
     @Test
+    public void leavesOutEveryLineAfterTheFirstOneThatDidNotFit() {
+        String head = "2026-12-10 14:33:44,123 ERROR [main] failed";
+        String first = "\tat first.Frame(A.java:1) " + "x".repeat(LogLines.MAX_ENTRY_CHARS - 200);
+        List<String> lines = List.of(head, first, "\tat second.Frame(B.java:2) " + "y".repeat(400),
+                "\tat third.Frame(C.java:3)", "Caused by: java.lang.IllegalStateException: the real cause");
+        List<LogLines.Entry> entries = LogLines.group(lines, starts(5), ZoneOffset.UTC);
+        assertEquals(1, entries.size());
+        assertEquals(head + "\n" + first + "\n… (3 more lines not shown)", entries.get(0).text());
+    }
+
+    @Test
     public void capsAnEntrysFirstLineAndSaysWhatItLeftOut() {
         String head = "2026-12-10 14:33:44,123 INFO [main] " + "x".repeat(LogLines.MAX_ENTRY_CHARS);
         List<String> lines = List.of(head, "\tat a.b(C.java:1)", "\tat a.b(C.java:2)");
