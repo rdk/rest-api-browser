@@ -140,6 +140,23 @@ def is_wadl(body):
     return bool(re.search(r'<(?:[\w-]+:)?application[\s>]', body or ''))
 
 
+def wadls_not_served(j, wadls):
+    """(['<path under the base URL> -> <status>'] of the WADLs that are not served, how many of them lack txw2).
+
+    The classic page names its WADLs relative to itself, with the context path (/jira/rest/api/2/application.wadl),
+    as its base URL is; earlier versions named them by the product's base URL. Either is asked for where the browser
+    asks: resolved against the URL under test.
+    """
+    bad, no_txw2 = [], 0
+    for w in wadls:
+        full = urllib.parse.urljoin(j.url + '/', w)
+        s, body, h = j.call('GET', full, headers={'Accept': 'application/xml'}, timeout=60)
+        if s != 200 or not is_wadl(body):
+            bad.append('%s -> %s' % (full[len(j.url):] if full.startswith(j.url + '/') else full, s))
+            no_txw2 += 'com/sun/xml/txw2/' in body
+    return bad, no_txw2
+
+
 def bundled_file(jar, name):
     """A text file of the plugin jar (or of src/main/resources without a jar), None when neither has it."""
     try:
@@ -622,12 +639,7 @@ def main():
     # ---- the WADLs the page loads in the browser: the sidebar is built from them. The page itself leaves out Crowd's
     # usermanagement and appmanagement modules (rest_resources_service.js: they need application credentials)
     loaded = [w for w in services if not re.search(r'usermanagement|appmanagement', w)]
-    bad, no_txw2 = [], 0
-    for w in loaded:
-        s, body, h = j.call('GET', w, headers={'Accept': 'application/xml'}, timeout=60)
-        if s != 200 or not is_wadl(body):
-            bad.append('%s -> %s' % (w.replace(j.url, ''), s))
-            no_txw2 += 'com/sun/xml/txw2/' in body
+    bad, no_txw2 = wadls_not_served(j, loaded)
     ok = len(loaded) - len(bad)
     print('WADLs served: %d of the %d the page loads (%d left out like the page does)'
           % (ok, len(loaded), len(services) - len(loaded)))

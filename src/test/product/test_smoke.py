@@ -1,8 +1,10 @@
 import contextlib
+import http.server
 import io
 import json
 import os
 import sys
+import threading
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -142,6 +144,51 @@ class CodeApiChecksTest(unittest.TestCase):
         self.assertEqual(self.run_checks(context=(400, '{"error":"invalid-json"}'))[1], [True, False])
         self.assertEqual(self.run_checks(context=(400, '{"error":"invalid-field","hint":"expected string for op"}'))[1],
                          [True, False])
+
+
+class StubProduct(http.server.BaseHTTPRequestHandler):
+    """Serves a WADL at each path of `wadls` and answers 404 for any other; `seen` has the paths asked for."""
+    wadls, seen = (), []
+
+    def log_message(self, format, *args):  # noqa: A002
+        return
+
+    def do_GET(self):
+        StubProduct.seen.append(self.path)
+        served = self.path in StubProduct.wadls
+        raw = b'<ns2:application xmlns:ns2="http://wadl.dev.java.net/2009/02"/>' if served else b'<html>Not Found</html>'
+        self.send_response(200 if served else 404)
+        self.send_header('Content-Length', str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+
+class WadlsOfThePageTest(unittest.TestCase):
+    """The classic page names its WADLs relative to itself, as its base URL is: /jira/rest/api/2/application.wadl."""
+
+    def setUp(self):
+        StubProduct.wadls, StubProduct.seen = ('/jira/rest/api/2/application.wadl',), []
+        self.server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), StubProduct)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.j = smoke.Instance('http://127.0.0.1:%d/jira' % self.server.server_port, 'admin', 'admin')
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+    def test_a_wadl_url_relative_to_the_page_is_asked_for_where_the_browser_asks(self):
+        self.assertEqual(smoke.wadls_not_served(self.j, ['/jira/rest/api/2/application.wadl']), ([], 0))
+        self.assertEqual(StubProduct.seen, ['/jira/rest/api/2/application.wadl'])
+
+    def test_a_wadl_url_with_the_base_url_as_before_is_asked_for_as_it_is(self):
+        self.assertEqual(smoke.wadls_not_served(self.j, [self.j.url + '/rest/api/2/application.wadl']), ([], 0))
+        self.assertEqual(StubProduct.seen, ['/jira/rest/api/2/application.wadl'])
+
+    def test_a_wadl_that_is_not_served_is_named_by_its_path_under_the_base_url(self):
+        # main() looks for the core API among them by that path: P['core'] + '/application.wadl'
+        for wadl in ('/jira/rest/gone/1/application.wadl', self.j.url + '/rest/gone/1/application.wadl'):
+            self.assertEqual(smoke.wadls_not_served(self.j, [wadl, '/jira/rest/api/2/application.wadl']),
+                             (['/rest/gone/1/application.wadl -> 404'], 0))
 
 
 if __name__ == '__main__':
