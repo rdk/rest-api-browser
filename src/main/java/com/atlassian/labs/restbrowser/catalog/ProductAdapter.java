@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Properties;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
@@ -30,6 +31,9 @@ public class ProductAdapter {
     private final List<Pattern> excluded;
     private final Supplier<PluginMetadataManager> metadata;
     private volatile boolean metadataUnavailable;
+    /** How many plugins in a row the manager failed for; an answer starts the count again. */
+    private final AtomicInteger metadataFailures = new AtomicInteger();
+    private static final int MAX_METADATA_FAILURES = 3;
 
     public ProductAdapter(ApplicationProperties applicationProperties, Supplier<PluginMetadataManager> metadata) {
         this(platformId(applicationProperties), metadata);
@@ -53,17 +57,22 @@ public class ProductAdapter {
         PluginMetadataManager pmm = metadataOrNull();
         if (pmm != null) {
             try {
-                if (pmm.isUserInstalled(plugin)) {
-                    return "user";
-                }
-                return pmm.isSystemProvided(plugin) ? "product" : "bundled";
+                String origin = pmm.isUserInstalled(plugin) ? "user" : pmm.isSystemProvided(plugin) ? "product" : "bundled";
+                metadataFailures.set(0);
+                return origin;
             } catch (LinkageError e) {
                 // the manager's API is not there in this product version: it will not be for the next plugin either
                 metadataUnavailable = true;
                 LOGGER.debug("PluginMetadataManager is not available; using the plugins' own flags", e);
             } catch (RuntimeException e) {
-                // one plugin's failure says nothing about the next one
-                LOGGER.debug("PluginMetadataManager failed for {}; using its own flags", plugin.getKey(), e);
+                // one plugin's failure says nothing about the next one, unless it says the service is not there (the
+                // optional import waits a second for it on every call) or the manager keeps failing
+                if (serviceIsMissing(e) || metadataFailures.incrementAndGet() >= MAX_METADATA_FAILURES) {
+                    metadataUnavailable = true;
+                    LOGGER.debug("PluginMetadataManager is not available; using the plugins' own flags", e);
+                } else {
+                    LOGGER.debug("PluginMetadataManager failed for {}; using its own flags", plugin.getKey(), e);
+                }
             }
         }
         if (!plugin.isBundledPlugin()) {
@@ -88,6 +97,20 @@ public class ProductAdapter {
             }
         }
         return "user".equals(origin) ? "app" : "internal";
+    }
+
+    /**
+     * Whether the failure is the OSGi importer's "no such service" ({@code ServiceUnavailableException}), itself or as
+     * a cause. By name: the class belongs to the product's Spring OSGi support, which this plugin does not compile against.
+     */
+    private static boolean serviceIsMissing(Throwable failure) {
+        Throwable t = failure;
+        for (int depth = 0; t != null && depth < 10; depth++, t = t.getCause()) {
+            if ("ServiceUnavailableException".equals(t.getClass().getSimpleName())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private PluginMetadataManager metadataOrNull() {

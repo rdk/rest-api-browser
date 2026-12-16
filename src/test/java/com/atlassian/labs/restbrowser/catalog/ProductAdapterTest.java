@@ -156,4 +156,47 @@ public class ProductAdapterTest {
         org.mockito.Mockito.verify(gone, org.mockito.Mockito.times(1))
                 .isUserInstalled(org.mockito.ArgumentMatchers.any());
     }
+
+    /** Named as the OSGi importer's exception: an optional service that nobody registered throws it after its timeout. */
+    private static final class ServiceUnavailableException extends RuntimeException {
+        ServiceUnavailableException() {
+            super("service matching filter=[(objectClass=...PluginMetadataManager)] unavailable");
+        }
+    }
+
+    @Test
+    public void aManagerWhoseServiceIsNotThereIsAskedOnce() {
+        for (RuntimeException failure : new RuntimeException[]{
+                new ServiceUnavailableException(),
+                new IllegalStateException("wrapped", new ServiceUnavailableException())}) {
+            PluginMetadataManager absent = mock(PluginMetadataManager.class);
+            when(absent.isUserInstalled(org.mockito.ArgumentMatchers.any())).thenThrow(failure);
+            ProductAdapter adapter = new ProductAdapter("jira", () -> absent);
+            assertEquals("bundled", adapter.origin(plugin(true, false)));
+            assertEquals("product", adapter.origin(plugin(true, true)));
+            assertEquals("user", adapter.origin(plugin(false, false)));
+            org.mockito.Mockito.verify(absent, org.mockito.Mockito.times(1))
+                    .isUserInstalled(org.mockito.ArgumentMatchers.any());
+        }
+    }
+
+    @Test
+    public void aManagerThatFailedThreeTimesInARowIsNotAskedAgain() {
+        PluginMetadataManager pmm = mock(PluginMetadataManager.class);
+        Plugin broken = plugin(true, false);
+        Plugin fine = plugin(false, false);   // flags say user, manager says product
+        when(pmm.isUserInstalled(broken)).thenThrow(new IllegalStateException("x"));
+        when(pmm.isSystemProvided(fine)).thenReturn(true);
+        ProductAdapter adapter = new ProductAdapter("jira", () -> pmm);
+        // two failures, an answer, two failures: never three in a row, so it is still asked
+        for (Plugin p : new Plugin[]{broken, broken, fine, broken, broken}) {
+            adapter.origin(p);
+        }
+        assertEquals("product", adapter.origin(fine));
+        for (int i = 0; i < 3; i++) {
+            assertEquals("bundled", adapter.origin(broken));
+        }
+        assertEquals("user", adapter.origin(fine));   // its own flags now
+        org.mockito.Mockito.verify(pmm, org.mockito.Mockito.times(7)).isUserInstalled(broken);
+    }
 }
