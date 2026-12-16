@@ -98,7 +98,7 @@ def main():
 
     def check(name, ok, detail=''):
         results.append((name, bool(ok)))
-        print('%s %s%s' % ('PASS' if ok else 'FAIL', name, '' if ok or not detail else ' -- %s' % detail))
+        print('%s %s%s' % ('PASS' if ok else 'FAIL', name, '' if ok or not detail else ' -- %s' % (detail,)))
         return bool(ok)
 
     pat_headers = {
