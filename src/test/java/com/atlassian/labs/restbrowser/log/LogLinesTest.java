@@ -126,6 +126,53 @@ public class LogLinesTest {
         assertEquals("compass=north", LogLines.redact("compass=north"));
     }
 
+    @Test
+    public void hidesASecretWhateverTheLengthOfItsNameAndAnAuthorizationValueOnTheNextLine() {
+        assertEquals("SPRING_DATASOURCE_HIKARI_DATA_SOURCE_PROPERTIES_CONNECTION_PASSWORD=(hidden)",
+                LogLines.redact("SPRING_DATASOURCE_HIKARI_DATA_SOURCE_PROPERTIES_CONNECTION_PASSWORD=hunter2"));
+        assertEquals("someVeryLongConfigurationPropertyNameForTheExternalServicePassword=(hidden)",
+                LogLines.redact("someVeryLongConfigurationPropertyNameForTheExternalServicePassword=hunter2"));
+        assertEquals("Authorization: (hidden)",
+                LogLines.redact("Authorization: Bearer\n\teyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhIn0.c2ln"));
+        assertEquals("Authorization: (hidden)", LogLines.redact("Authorization: Basic \r\n dXNlcjpwYXNzd29yZA=="));
+    }
+
+    @Test
+    public void hidesUrlPasswordsWithNoUserOrWithAnAtSignPgpKeysEscapedJsonAndJsonCookies() {
+        assertEquals("redis://:(hidden)@cache.example:6379/0", LogLines.redact("redis://:S3cretPw@cache.example:6379/0"));
+        assertEquals("jdbc:postgresql://jira:(hidden)@db.example/jira",
+                LogLines.redact("jdbc:postgresql://jira:p@ss@db.example/jira"));
+        assertEquals("ssh://git@bitbucket.example:7999/proj/repo.git",
+                LogLines.redact("ssh://git@bitbucket.example:7999/proj/repo.git"));
+        assertEquals("ftp://files.example:21/pub/readme@v2 http://h:80?to=a@b",
+                LogLines.redact("ftp://files.example:21/pub/readme@v2 http://h:80?to=a@b"));
+        String pgp = LogLines.redact("-----BEGIN PGP PRIVATE KEY BLOCK-----\nlQOYBF abc\n-----END PGP PRIVATE KEY BLOCK----- done");
+        assertFalse(pgp, pgp.contains("lQOYBF"));
+        assertTrue(pgp, pgp.endsWith("-----END PGP PRIVATE KEY BLOCK----- done"));
+        assertEquals("{\\\"Authorization\\\":(hidden)}",
+                LogLines.redact("{\\\"Authorization\\\":\\\"Basic dXNlcjpwYXNzd29yZA==\\\"}"));
+        assertEquals("{\\\"password\\\":(hidden),\\\"user\\\":\\\"bob\\\"}",
+                LogLines.redact("{\\\"password\\\":\\\"two words\\\",\\\"user\\\":\\\"bob\\\"}"));
+        assertEquals("headers={\"cookie\":(hidden)",
+                LogLines.redact("headers={\"cookie\":\"crowd.token_key=AbCdEf123456; other=1\"}"));
+        assertEquals("authorization -> (hidden)", LogLines.redact("authorization -> Basic dXNlcjpwYXNzd29yZA=="));
+    }
+
+    @Test
+    public void leavesAPassThatIsNoPasswordAndTheOtherHeadersOfAJavaMap() {
+        assertEquals("Tests pass: 12, fail: 0", LogLines.redact("Tests pass: 12, fail: 0"));
+        assertEquals("first pass: 120 ms, second pass: 80 ms", LogLines.redact("first pass: 120 ms, second pass: 80 ms"));
+        assertEquals("{Authorization=(hidden), Accept=*/*, Host=jira.example}",
+                LogLines.redact("{Authorization=Bearer abcdefgh12345678, Accept=*/*, Host=jira.example}"));
+        assertEquals("{Authorization=(hidden), Accept=*/*}",
+                LogLines.redact("{Authorization=Basic dXNlcjpwYXNzd29yZA==, Accept=*/*}"));
+        // parameters after the scheme are no single token: hidden to the end, as a header line is
+        assertEquals("{Authorization=(hidden)}",
+                LogLines.redact("{Authorization=Digest username=\"a\", response=\"6629fae49393a053\", Accept=*/*}"));
+        assertEquals("Request headers: Authorization: (hidden)",
+                LogLines.redact("Request headers: Authorization: Bearer abcdefgh12345678, Accept: application/json"));
+    }
+
     /**
      * The longest text redact() is given is one entry, MAX_ENTRY_CHARS: the quadratic rule took 55 s for such a run of
      * dots, this one about 0.1 s. A longer input would only measure the machine (400,000 characters took 1.2 s on a

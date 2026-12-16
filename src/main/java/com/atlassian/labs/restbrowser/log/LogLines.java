@@ -50,34 +50,44 @@ public final class LogLines {
             "^(\\d{4}-\\d{2}-\\d{2})[ T](\\d{2}:\\d{2}:\\d{2})(?:[,.](\\d{1,9}))?(?:\\s*(Z|[+-]\\d{2}:?\\d{2}))?");
     private static final Pattern LEVEL = Pattern.compile("\\b(TRACE|DEBUG|INFO|WARN|WARNING|ERROR|FATAL|SEVERE)\\b");
 
-    /**
-     * The names that mark a value as secret, at the end of a key: {@code password}, {@code apiToken}, {@code db.secret}.
-     * The prefix is bounded: unbounded, a long run of dots or dashes (a token, a minified line) made it quadratic.
-     */
-    private static final String SECRET_NAME = "[a-z0-9_.-]{0,48}?(?:password|passwd|passphrase|pwd|secret|token"
+    /** The words that mark a value as secret, at the end of a key: {@code password}, {@code apiToken}, {@code db.secret}. */
+    private static final String SECRET_WORD = "(?:password|passwd|passphrase|pwd|secret|token"
             + "|api[_-]?key|access[_-]?key|private[_-]?key|credential|jsessionid|sessionid)";
-    /** A value: in double quotes or single quotes (spaces and all), or up to the next separator. */
-    private static final String VALUE = "(?:\"[^\"\\r\\n]*\"|'[^'\\r\\n]*'|[^\\s,;&\"'}<]+)";
+    /** An XML element's name that ends with such a word. The prefix is bounded, to keep the rule linear. */
+    private static final String SECRET_NAME = "[a-z0-9_.-]{0,48}?" + SECRET_WORD;
+    /** What may stand between a key and its {@code :} or {@code =}: a quote, also as escaped JSON has it. */
+    private static final String KEY_END = "\\\\?[\"']?\\s*";
+    /** A value: in double quotes or single quotes (spaces and all; escaped JSON's too), or up to the next separator. */
+    private static final String VALUE = "(?:\\\\?\"[^\"\\r\\n]*\"|\\\\?'[^'\\r\\n]*'|[^\\s,;&\"'}<]+)";
     /**
-     * An Authorization value: quoted, in brackets (a Java map's {@code Authorization=[Basic x]}), a scheme of any name
-     * and what follows it up to the end of the line or a {@code ;}, {@code ]} or <code>}</code> (NTLM, Digest with its
-     * parameters, {@code token x}), or one word.
+     * An Authorization value: quoted, in brackets (a Java map's {@code Authorization=[Basic x]}), a known scheme with
+     * its value on the next line, a scheme and one token before a Java map's next entry ({@code , Accept=}), a scheme
+     * of any name and what follows it up to the end of the line or a {@code ;}, {@code ]} or <code>}</code> (NTLM,
+     * Digest with its parameters, {@code token x}), or one word.
      */
-    private static final String AUTH_VALUE = "(?:\"[^\"\\r\\n]*\"|'[^'\\r\\n]*'|\\[[^\\]\\r\\n]*\\]"
+    private static final String AUTH_VALUE = "(?:\\\\?\"[^\"\\r\\n]*\"|\\\\?'[^'\\r\\n]*'|\\[[^\\]\\r\\n]*\\]"
+            + "|(?:bearer|basic|digest|negotiate|ntlm)[ \\t]*\\r?\\n[ \\t]*[^\\r\\n;\\]}]*"
+            + "|[A-Za-z][\\w.+-]*[ \\t]+[A-Za-z0-9._~+/-]+=*(?=,[ \\t]*[\\w-]+=)"
             + "|[A-Za-z][\\w.+-]*[ \\t]+[^\\r\\n;\\]}]*|[^\\s,;\"'\\]}]+)";
 
     private static final Pattern[] SECRETS = {
-            // a PEM private key, to its END line or the end of the text
-            Pattern.compile("(?s)(-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----).*?(?=-----END [A-Z ]{0,40}PRIVATE KEY-----|$)"),
-            // Authorization: Bearer abc / NTLM abc / [Basic abc], as a header or a key=value, quoted or not
-            Pattern.compile("(?i)\\b((?:proxy-)?authorization[\"']?\\s*[:=]\\s*)" + AUTH_VALUE),
+            // a PEM private key or a PGP private key block, to its END line or the end of the text
+            Pattern.compile("(?s)(-----BEGIN [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----)"
+                    + ".*?(?=-----END [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----|$)"),
+            // Authorization: Bearer abc / NTLM abc / [Basic abc], as a header, a key=value or a key -> value
+            Pattern.compile("(?i)\\b((?:proxy-)?authorization" + KEY_END + "(?:[:=]>?|->)\\s*)" + AUTH_VALUE),
             Pattern.compile("(?i)\\b(bearer\\s+)[A-Za-z0-9._~+/=-]{8,}"),
-            Pattern.compile("(?i)\\b(cookie\\s*[:=]\\s*)[^\\r\\n]+"),
-            // the password in a URL's user info: https://user:secret@host
-            Pattern.compile("(?i)\\b([a-z][a-z0-9+.-]{0,15}://[^/\\s:@]{1,256}:)[^/\\s@]{1,256}(?=@)"),
-            // password=..., password='...', "token": "two words", apiKey: ..., jsessionid=..., pass=...
-            Pattern.compile("(?i)\\b(" + SECRET_NAME + "[\"']?\\s*[:=]\\s*)" + VALUE),
-            Pattern.compile("(?i)\\b(pass[\"']?\\s*[:=]\\s*)" + VALUE),
+            // Cookie: a=b; c=d and JSON's "cookie":"a=b; c=d", to the end of the line
+            Pattern.compile("(?i)\\b(cookie" + KEY_END + "[:=]\\s*)[^\\r\\n]+"),
+            // the password in a URL's user info: https://user:secret@host, redis://:secret@host. The user info ends at
+            // the last @ before the first / ? # or white space, so the password may hold an @ itself
+            Pattern.compile("(?i)\\b([a-z][a-z0-9+.-]{0,15}://[^/?#\\s:@]{0,256}:)[^/?#\\s]{1,256}(?=@)"),
+            // password=..., password='...', "token": "two words", apiKey: ..., jsessionid=...: the word anywhere, then
+            // : or =. No prefix and no word boundary: a name of any length is covered (LONG_ENV_NAME_PASSWORD=), and
+            // a long run of dots or dashes (a token, a minified line) costs nothing, where a prefix made it quadratic
+            Pattern.compile("(?i)(" + SECRET_WORD + KEY_END + "[:=]\\s*)" + VALUE),
+            // pass=..., and only that: "Tests pass: 12" is no password
+            Pattern.compile("(?i)\\b(pass=)" + VALUE),
             // <password>...</password>, <apiToken attr="x">...</apiToken>
             Pattern.compile("(?i)(<(" + SECRET_NAME + ")\\b[^>]*>)[^<]*(</\\2\\s*>)"),
     };
