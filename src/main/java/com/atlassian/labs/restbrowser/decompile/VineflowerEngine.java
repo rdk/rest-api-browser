@@ -83,6 +83,7 @@ public final class VineflowerEngine implements DecompilerEngine {
     static final class CancellableLogger extends IFernflowerLogger {
         private final List<String> warnings;
         private final BooleanSupplier cancelled;
+        private volatile boolean stopped;
 
         CancellableLogger(List<String> warnings, BooleanSupplier cancelled) {
             this.warnings = warnings;
@@ -91,8 +92,14 @@ public final class VineflowerEngine implements DecompilerEngine {
 
         void checkCancelled() {
             if (cancelled.getAsBoolean()) {
+                stopped = true;
                 CancelationManager.cancel();
             }
+        }
+
+        /** Whether Vineflower was told to stop: if not, it ran to its end and wrote the whole class. */
+        boolean stopped() {
+            return stopped;
         }
 
         @Override
@@ -251,7 +258,7 @@ public final class VineflowerEngine implements DecompilerEngine {
         };
 
         BooleanSupplier cancelled = DecompileRunner.cancellation();
-        IFernflowerLogger warningLogger = new CancellableLogger(capturedWarnings, cancelled);
+        CancellableLogger warningLogger = new CancellableLogger(capturedWarnings, cancelled);
 
         try {
             Decompiler.builder()
@@ -272,8 +279,9 @@ public final class VineflowerEngine implements DecompilerEngine {
         } finally {
             DecompilerContext.setCurrentContext(null);
         }
-        if (cancelled.getAsBoolean()) {
-            // Stopped part-way: Vineflower writes what it has, which is not this class's source.
+        if (warningLogger.stopped()) {
+            // Stopped part-way: Vineflower writes what it has, which is not this class's source. A cancel flag set
+            // after its last check stopped nothing: that source is whole, and the runner keeps it though it is late.
             throw new DecompileRunner.DecompileTimeoutException("decompile-timeout: Vineflower stopped at the deadline");
         }
 

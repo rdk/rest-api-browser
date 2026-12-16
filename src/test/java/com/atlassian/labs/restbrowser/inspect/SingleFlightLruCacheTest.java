@@ -169,4 +169,16 @@ public class SingleFlightLruCacheTest {
         assertEquals(null, cache.get("b"));
         assertEquals("3", cache.get("c"));
     }
+
+    @Test
+    public void aValuePutFromOutsideIsAHitForTheNextRequest() {
+        SingleFlightLruCache<String, String> cache = new SingleFlightLruCache<>(2, 2, 1_000);
+        cache.put("late", "computed elsewhere");
+        cache.put("nothing", null);
+        boolean[] hit = new boolean[1];
+        assertEquals("computed elsewhere", cache.getOrCompute("late", () -> "again", hit));
+        assertTrue(hit[0]);
+        assertEquals("computed", cache.getOrCompute("nothing", () -> "computed", hit));
+        assertFalse(hit[0]);
+    }
 }

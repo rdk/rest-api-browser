@@ -427,7 +427,7 @@ public class OperationSource implements DisposableBean {
                     ? precomputedRefs
                     : ClassFileInspector.collectReferencedClasses(resolved.loader(), resolved.name(), resolved.bytes());
             return new CachedOutput(text, refs, LineSlicer.countLines(text), diag.warnings(), diag.lineMap());
-        }), fromCache);
+        }, late -> cache.put(cacheKey, late)), fromCache);
         elapsedMs[0] = fromCache[0] ? 0L : Math.max(1L, (System.nanoTime() - t0) / 1_000_000L);
         return out;
     }
@@ -466,7 +466,8 @@ public class OperationSource implements DisposableBean {
                     .field("error", "decompile-timeout")
                     .field("hint", "The decompiler did not finish in " + DECOMPILE_DEADLINE_MS / 1000
                             + " s and may still be running; until it ends, every request for this class with decompiler="
-                            + engine.id + " gets this answer at once. Try decompiler=" + other + otherHow
+                            + engine.id + " gets this answer at once, and if it finishes after all, the same request"
+                            + " is then answered from the cache. Try decompiler=" + other + otherHow
                             + ", or /code/class for the outline.")
                     .field("decompilerFallback", other)
                     .endObject().toString());

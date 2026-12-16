@@ -125,5 +125,13 @@ public class VineflowerEngineTest {
         // Not cancelled: the same class decompiles as usual.
         assertNotNull(DecompileRunner.withCancellation(() -> false,
                 () -> new VineflowerEngine().decompileWithDiagnostics(input, new DecompileOptions(null, -1))).source());
+
+        // Cancelled after Vineflower's last check (it has none inside a method): it was never told to stop, so what
+        // it wrote is the whole class, and that is returned, not thrown away.
+        java.util.function.BooleanSupplier setAfterTheLastCheck = () -> StackWalker.getInstance().walk(frames ->
+                frames.noneMatch(f -> f.getClassName().startsWith("org.jetbrains.java.decompiler.")));
+        DecompileOutput late = DecompileRunner.withCancellation(setAfterTheLastCheck,
+                () -> new VineflowerEngine().decompileWithDiagnostics(input, new DecompileOptions(null, -1)));
+        assertTrue(late.source(), late.source() != null && late.source().contains("compute(int a, int b)"));
     }
 }

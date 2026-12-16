@@ -522,6 +522,48 @@ public class OperationSourceTest {
 
     @Test
     @SuppressWarnings("unchecked")
+    public void aDecompileThatFinishesAfterTheDeadlineIsServedToTheNextRequest() throws Exception {
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicInteger engineRuns = new java.util.concurrent.atomic.AtomicInteger();
+        DecompileRunner runner = new DecompileRunner(1, 50, 150);
+        // CFR on a large class: it reads no cancel flag and needs longer than the deadline.
+        OperationSource source = withEngine(runner, () -> {
+            engineRuns.incrementAndGet();
+            while (true) {
+                try {
+                    if (release.await(10, java.util.concurrent.TimeUnit.SECONDS)) {
+                        return new DecompilerEngine.DecompileOutput("class Slow {\n}", List.of());
+                    }
+                } catch (InterruptedException ignored) {
+                    // keeps going
+                }
+            }
+        });
+        String cls = SampleResource.class.getName();
+        try {
+            Result first = source.decompile(null, cls, -1, "class", "cfr", null, null, null, false);
+            assertEquals(503, first.status());
+            Map<String, Object> body = (Map<String, Object>) parseJson(first.json());
+            assertEquals("decompile-timeout", body.get("error"));
+            assertTrue((String) body.get("hint"), ((String) body.get("hint")).contains("answered from the cache"));
+            assertEquals(503, source.decompile(null, cls, -1, "class", "cfr", null, null, null, false).status());
+        } finally {
+            release.countDown();
+        }
+        long end = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+        while (runner.busyWorkers() > 0 && System.nanoTime() < end) {
+            Thread.sleep(5);
+        }
+        Result later = source.decompile(null, cls, -1, "class", "cfr", null, null, null, false);
+        assertEquals(200, later.status());
+        Map<String, Object> served = (Map<String, Object>) parseJson(later.json());
+        assertEquals("class Slow {\n}", served.get("source"));
+        assertEquals(Boolean.TRUE, served.get("cached"));
+        assertEquals(1, engineRuns.get());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
     public void disablingThePluginStopsTheDecompileWorkers() throws Exception {
         java.util.concurrent.CountDownLatch started = new java.util.concurrent.CountDownLatch(1);
         java.util.concurrent.CountDownLatch sawItsFlag = new java.util.concurrent.CountDownLatch(1);

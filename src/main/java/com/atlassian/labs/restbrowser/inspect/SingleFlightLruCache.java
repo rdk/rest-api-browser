@@ -55,6 +55,13 @@ public final class SingleFlightLruCache<K, V> {
         return cache.get(key);
     }
 
+    /** Keeps a value that was computed outside {@link #getOrCompute}: the next request for the key is a hit. */
+    public void put(K key, V value) {
+        if (value != null) {
+            cache.put(key, value);
+        }
+    }
+
     /**
      * Returns the cached value if present; otherwise joins an active computation for {@code key} or runs
      * {@code loader} under the concurrency permit. {@code hitOut[0]} is set to {@code true} only when served from the

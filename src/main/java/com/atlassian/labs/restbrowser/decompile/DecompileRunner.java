@@ -13,6 +13,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
@@ -34,8 +35,12 @@ import java.util.function.Supplier;
  *     the timeout's hint recommends, always has a permit to wait for.</li>
  * </ul>
  * A request for a key whose worker is still within its deadline (another part of the same class) waits for that
- * worker to end, as it would wait for a permit, and then runs its own task. The result of a cancelled worker is never
- * handed out.
+ * worker to end, as it would wait for a permit, and then runs its own task.
+ * <p>
+ * What a task returns is taken as its whole result, however late: a decompile that stops because of its cancel flag
+ * throws ({@link DecompileTimeoutException}) instead of returning the part it has. A result that arrives after its
+ * caller gave up is handed to the {@code late} consumer of {@link #run(Object, Object, Supplier, Consumer)}, which
+ * keeps it for the next request; without that, a class that needs longer than the deadline could never be served.
  * <p>
  * {@link #close()} is for the plugin's shutdown: it cancels and interrupts every worker, answers their callers and
  * starts nothing more. A worker that reads neither the flag nor the interrupt still runs to its end, and holds the
@@ -70,6 +75,8 @@ public class DecompileRunner {
     private static final class Running {
         final CompletableFuture<Object> result = new CompletableFuture<>();
         final AtomicBoolean cancelled = new AtomicBoolean();
+        /** Set by whoever is first: the worker with its result, which its caller then takes, or the caller giving up. */
+        final AtomicBoolean settled = new AtomicBoolean();
         final CountDownLatch ended = new CountDownLatch(1);
         final long deadlineNanos;
         Thread thread;
@@ -169,18 +176,25 @@ public class DecompileRunner {
         return run(key, NO_GROUP, task);
     }
 
+    /** Runs {@code task} for {@code key}; a result that arrives after the deadline is dropped. */
+    public <T> T run(Object key, Object group, Supplier<T> task) {
+        return run(key, group, task, null);
+    }
+
     /**
      * Runs {@code task} for {@code key} on a worker and returns its result.
      *
      * @param key   what is decompiled: one worker runs for it at a time
      * @param group whose share of the permits the worker counts against (the engine)
+     * @param late  gets the result of a worker that finished after this caller gave up at the deadline; called on the
+     *              worker's thread before the key is free, so the next request finds either the worker or the result
      * @throws CacheBusyException        when no permit frees up within the permit wait, or the key's worker is still
      *                                   within its deadline by then
      * @throws DecompileTimeoutException when the worker has no result by the deadline, or the key's earlier worker
      *                                   ran past its deadline and has not ended
      */
     @SuppressWarnings("unchecked")
-    public <T> T run(Object key, Object group, Supplier<T> task) {
+    public <T> T run(Object key, Object group, Supplier<T> task, Consumer<? super T> late) {
         long waitEndNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(permitWaitMs);
         while (true) {
             if (closed) {
@@ -188,7 +202,8 @@ public class DecompileRunner {
             }
             Running current = running.get(key);
             if (current == null) {
-                Running own = start(key, group == null ? NO_GROUP : group, (Supplier<Object>) task, waitEndNanos);
+                Running own = start(key, group == null ? NO_GROUP : group, (Supplier<Object>) task,
+                        (Consumer<Object>) late, waitEndNanos);
                 if (own != null) {
                     return (T) await(own);
                 }
@@ -213,7 +228,7 @@ public class DecompileRunner {
     }
 
     /** A new worker for {@code key}, or null when another request's worker took the key in the meantime. */
-    private Running start(Object key, Object group, Supplier<Object> task, long waitEndNanos) {
+    private Running start(Object key, Object group, Supplier<Object> task, Consumer<Object> late, long waitEndNanos) {
         // The group's permit first: a request waiting for its own engine's share must not hold a permit of all.
         Semaphore ofGroup = groupPermits.computeIfAbsent(group,
                 g -> new Semaphore(g == NO_GROUP ? Integer.MAX_VALUE : maxPerGroup));
@@ -236,15 +251,20 @@ public class DecompileRunner {
             Throwable failure = null;
             try {
                 value = withCancellation(self.cancelled::get, task);
-                if (self.cancelled.get()) {
-                    // Partial output of a stopped decompile is never cached or handed to a later waiter.
-                    failure = new DecompileTimeoutException(deadlineMs);
-                }
             } catch (Throwable t) {
                 failure = t;
             }
-            // The key and the permits are free before the caller has its answer, so its next request finds them.
-            release.run();
+            try {
+                if (!self.settled.compareAndSet(false, true) && failure == null && late != null && !closed) {
+                    // The caller gave up at the deadline, and here is the whole result after all.
+                    late.accept(value);
+                }
+            } catch (RuntimeException ignored) {
+                // not kept, then: the next request decompiles again
+            } finally {
+                // The key and the permits are free before the caller has its answer, so its next request finds them.
+                release.run();
+            }
             if (failure != null) {
                 self.result.completeExceptionally(failure);
             } else {
@@ -289,10 +309,16 @@ public class DecompileRunner {
 
     private Object await(Running current) {
         try {
-            return current.result.get(deadlineMs, TimeUnit.MILLISECONDS);
-        } catch (TimeoutException e) {
-            current.cancelled.set(true);
-            throw new DecompileTimeoutException(deadlineMs);
+            try {
+                return current.result.get(deadlineMs, TimeUnit.MILLISECONDS);
+            } catch (TimeoutException e) {
+                if (current.settled.compareAndSet(false, true)) {
+                    current.cancelled.set(true);
+                    throw new DecompileTimeoutException(deadlineMs);
+                }
+                // The worker finished at this very moment: its result is on its way here.
+                return current.result.get();
+            }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new CacheBusyException("Interrupted while waiting for a decompile", e);

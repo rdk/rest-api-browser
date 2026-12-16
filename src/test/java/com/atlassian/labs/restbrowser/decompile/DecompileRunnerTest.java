@@ -7,6 +7,7 @@ import org.junit.Test;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertThrows;
@@ -202,20 +203,53 @@ public class DecompileRunnerTest {
     }
 
     @Test
-    public void workerThatChecksForCancellationEndsAtTheDeadlineAndItsResultIsDropped() throws Exception {
+    public void workerThatStopsAtItsCancelFlagEndsAtTheDeadlineAndKeepsNothing() throws Exception {
         DecompileRunner runner = new DecompileRunner(1, 50, 100);
         CountDownLatch ended = new CountDownLatch(1);
-        assertThrows(DecompileTimeoutException.class, () -> runner.run("k", () -> {
+        java.util.List<String> kept = new java.util.concurrent.CopyOnWriteArrayList<>();
+        assertThrows(DecompileTimeoutException.class, () -> runner.<String>run("k", "vineflower", () -> {
             java.util.function.BooleanSupplier cancelled = DecompileRunner.cancellation();
             while (!cancelled.getAsBoolean()) {
                 Thread.onSpinWait();
             }
             ended.countDown();
-            return "partial";
-        }));
+            // What it has is a part of the class: a stopped decompile says so, as Vineflower's engine does.
+            throw new DecompileTimeoutException("stopped at the deadline");
+        }, kept::add));
         assertTrue(ended.await(2, TimeUnit.SECONDS));
         waitUntil(() -> runner.busyWorkers() == 0);
-        assertEquals("next", runner.run("k", () -> "next"));
+        assertTrue(kept.isEmpty());
+        assertEquals("next", runner.run("k", "vineflower", () -> "next", kept::add));
+        assertTrue(kept.isEmpty());
+    }
+
+    @Test
+    public void aResultThatArrivesAfterTheDeadlineIsKeptForTheNextRequest() throws Exception {
+        // A decompiler that never reads the cancel flag, as CFR: what it returns is the whole class, however late.
+        DecompileRunner runner = new DecompileRunner(1, 50, 150);
+        CountDownLatch release = new CountDownLatch(1);
+        AtomicInteger starts = new AtomicInteger();
+        java.util.List<String> kept = new java.util.concurrent.CopyOnWriteArrayList<>();
+        Supplier<String> slow = () -> {
+            starts.incrementAndGet();
+            return stubborn(new CountDownLatch(1), release);
+        };
+        try {
+            assertThrows(DecompileTimeoutException.class, () -> runner.run("k", "cfr", slow, kept::add));
+            // While it runs, a retry is answered at once and starts nothing.
+            assertThrows(DecompileTimeoutException.class, () -> runner.run("k", "cfr", slow, kept::add));
+            assertTrue(kept.isEmpty());
+        } finally {
+            release.countDown();
+        }
+        waitUntil(() -> runner.busyWorkers() == 0);
+        // The result was handed over before the key was free: no request can start a second decompile in between.
+        assertEquals(java.util.List.of("late"), kept);
+        assertEquals(1, starts.get());
+
+        // A result that arrives in time goes to its caller only.
+        assertEquals("quick", runner.run("k", "cfr", () -> "quick", kept::add));
+        assertEquals(java.util.List.of("late"), kept);
     }
 
     @Test
