@@ -163,17 +163,26 @@ def _is_html(hdrs: Dict[str, str], text: str) -> bool:
     return text[:256].lstrip("\ufeff \t\r\n").lower().startswith(("<!doctype html", "<html"))
 
 
-def _markdown_error(text: str) -> Optional[Tuple[str, str, List[str], str]]:
-    """(code, hint, suggestions, what else it says) of an error the server wrote as Markdown, None for other text.
+def _markdown_error(text: str) -> Optional[Tuple[str, str, List[str], str, str]]:
+    """(code, hint, suggestions, other decompiler, what else it says) of an error the server wrote as Markdown,
+    None for other text.
 
-    AgentMarkdown.renderErrorJson writes **Error**: `code`, then **Hint**: and a **Suggestions**: list when the
-    error has them (a decompilerFallback is not written: the hint names the other decompiler).
+    AgentMarkdown.renderErrorJson writes **Error**: `code`, then, each when the error has it, **Hint**:, a
+    **Suggestions**: list, **Decompiler fallback**: and a **Warnings**: list, in that order (an older server stops
+    after the suggestions). They are read from the end, so that none is taken for a part of the hint; the warnings
+    are not shown, as they are not for an error in JSON.
     """
     body = text.strip()
     first = re.match(r"\*\*Error\*\*: `([^`\n]*)`[ \t]*(?:\n|$)", body)
     if not first:
         return None
-    rest, suggestions = body[first.end():], []
+    rest, suggestions, fallback = body[first.end():], [], ""
+    warned = re.search(r"(?s)(?:^|\n)\*\*Warnings\*\*:\n- .*$", rest)   # the last part: a warning may have lines
+    if warned:
+        rest = rest[: warned.start()].rstrip() + "\n"
+    other = re.search(r"(?:^|\n)\*\*Decompiler fallback\*\*: `([^`\n]*)`\s*$", rest)
+    if other:
+        fallback, rest = other.group(1), rest[: other.start()]
     listed = re.search(r"(?:^|\n)\*\*Suggestions\*\*:\n((?:- `[^\n]*`(?:\n|$))+)$", rest)
     if listed:
         suggestions = re.findall(r"(?m)^- `(.*)`$", listed.group(1))
@@ -181,7 +190,7 @@ def _markdown_error(text: str) -> Optional[Tuple[str, str, List[str], str]]:
     rest, hint = rest.strip(), ""
     if rest.startswith("**Hint**: "):
         hint, rest = " ".join(rest[len("**Hint**: "):].split()), ""
-    return first.group(1), hint, suggestions, rest
+    return first.group(1), hint, suggestions, fallback, rest
 
 
 def _cut(text: str, limit: int) -> str:
@@ -414,7 +423,7 @@ class RabClient:
         else:
             written = _markdown_error(text)
             if written:
-                code, hint, suggestions, detail = written
+                code, hint, suggestions, fallback, detail = written
                 detail = _cut(detail, ERROR_TEXT_LIMIT)
         msg = f"HTTP {status}"
         if code:

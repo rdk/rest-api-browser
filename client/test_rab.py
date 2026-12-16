@@ -928,6 +928,10 @@ class RabClientTests(unittest.TestCase):
             md += f"\n\n**Hint**: {error['hint']}"
         if error.get("suggestions"):
             md += "\n\n**Suggestions**:\n" + "".join(f"- `{s}`\n" for s in error["suggestions"])
+        if error.get("decompilerFallback"):
+            md += ("\n" if error.get("suggestions") else "\n\n") + f"**Decompiler fallback**: `{error['decompilerFallback']}`"
+        if error.get("warnings"):
+            md += ("\n" if md.endswith("\n") else "\n\n") + "**Warnings**:\n" + "".join(f"- {w}\n" for w in error["warnings"])
         return md
 
     def test_method_not_found_names_the_methods_the_class_declares(self) -> None:
@@ -965,9 +969,31 @@ class RabClientTests(unittest.TestCase):
         self.assertEqual((rc, err), (
             1, f"rab error: HTTP 500 decompile-empty (hint: {empty['hint']}) (try --decompiler vineflower)\n"))
 
-        # the Markdown form has no decompilerFallback: its hint names the other decompiler, and is not cut
+        # the Markdown form says the same: the hint is not cut, and neither the other decompiler nor the warnings
+        # written after it are taken for a part of it
         rc, _, err = self._cli(["source", "--class", "com.example.Foo"],
                                (503, "text/markdown;charset=UTF-8", self._markdown_error(timeout), {}))
+        self.assertEqual((rc, err), (
+            1, f"rab error: HTTP 503 decompile-timeout (hint: {self.TIMEOUT_HINT}) (try --decompiler cfr)\n"))
+        rc, _, err = self._cli(["source", "--class", "com.example.Foo", "--decompiler", "cfr"],
+                               (500, "text/markdown", self._markdown_error(empty), {}))
+        self.assertEqual((rc, err), (
+            1, f"rab error: HTTP 500 decompile-empty (hint: {empty['hint']}) (try --decompiler vineflower)\n"))
+
+        # every part at once, and a warning of several lines
+        whole = {"error": "method-not-found", "hint": self.METHOD_HINT, "suggestions": ["Foo", "getBar"],
+                 "decompilerFallback": "cfr", "warnings": ["first line\nsecond line", "another"]}
+        RecordingHandler.next_response = (404, "text/markdown", self._markdown_error(whole), {})
+        with self.assertRaises(rab.RabError) as ctx:
+            rab.RabClient(self.base_url, token="t").source(class_name="com.example.Foo", method="frob", scope="method")
+        self.assertEqual((ctx.exception.code, ctx.exception.hint, ctx.exception.suggestions),
+                         ("method-not-found", self.METHOD_HINT, ["Foo", "getBar"]))
+        self.assertEqual(str(ctx.exception), "HTTP 404 method-not-found (hint: " + self.METHOD_HINT
+                         + ") suggestions: Foo, getBar (try --decompiler cfr)")
+
+        # an older server's Markdown names no other decompiler: none is made up
+        rc, _, err = self._cli(["source", "--class", "com.example.Foo"], (
+            503, "text/markdown", self._markdown_error({"error": "decompile-timeout", "hint": self.TIMEOUT_HINT}), {}))
         self.assertEqual((rc, err), (1, f"rab error: HTTP 503 decompile-timeout (hint: {self.TIMEOUT_HINT})\n"))
 
         busy = {"error": "decompile-busy", "hint": "Other decompiles hold every slot; try again shortly."}
