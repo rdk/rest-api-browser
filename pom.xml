@@ -60,8 +60,8 @@
     <properties>
         <!-- also skips the frontend tests; mvn -DskipTests sets it to true -->
         <skipTests>false</skipTests>
-        <!-- -Dskip.npm skips every npm step, npm ci included (a value set in an execution wins over the plugin's own
-             skip.npm property, so npm-ci takes it from here) -->
+        <!-- -Dskip.npm skips npm ci and the build (npm run build); npm test follows skipTests, not this. A value set
+             in an execution wins over the plugin's own skip.npm property, so npm-ci takes it from here -->
         <skip.npm>false</skip.npm>
         <skip.npm.ci>${skip.npm}</skip.npm.ci>
         <maven.compiler.source>21</maven.compiler.source>
