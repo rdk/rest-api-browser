@@ -16,6 +16,15 @@ afterEach(() => {
 });
 
 const tick = (ms = 25) => new Promise((r) => setTimeout(r, ms));
+/**
+ * Waits for what an effect and its request bring: an effect runs a frame after the render, and on a busy machine
+ * that frame comes late, so a fixed sleep before the check failed now and then. Returns as soon as `fn` holds.
+ */
+const until = async (fn: () => unknown, ms = 3000) => {
+  const end = Date.now() + ms;
+  while (Date.now() < end && !fn()) await tick(10);
+};
+const byTestId = (id: string) => document.querySelector(`[data-testid=${id}]`);
 
 describe('ui/source/CodeIntelPanels', () => {
   it('switches panels in SourceTabPane, triggers imps/callers/grep/resources, and opens resource preview', async () => {
@@ -155,14 +164,14 @@ describe('ui/source/CodeIntelPanels', () => {
       </div>,
       document.body,
     );
-    await tick(40);
+    await until(() => byTestId('source-panel-tabs') && byTestId('dialog-source-code'));
 
     expect(document.querySelector('[data-testid=source-panel-tabs]')).not.toBeNull();
     expect(document.querySelector('[data-testid=dialog-source-code]')).not.toBeNull();
 
     // Switch to Implementations
     (document.querySelector('[data-testid=source-panel-implementations]') as HTMLButtonElement).click();
-    await tick(40);
+    await until(() => byTestId('implementations-panel')?.textContent?.includes('DefaultIssueImpl'));
     expect(document.querySelector('[data-testid=implementations-panel]')?.textContent).toContain('DefaultIssueImpl');
     const implBtn = document.querySelector('[data-testid=implementations-panel] button.rab-n-intel-item') as HTMLButtonElement;
     implBtn.click();
@@ -170,32 +179,32 @@ describe('ui/source/CodeIntelPanels', () => {
 
     // Switch to Callers
     (document.querySelector('[data-testid=source-panel-callers]') as HTMLButtonElement).click();
-    await tick(40);
+    await until(() => byTestId('callers-panel')?.textContent?.includes('IssueCaller'));
     expect(document.querySelector('[data-testid=callers-panel]')?.textContent).toContain('IssueCaller');
 
     // Switch to Grep and run search
     (document.querySelector('[data-testid=source-panel-grep]') as HTMLButtonElement).click();
-    await tick(20);
+    await until(() => byTestId('grep-query-input'));
     const grepInput = document.querySelector('[data-testid=grep-query-input]') as HTMLInputElement;
     grepInput.value = 'restbrowser';
     grepInput.dispatchEvent(new Event('input', { bubbles: true }));
     await tick(10);
     (document.querySelector('[data-testid=grep-submit]') as HTMLButtonElement).click();
-    await tick(40);
+    await until(() => byTestId('grep-panel')?.textContent?.includes('GrepHit'));
     expect(document.querySelector('[data-testid=grep-panel]')?.textContent).toContain('GrepHit');
 
     // Switch to Files and open preview, then Escape back to Java source
     (document.querySelector('[data-testid=source-panel-resources]') as HTMLButtonElement).click();
-    await tick(40);
+    await until(() => byTestId('bundle-resource-item'));
     const fileItem = document.querySelector('[data-testid=bundle-resource-item]') as HTMLButtonElement;
     expect(fileItem).not.toBeNull();
     fileItem.click();
-    await tick(40);
+    await until(() => byTestId('bundle-resource-preview')?.textContent?.includes('atlassian-plugin key'));
     const preview = document.querySelector('[data-testid=bundle-resource-preview]');
     expect(preview?.textContent).toContain('<atlassian-plugin key="com.example.plugin"/>');
 
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    await tick(20);
+    await until(() => !byTestId('bundle-resource-preview'));
     expect(document.querySelector('[data-testid=bundle-resource-preview]')).toBeNull();
     expect(document.querySelector('[data-testid=dialog-source-code]')).not.toBeNull();
   });
