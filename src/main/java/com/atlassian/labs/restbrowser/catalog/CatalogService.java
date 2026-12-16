@@ -68,6 +68,8 @@ public class CatalogService implements InitializingBean, DisposableBean {
     /** How often, at most, a read of the catalog looks for waiting modules that have started since (see sweep). */
     static final long SWEEP_EVERY_MS = 30_000;
     private static final long NEVER = Long.MIN_VALUE;
+    /** How long the answer about a module that was waiting to start stands: it is not checked again before. */
+    static final long START_AGAIN_MS = 5_000;
     static final long[] BUILD_RETRY_DELAYS_MS = { 2_000L, 5_000L, 15_000L };
     /** How long after the last retry failed the work it left is built once more: well beyond the retries. */
     static final long LATE_BUILD_MS = 5 * 60_000L;
@@ -120,11 +122,16 @@ public class CatalogService implements InitializingBean, DisposableBean {
     private volatile long lateBuildMs = LATE_BUILD_MS;
     private volatile long notStartableTtlMs = NOT_STARTABLE_TTL_MS;
     private volatile long sweepEveryMs = SWEEP_EVERY_MS;
+    private volatile long startAgainMs = START_AGAIN_MS;
     /** System.nanoTime() from which a read of the catalog may queue the next sweep; {@link #NEVER} before the first. */
     private final AtomicLong nextSweepAt = new AtomicLong(NEVER);
 
     void setSweepEveryForTests(long sweepEveryMs) {
         this.sweepEveryMs = Math.max(0L, sweepEveryMs);
+    }
+
+    void setStartAgainForTests(long startAgainMs) {
+        this.startAgainMs = Math.max(0L, startAgainMs);
     }
 
     void setLateBuildForTests(long lateBuildMs) {
@@ -160,6 +167,13 @@ public class CatalogService implements InitializingBean, DisposableBean {
     }
 
     private final Map<String, Future<Started>> startedReads = new ConcurrentHashMap<>();
+
+    /** The last answer about a module that was waiting to start, what the module was then, and when (nanoTime). */
+    private record RecentStart(Built built, Started answer, long at) {
+    }
+
+    /** Per module id; only touched by the build thread, pruned alongside {@link #built}. */
+    private final Map<String, RecentStart> recentStarts = new HashMap<>();
     private final Semaphore startWaiters = new Semaphore(4);
 
     public CatalogService(ModuleDiscovery discovery, List<SpecSource> sources, ProductAdapter product,
@@ -273,7 +287,9 @@ public class CatalogService implements InitializingBean, DisposableBean {
 
     /**
      * Reads one module that was waiting to start, on the build thread (discovery and the started check included, so a
-     * request that repeats it costs nothing but a wait): {@link StartOutcome#STILL_NOT_STARTED} when it has not.
+     * request that repeats it costs nothing but a wait): {@link StartOutcome#STILL_NOT_STARTED} when it has not. Any
+     * licensed user may ask, so asking is cheap: an answer stands for {@link #START_AGAIN_MS} unless a build reads
+     * the module meanwhile, and a read that is only queued does not make the catalog incomplete.
      */
     public Started readStarted(String moduleId, long waitMs) {
         if (moduleId == null || moduleId.isBlank()) {
@@ -311,12 +327,20 @@ public class CatalogService implements InitializingBean, DisposableBean {
 
     /**
      * Runs on the build thread only. Always removes {@code moduleId} from {@link #startedReads} inside
-     * {@code finally} — even if discovery or describe throws — so {@link #moreQueued()} can never stay stuck true.
+     * {@code finally} — even if discovery or describe throws — so a later request is never handed a read that has ended.
      */
     private Started readOne(String moduleId) {
         List<RestModule> modules = null;
         boolean needRediscover = false;
+        boolean answeredBefore = false;
         try {
+            RecentStart recent = recentStarts.get(moduleId);
+            if (recent != null && recent.built() == built.get(moduleId)
+                    && System.nanoTime() - recent.at() < TimeUnit.MILLISECONDS.toNanos(startAgainMs)) {
+                // asked a moment ago and not read by a build since: the same answer, with no discovery and no publish
+                answeredBefore = true;
+                return recent.answer();
+            }
             modules = discovery.discover();
             RestModule fresh = findModule(modules, moduleId);
             if (fresh == null) {
@@ -325,12 +349,12 @@ public class CatalogService implements InitializingBean, DisposableBean {
             }
             Built previous = built.get(moduleId);
             if (previous != null && !waitingToStart(previous.entry())) {
-                return new Started(StartOutcome.READ, previous.entry());
+                return answered(moduleId, new Started(StartOutcome.READ, previous.entry()));
             }
             JerseyModelSource jersey = jersey();
             if (jersey != null && !jersey.started(fresh)) {
                 markNotStartable(moduleId);
-                return new Started(StartOutcome.STILL_NOT_STARTED, null);
+                return answered(moduleId, new Started(StartOutcome.STILL_NOT_STARTED, null));
             }
             notStartable.remove(moduleId);
             Built b = describe(fresh);
@@ -343,10 +367,10 @@ public class CatalogService implements InitializingBean, DisposableBean {
             if (!JerseyModelSource.NOT_STARTED.equals(b.entry().reason())) {
                 notStartable.remove(moduleId);
             }
-            return new Started(StartOutcome.READ, b.entry());
+            return answered(moduleId, new Started(StartOutcome.READ, b.entry()));
         } finally {
             startedReads.remove(moduleId);
-            if (!Thread.currentThread().isInterrupted()) {
+            if (!answeredBefore && !Thread.currentThread().isInterrupted()) {
                 try {
                     CatalogSnapshot snap = current.get();
                     if (needRediscover || snap == null || !snap.complete()) {
@@ -358,6 +382,12 @@ public class CatalogService implements InitializingBean, DisposableBean {
                 }
             }
         }
+    }
+
+    /** Runs on the build thread only: keeps the answer for the callers of the next {@link #START_AGAIN_MS}. */
+    private Started answered(String moduleId, Started answer) {
+        recentStarts.put(moduleId, new RecentStart(built.get(moduleId), answer, System.nanoTime()));
+        return answer;
     }
 
     /**
@@ -399,7 +429,7 @@ public class CatalogService implements InitializingBean, DisposableBean {
     /**
      * Runs on the build thread only. Reads the modules that were waiting to start and run now: on a node that has just
      * started, the product starts a module's REST application on the first request to it, and that request did not
-     * come through this plugin. Skipped while a build, refresh or start is queued: those read what they need.
+     * come through this plugin. Skipped while a build or a refresh is queued: those read what they need.
      */
     private void sweep() {
         JerseyModelSource jersey = jersey();
@@ -553,9 +583,13 @@ public class CatalogService implements InitializingBean, DisposableBean {
         publish(modules, done, false);
     }
 
+    /**
+     * Whether a build has work queued. A queued read of a started module is not such work: any licensed user can queue
+     * one, and it publishes by itself what it reads.
+     */
     private boolean moreQueued() {
         synchronized (stalePlugins) {
-            return rebuildAll || !stalePlugins.isEmpty() || !startedReads.isEmpty();
+            return rebuildAll || !stalePlugins.isEmpty();
         }
     }
 
@@ -733,6 +767,7 @@ public class CatalogService implements InitializingBean, DisposableBean {
         changed |= built.keySet().removeIf(id -> !present.contains(id));
         stuck.keySet().removeIf(id -> !present.contains(id));
         notStartable.keySet().removeIf(id -> !present.contains(id));
+        recentStarts.keySet().removeIf(id -> !present.contains(id));
 
         List<RestModule> todo = new ArrayList<>();
         for (RestModule m : modules) {

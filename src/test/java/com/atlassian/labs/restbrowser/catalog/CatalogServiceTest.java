@@ -195,6 +195,59 @@ public class CatalogServiceTest {
     }
 
     @Test
+    public void aQueuedReadOfAStartedModuleAloneDoesNotMakeABuildsCatalogIncomplete() throws Exception {
+        source.failures.put("b", new SpecSource.SpecException(JerseyModelSource.NOT_STARTED, "not started", null));
+        completeSnapshot();
+        source.failures.remove("b");
+        CountDownLatch build = new CountDownLatch(1);
+        source.gate = build;
+        service.refresh("a"); // a build, held while it describes a
+        await(() -> source.count("a") == 2);
+        assertEquals(CatalogService.StartOutcome.QUEUED, service.readStarted("b", 100).outcome()); // behind the build
+        CountDownLatch read = new CountDownLatch(1);
+        source.gate = read; // the read of b will be held in turn, still queued as far as the catalog knows
+        build.countDown();
+        await(() -> source.count("b") == 2);
+        // the build has published by now: any licensed user can queue such a read, so it alone must not say "building"
+        assertTrue(service.current(null).complete());
+        assertEquals(JerseyModelSource.NOT_STARTED, entry(service.current(null), "b").reason());
+        read.countDown();
+        source.gate = null;
+        await(() -> entry(service.current(null), "b").state() == Model.State.ok && service.current(null).complete());
+    }
+
+    @Test
+    public void aModuleAskedAboutAMomentAgoGetsTheSameAnswerWithoutAnotherCheck() throws Exception {
+        Starts starts = sweepingService(3_600_000);
+        source.failures.put("b", notStarted());
+        completeSnapshot();
+        service.current(null);
+        await(() -> starts.asked.get() == 1); // the one sweep of this hour
+        assertEquals(CatalogService.StartOutcome.STILL_NOT_STARTED, service.readStarted("b", 10_000).outcome());
+        assertEquals(2, starts.asked.get());
+        for (int i = 0; i < 20; i++) { // a caller that loops
+            assertEquals(CatalogService.StartOutcome.STILL_NOT_STARTED, service.readStarted("b", 10_000).outcome());
+        }
+        assertEquals("asked again within " + CatalogService.START_AGAIN_MS + " ms", 2, starts.asked.get());
+
+        // a build that read the module meanwhile ends that: the answer was for the module as it was
+        service.refresh("b");
+        await(() -> source.count("b") == 2 && service.current(null).complete());
+        assertEquals(CatalogService.StartOutcome.STILL_NOT_STARTED, service.readStarted("b", 10_000).outcome());
+        assertEquals(3, starts.asked.get());
+
+        // and so does time
+        service.setStartAgainForTests(50);
+        Thread.sleep(80);
+        starts.running.add("b"); // a request started it
+        source.failures.remove("b");
+        CatalogService.Started started = service.readStarted("b", 10_000);
+        assertEquals(CatalogService.StartOutcome.READ, started.outcome());
+        assertEquals(Model.State.ok, started.entry().state());
+        assertEquals(4, starts.asked.get());
+    }
+
+    @Test
     public void aModuleGoneBeforeItsReadIsNotRead() throws Exception {
         source.failures.put("b", new SpecSource.SpecException(JerseyModelSource.NOT_STARTED, "not started", null));
         completeSnapshot();
