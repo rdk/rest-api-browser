@@ -33,6 +33,9 @@ DEFAULT_MAX_CHARS = 6000
 # Limits of POST /code/batch (CodeResource.MAX_BATCH_BODY_BYTES; the service answers 10 items at most).
 BATCH_MAX_ITEMS = 10
 BATCH_MAX_BODY_BYTES = 16384
+# Seconds to wait for an answer. Longer than the server's own wait for a decompile, so that its 503 arrives: up to
+# 25 s for a slot (decompile-busy), then 45 s for the decompiler (decompile-timeout).
+DEFAULT_TIMEOUT = 90.0
 # Characters of an error answer's text, and of its suggestions, that an error message shows.
 ERROR_TEXT_LIMIT = 600
 
@@ -212,7 +215,7 @@ class RabClient:
         token: Optional[str] = None,
         insecure: bool = False,
         ca_file: Optional[str] = None,
-        timeout: float = 60.0,
+        timeout: float = DEFAULT_TIMEOUT,
     ) -> None:
         clean_url = (base_url or "").strip().rstrip("/")
         if not clean_url:
@@ -252,7 +255,7 @@ class RabClient:
         token: Optional[str] = None,
         insecure: bool = False,
         ca_file: Optional[str] = None,
-        timeout: float = 60.0,
+        timeout: float = DEFAULT_TIMEOUT,
     ) -> "RabClient":
         if token is not None and (user is not None or password is not None):
             raise ValueError("Do not mix token and user/password")
@@ -1219,7 +1222,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--token", help="Bearer PAT (default: $RAB_TOKEN)")
     p.add_argument("--insecure", action="store_true", help="Disable TLS certificate verification")
     p.add_argument("--ca-file", help="CA bundle PEM path (default: $SSL_CERT_FILE)")
-    p.add_argument("--timeout", type=float, default=60.0, help="HTTP timeout seconds (default: 60)")
+    p.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT, help="HTTP timeout seconds (default: 90)")
     p.add_argument("--json", action="store_true", dest="as_json", help="Emit raw JSON instead of compact text/Markdown")
     p.add_argument(
         "--max-chars",

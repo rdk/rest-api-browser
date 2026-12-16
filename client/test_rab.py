@@ -1002,6 +1002,21 @@ class RabClientTests(unittest.TestCase):
         self.assertIn("<title>Bad Gateway</title>", err)
         self.assertLess(len(err), 260)
 
+    def test_the_default_timeout_outlasts_the_servers_own_wait_for_a_decompile(self) -> None:
+        # The server waits up to 25 s for a decompile slot and then 45 s for the decompiler, and answers 503 with
+        # decompile-busy or decompile-timeout (OperationSource.DECOMPILE_PERMIT_TIMEOUT_MS, DECOMPILE_DEADLINE_MS).
+        # A client that gives up before that reports a network timeout instead of the server's answer.
+        server_wait = 25 + 45
+        by_default = {
+            "RabClient()": rab.RabClient(self.base_url, token="t").timeout,
+            "from_env()": rab.RabClient.from_env(base_url=self.base_url, token="t").timeout,
+            "the CLI": rab.build_parser().parse_args(["brief"]).timeout,
+        }
+        self.assertEqual(by_default, dict.fromkeys(by_default, 90.0))
+        self.assertGreater(min(by_default.values()), server_wait)
+        self.assertIn("(default: 90)", rab.build_parser().format_help())
+        self.assertEqual(rab.build_parser().parse_args(["--timeout", "5", "brief"]).timeout, 5.0)
+
 
 if __name__ == "__main__":
     unittest.main()
