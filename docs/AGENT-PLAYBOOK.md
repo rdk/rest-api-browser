@@ -26,7 +26,7 @@ administrator. Start the product with `-Drest.api.browser.decompile=false` to tu
 
 | Surface | Use it when | Output control |
 |---|---|---|
-| MCP (`POST /rest/restbrowser/1/mcp`) | Your client speaks MCP and reaches the instance directly | Markdown; every tool takes `maxChars` (200–200000) |
+| MCP (`POST /rest/restbrowser/1/mcp`) | Your client speaks MCP and reaches the instance directly | Markdown; every tool takes `maxChars` (200–200000); a JSON-RPC batch takes at most 20 messages, and requests past 1 MiB of answers are not run |
 | `client/rab.py` | Scripts, CI, a jump host or a VM that reaches the instance | `--max-chars` (default 6000; cuts text, never JSON), `--json` only when a script parses it |
 | REST + `format=markdown` or `text` | curl, a guest script, anything else | `maxLines`, `startLine`, `limit`; `format=json` only for parsing |
 
@@ -47,6 +47,7 @@ other node before you conclude that something is missing or different.
 | What does this endpoint accept, who may call it, what does it return? | One call: metadata, DTO schemas, handler source, implementations | `investigate_operation_context` (`POST /code/context` · `rab.py context --url <url>`) |
 | What runs for this endpoint? | Read the handler method, then follow its collaborators one at a time | `inspect_operation`, then `decompile_source scope=method` |
 | What does method M of class C do, as deployed? | Decompile one method, not the class | `decompile_source class=C method=M scope=method maxLines=150` (`rab.py source --class C --method M --scope method`) |
+| The decompile failed: what now? | The error code says. `method-not-found` (404): `suggestions` lists the methods the class declares. `decompile-timeout` (503) and `decompile-empty` (500): `decompilerFallback` names the other decompiler to try. `decompile-busy` (503): every slot open to that decompiler is taken; try again shortly, or use the other decompiler, which the `hint` names and which always has a slot | `decompile_source` again with a `method=` from `suggestions`, or with `decompiler=` set to the one `decompilerFallback` names |
 | Is the deployed build what the repository says? | Compare plugin version and enabled time, the manifest's build date and the decompiled method with your checkout | `inspect_plugin view=full`, `read_bundle_resource path=META-INF/MANIFEST.MF`, `decompile_source` |
 | Where does this log line or error text come from? | Search string literals, open the class, then find callers | `grep_bytecode q=<text>` → `inspect_class outline=true` → `find_callers` |
 | Who calls this method? | Callers, narrowed to a package or plugin | `find_callers class= method= packagePrefix=` |

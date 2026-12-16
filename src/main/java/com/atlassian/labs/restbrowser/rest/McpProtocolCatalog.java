@@ -20,6 +20,10 @@ final class McpProtocolCatalog {
     static final String PROTOCOL_VERSION = "2025-03-26";
     static final int MAX_RPC_BODY_BYTES = 65_536;
 
+    /** What the endpoint does with a batch, a notification and a wrongly typed argument (McpResource). */
+    private static final String BATCH_INSTRUCTION = "A batch takes at most 20 messages, and requests past 1 MiB of"
+            + " answers are not run; notifications get 202; a wrongly typed argument is error -32602.";
+
     /**
      * What every MCP client shows the model before its first call: which tool answers which question, and how to keep
      * answers small. Kept under about 1,500 characters; the full recipes are in docs/AGENT-PLAYBOOK.md section 2.
@@ -37,6 +41,7 @@ final class McpProtocolCatalog {
             "- This node (version, cluster, heap): get_environment format=brief.",
             "Keep answers small: scope=method, maxLines, maxChars, format=brief.",
             "Several bundles can carry their own copy of a class: trust loadedFrom.servedBy, not the bundle the bytes came from.",
+            BATCH_INSTRUCTION,
             "More recipes and errors: resource rab://llms-full.txt.");
 
     /** The licensed-user version: the catalog tools only. */
@@ -46,6 +51,7 @@ final class McpProtocolCatalog {
             "- Catalog state and modules: get_catalog_summary format=brief.",
             "- One module as an OpenAPI 3.1 document: export_module_openapi.",
             "Java bytecode and source tools need the system administrator role.",
+            BATCH_INSTRUCTION,
             "More: resource rab://llms-full.txt.");
 
     private McpProtocolCatalog() {
@@ -248,7 +254,7 @@ final class McpProtocolCatalog {
                         Map.entry("limit", "integer"), Map.entry("offset", "integer"), Map.entry("fields", "string"),
                         Map.entry("format", "string")),
                 List.of());
-        tool(j, "resolve_url", "Use when you have a concrete URL (full or /rest/...) and need the operation that serves it; not for keyword search (search_operations). Returns matching operation keys and the extracted pathParams.",
+        tool(j, "resolve_url", "Use when you have a concrete URL (full or /rest/...) and need the operation that serves it; not for keyword search (search_operations). Returns matching operation keys and the extracted pathParams; a path over 2,000 characters or 64 segments is refused (url-too-long).",
                 Map.of("url", "string", "method", "string", "limit", "integer", "format", "string"),
                 List.of("url"));
         tool(j, "get_catalog_summary", "Use first to see the catalog's state: hash, completeness and REST modules (format='brief' is about 200 tokens); not for single endpoints. Returns modules and progress.",
@@ -274,7 +280,7 @@ final class McpProtocolCatalog {
                     Map.of("class", "string", "op", "string", "fromBundle", "integer", "view", "string",
                             "outline", "boolean", "includeImplementations", "boolean"),
                     List.of());
-            tool(j, "find_implementations", "Use when you need who implements an interface or abstract class: live OSGi service providers and concrete subtypes; not for callers (find_callers). Returns providers with their bundles.",
+            tool(j, "find_implementations", "Use when you need who implements an interface or abstract class: live OSGi service providers and concrete subtypes (user apps read first); not for callers (find_callers). Returns providers with their bundles; on truncated, narrow with plugin or bundleId.",
                     Map.of("class", "string", "op", "string", "fromBundle", "integer", "bundleId", "integer",
                             "plugin", "string", "includeAbstract", "boolean", "limit", "integer"),
                     List.of());
@@ -293,7 +299,7 @@ final class McpProtocolCatalog {
                     Map.of("q", "string", "bundleId", "integer", "plugin", "string", "packagePrefix", "string",
                             "caseSensitive", "boolean", "includeUtf8", "boolean", "limit", "integer"),
                     List.of("q"));
-            tool(j, "decompile_source", "Use when you need what deployed code does: decompile one method (scope=method, method=, maxLines=150) rather than a whole class; not for fields or signatures (inspect_class). Returns source and loadedFrom; costs seconds and many tokens on big classes.",
+            tool(j, "decompile_source", "Use when you need what deployed code does: decompile one method (scope=method, method=, maxLines=150) rather than a whole class; not for fields or signatures (inspect_class). Returns source and loadedFrom; costs seconds and many tokens on big classes. Errors: method-not-found (404, suggestions lists the declared methods), decompile-timeout and decompile-busy (503), decompile-empty (500); decompilerFallback names the other decompiler to try. After decompile-timeout the decompiler may still be running: do not retry the same decompiler, use the one decompilerFallback names.",
                     Map.of("class", "string", "op", "string", "method", "string", "scope", "string", "decompiler", "string",
                             "fromBundle", "integer", "startLine", "integer", "maxLines", "integer",
                             "includeMeta", "boolean", "lineNumbers", "boolean"),
