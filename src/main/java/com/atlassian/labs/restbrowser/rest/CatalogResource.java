@@ -239,6 +239,10 @@ public class CatalogResource {
             return RestAuth.error(Response.Status.BAD_REQUEST, "missing-url",
                     "Pass ?url=/rest/... or a full endpoint URL.");
         }
+        String refusal = CatalogQuery.resolveRefusal(url);
+        if (refusal != null) {
+            return RestAuth.error(Response.Status.BAD_REQUEST, "url-too-long", refusal);
+        }
         CatalogSnapshot snapshot = catalog.current(request.getServletContext());
         if (RestAuth.wantsMarkdown(format, request)) {
             return Response.ok(CatalogQuery.resolveUrlMarkdown(snapshot, method, url, limit), MARKDOWN)

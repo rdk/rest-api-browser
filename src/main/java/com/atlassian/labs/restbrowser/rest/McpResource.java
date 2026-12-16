@@ -272,6 +272,11 @@ public class McpResource {
                 if (url == null || url.isBlank()) {
                     yield rpcToolResult(id, new Result(400, "{\"error\":\"missing-url\",\"hint\":\"Pass url argument.\"}"), maxChars);
                 }
+                String refusal = CatalogQuery.resolveRefusal(url);
+                if (refusal != null) {
+                    yield rpcToolResult(id, new Result(400, new Json().beginObject().field("error", "url-too-long")
+                            .field("hint", refusal).endObject().toString()), maxChars);
+                }
                 CatalogSnapshot snap = catalog.current(request.getServletContext());
                 String text = "markdown".equalsIgnoreCase(strArg(args, "format"))
                         ? CatalogQuery.resolveUrlMarkdown(snap, strArg(args, "method"), url, intArg(args, "limit", 10))

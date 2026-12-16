@@ -511,6 +511,18 @@ public class CatalogResourceTest {
     }
 
     @Test
+    public void resolveAnswers400ForAPathOverItsLimits() {
+        login(false, false);
+        for (String url : new String[]{"/rest/api/1/" + "a".repeat(2_000), "/rest/api/1/" + "a/".repeat(64)}) {
+            Response refused = resource.resolveUrl(url, "GET", 5, null, request);
+            assertEquals(400, refused.getStatus());
+            String body = (String) refused.getEntity();
+            assertTrue(body, body.contains("\"url-too-long\"") && body.contains("2000 characters") && body.contains("64 segments"));
+        }
+        assertEquals(200, resource.resolveUrl("/rest/api/1/" + "a/".repeat(60), "GET", 5, null, request).getStatus());
+    }
+
+    @Test
     public void unknownHashAndXsrfErrorsIncludeHints() {
         login(false, false);
         Response nf = resource.index("nonexistent-hash", request);

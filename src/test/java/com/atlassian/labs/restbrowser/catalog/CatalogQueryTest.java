@@ -142,6 +142,27 @@ public class CatalogQueryTest {
     }
 
     @Test
+    public void resolveRefusesAPathOverItsLimitsAndSaysWhich() {
+        assertNull(CatalogQuery.resolveRefusal("https://example.test/ctx/rest/api/2/old/a/b/c"));
+        assertNull(CatalogQuery.resolveRefusal("/rest/api/2/old/" + "a".repeat(CatalogQuery.MAX_RESOLVE_PATH_CHARS - 10)));
+        assertNull("the query does not count", CatalogQuery.resolveRefusal("/rest/api/2/issue/42?jql=" + "a".repeat(5_000)));
+
+        String longPath = "/rest/api/2/old/" + "a".repeat(CatalogQuery.MAX_RESOLVE_PATH_CHARS);
+        String tooLong = CatalogQuery.resolveRefusal(longPath);
+        assertTrue(tooLong, tooLong.contains("2000 characters") && tooLong.contains("has 2010 characters"));
+        String deepPath = "/rest/api/2/old/" + "a/".repeat(CatalogQuery.MAX_RESOLVE_PATH_SEGMENTS);
+        String tooDeep = CatalogQuery.resolveRefusal(deepPath);
+        assertTrue(tooDeep, tooDeep.contains("64 segments") && tooDeep.contains("and 67 segments"));
+
+        // and whoever resolves without asking first gets no match, not a long search
+        for (String url : new String[]{longPath, deepPath}) {
+            assertEquals(0L, JsonParser.parseObject(CatalogQuery.resolveUrlJson(snapshot, "DELETE", url, 5)).get("matchCount"));
+            assertNull(CatalogQuery.resolveTopOperation(snapshot, "DELETE", url));
+        }
+        assertNotNull(CatalogQuery.resolveTopOperation(snapshot, "DELETE", "/rest/api/2/old/" + "a/".repeat(60)));
+    }
+
+    @Test
     public void searchUsesEachWordOnceAndAtMostSixteen() {
         assertEquals(List.of("a", "b"), List.of(CatalogQuery.parseTokens("A a  b A")));
         StringBuilder many = new StringBuilder();

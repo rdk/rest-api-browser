@@ -2,11 +2,13 @@ package com.atlassian.labs.restbrowser.catalog;
 
 import org.junit.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 public class PathTemplateTest {
 
@@ -25,6 +27,31 @@ public class PathTemplateTest {
     private static Map<String, String> match(String template, String url) {
         CatalogQuery.SegmentMatch m = CatalogQuery.matchSegments(PathTemplate.segments(template), List.of(url.split("/")));
         return m == null ? null : m.params();
+    }
+
+    /**
+     * A variable that takes slashes and is not last tries every split of the URL. Each try joined and decoded what the
+     * variable would hold before it looked at the rest: 5.6 s for these segments. The value is built once, for the
+     * split that matched.
+     */
+    @Test(timeout = 30_000)
+    public void aSpanningVariableBeforeTheEndBuildsItsValueOnlyForTheSplitThatMatched() {
+        List<String> template = PathTemplate.segments("repos/{slug}/browse/{path: .*}/raw");
+        List<String> url = new ArrayList<>(List.of("repos", "x", "browse"));
+        for (int i = 0; i < 32_000; i++) {
+            url.add("a");
+        }
+        url.add("zzz");
+        CatalogQuery.matchSegments(template, url.subList(0, 200));   // classes loaded before the clock starts
+        long t = System.nanoTime();
+        assertNull(CatalogQuery.matchSegments(template, url));
+        long ms = (System.nanoTime() - t) / 1_000_000;
+        assertTrue("took " + ms + " ms", ms < 1_000);
+
+        CatalogQuery.SegmentMatch m = CatalogQuery.matchSegments(
+                PathTemplate.segments("{a: .*}/x/{b}/{c: .+}/y/{a}"), List.of("p", "q", "x", "r", "s%20t", "u", "y", "z"));
+        assertEquals(List.of("a", "b", "c"), new ArrayList<>(m.params().keySet()));   // in the template's order
+        assertEquals(Map.of("a", "z", "b", "r", "c", "s t/u"), m.params());           // a later variable of the same name wins
     }
 
     @Test

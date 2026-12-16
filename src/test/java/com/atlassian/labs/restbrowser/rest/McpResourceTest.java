@@ -186,6 +186,17 @@ public class McpResourceTest {
 
     @Test
     @SuppressWarnings("unchecked")
+    public void resolveUrlRefusesAPathOverItsLimits() {
+        Response r = resource.rpc(bytes("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":"
+                + "{\"name\":\"resolve_url\",\"arguments\":{\"url\":\"/rest/demo/1/" + "a/".repeat(2_000) + "\"}}}"), request);
+        Map<String, Object> result = (Map<String, Object>) JsonParser.parseObject((String) r.getEntity()).get("result");
+        assertEquals(Boolean.TRUE, result.get("isError"));
+        String text = String.valueOf(((List<Map<String, Object>>) result.get("content")).get(0).get("text"));
+        assertTrue(text, text.contains("\"url-too-long\"") && text.contains("64 segments"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
     public void readsNumbersAndBooleansSentAsStringsAndRejectsOtherTypes() {
         Response ok = resource.rpc(bytes("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":"
                 + "{\"name\":\"search_operations\",\"arguments\":{\"q\":\"ping\",\"limit\":\"1\",\"deprecated\":\"false\"}}}"), request);

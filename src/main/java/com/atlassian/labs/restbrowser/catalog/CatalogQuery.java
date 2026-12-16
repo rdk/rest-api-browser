@@ -30,6 +30,12 @@ public final class CatalogQuery {
     private static final int DEFAULT_LIMIT = 50;
     private static final int MAX_LIMIT = 200;
     private static final int MAX_RESOLVE_LIMIT = 25;
+    /**
+     * The longest path a URL is resolved for (after {@code /rest/}, without the query), and its most segments: a
+     * template variable that takes slashes tries every split of the segments, for every such template.
+     */
+    public static final int MAX_RESOLVE_PATH_CHARS = 2_000;
+    public static final int MAX_RESOLVE_PATH_SEGMENTS = 64;
     private static final int MAX_PATH_REGEX_LEN = 80;
     private static final Pattern NESTED_QUANTIFIERS = Pattern.compile("\\([^)]*[+*][^)]*\\)[+*]");
 
@@ -246,6 +252,27 @@ public final class CatalogQuery {
             md.append('\n');
         }
         return md.toString();
+    }
+
+    /**
+     * Why a URL is not resolved, for the caller's 400: its path is longer than {@link #MAX_RESOLVE_PATH_CHARS} or has
+     * more than {@link #MAX_RESOLVE_PATH_SEGMENTS} segments. Null when it is resolved.
+     */
+    public static String resolveRefusal(String rawUrl) {
+        String raw = rawUrl == null ? "" : rawUrl.trim();
+        int qIdx = raw.indexOf('?');
+        String normalized = stripRestPrefix(extractUrlPath(qIdx >= 0 ? raw.substring(0, qIdx) : raw));
+        List<String> segments = splitSegments(normalized);
+        if (!overResolveLimits(normalized, segments)) {
+            return null;
+        }
+        return "A URL's path is resolved up to " + MAX_RESOLVE_PATH_CHARS + " characters and "
+                + MAX_RESOLVE_PATH_SEGMENTS + " segments; this one has " + normalized.length() + " characters and "
+                + segments.size() + " segments.";
+    }
+
+    private static boolean overResolveLimits(String normalizedPath, List<String> segments) {
+        return normalizedPath.length() > MAX_RESOLVE_PATH_CHARS || segments.size() > MAX_RESOLVE_PATH_SEGMENTS;
     }
 
     /** Returns the highest-scoring resolved operation for a URL, or {@code null} if nothing matches. */
@@ -506,7 +533,9 @@ public final class CatalogQuery {
 
         int limit = Math.max(1, Math.min(MAX_RESOLVE_LIMIT, rawLimit <= 0 ? 10 : rawLimit));
         List<ResolvedMatch> matches = new ArrayList<>();
-        for (Operation op : snapshot.operations()) {
+        // a path over the limits matches nothing: the endpoints refuse it first (resolveRefusal) and say why
+        List<Operation> candidates = overResolveLimits(normalized, targetSegs) ? List.of() : snapshot.operations();
+        for (Operation op : candidates) {
             OperationSpec spec = op.spec();
             if (method != null && !method.equalsIgnoreCase(spec.method())) {
                 continue;
@@ -543,14 +572,19 @@ public final class CatalogQuery {
         String pat = tpl.get(ti);
         PathTemplate.Part spanning = spanningVariable(pat);
         if (spanning != null) {
-            // {path: .*} takes as many segments as the rest of the template leaves, longest first
+            // {path: .*} takes as many segments as the rest of the template leaves, longest first. Its value is built
+            // for the split whose rest matched, not for every split tried; till then a mark keeps its place among the
+            // parameters (a later variable of the same name still replaces it)
             boolean allowEmpty = !spanning.regex().trim().startsWith(".+") && !spanning.regex().trim().startsWith("(.+");
             int rest = tpl.size() - ti - 1;
             for (int end = target.size() - rest; end >= vi + (allowEmpty ? 0 : 1); end--) {
                 Map<String, String> p = new LinkedHashMap<>(params);
-                p.put(spanning.name(), decodePath(String.join("/", target.subList(vi, end))));
+                p.put(spanning.name(), VALUE_TO_COME);
                 SegmentMatch m = matchFrom(tpl, ti + 1, target, end, p, score + 1);
                 if (m != null) {
+                    if (m.params().get(spanning.name()) == VALUE_TO_COME) {
+                        m.params().put(spanning.name(), decodePath(String.join("/", target.subList(vi, end))));
+                    }
                     return m;
                 }
             }
@@ -563,6 +597,10 @@ public final class CatalogQuery {
         Integer segScore = matchSingleSegment(pat, target.get(vi), p);
         return segScore == null ? null : matchFrom(tpl, ti + 1, target, vi + 1, p, score + segScore);
     }
+
+    /** Stands for a spanning variable's value while the rest of the template is matched; told apart by identity. */
+    @SuppressWarnings("StringOperationCanBeSimplified")
+    private static final String VALUE_TO_COME = new String("");
 
     /** The segment's variable when the segment is one variable whose expression takes slashes too, else null. */
     private static PathTemplate.Part spanningVariable(String segment) {
