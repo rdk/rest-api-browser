@@ -8,6 +8,7 @@ import java.util.function.Function;
  * Reads a JAX-RS path template such as {@code issue/{key: [^/]+}/comment/{id}}: the one place that knows where a
  * template variable starts and ends. A variable's regular expression may hold braces ({@code {id: [0-9]{3}}}) and
  * slashes ({@code [^/]+}), so a template is never split on {@code /} or scanned for {@code }} without counting braces.
+ * Braces are counted the way Jersey counts them: a backslash before one changes nothing.
  */
 public final class PathTemplate {
 
@@ -65,9 +66,31 @@ public final class PathTemplate {
         return names;
     }
 
-    /** The template with every variable written as {@code {}}: the same for {@code {id}} and {@code {key: .+}}. */
+    /**
+     * The template with every variable written as {@code {}}: the same for {@code {id}} and {@code {key: .+}}. It is
+     * the path of an operation's key, so it gives every template what it always gave it, a broken one too: a closing
+     * brace with none open is dropped, and an opening brace that nothing closes takes the rest ({@link #parse} reads
+     * both as literal text).
+     */
     public static String normalize(String template) {
-        return render(template, p -> "{}");
+        if (template == null) {
+            return "";
+        }
+        StringBuilder out = new StringBuilder(template.length());
+        int depth = 0;
+        for (int i = 0; i < template.length(); i++) {
+            char c = template.charAt(i);
+            if (c == '{') {
+                if (depth++ == 0) {
+                    out.append("{}");
+                }
+            } else if (c == '}') {
+                depth = Math.max(0, depth - 1);
+            } else if (depth == 0) {
+                out.append(c);
+            }
+        }
+        return out.toString();
     }
 
     /** The template with every variable written as {@code {name}}, its regular expression dropped (OpenAPI paths). */
@@ -123,9 +146,7 @@ public final class PathTemplate {
         int depth = 0;
         for (int i = open; i < s.length(); i++) {
             char c = s.charAt(i);
-            if (c == '\\') {
-                i++;   // an escaped brace in the regex, \{ or \}
-            } else if (c == '{') {
+            if (c == '{') {
                 depth++;
             } else if (c == '}' && --depth == 0) {
                 return i;

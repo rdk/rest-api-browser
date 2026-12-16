@@ -20,8 +20,20 @@ public class PathTemplateTest {
         assertEquals("issue/{key}/x/{id}/{rest}", PathTemplate.withoutRegex(t));
         assertEquals(List.of("issue", "{key: [^/]+}", "x", "{id: [0-9]{3}}", "{rest: .*}"), PathTemplate.segments(t));
         assertEquals(List.of("a", "b"), PathTemplate.segments("/a//b/"));
-        assertEquals("{}", PathTemplate.normalize("{x:\\{\\d}"));   // an escaped brace in the regex
-        assertEquals("a/{b", PathTemplate.normalize("a/{b"));      // unclosed: literal text
+    }
+
+    /** Jersey counts the braces of a variable's regular expression, and a backslash before one changes nothing. */
+    @Test
+    public void countsBracesTheWayJerseyDoesBackslashOrNot() {
+        String t = "x/{a:\\{}}/y";
+        assertEquals(List.of("a"), PathTemplate.names(t));
+        assertEquals("\\{}", PathTemplate.parse("{a:\\{}}").get(0).regex());
+        assertEquals("x/{a}/y", PathTemplate.withoutRegex(t));
+        assertEquals(List.of("x", "{a:\\{}}", "y"), PathTemplate.segments(t));
+        assertEquals(new org.glassfish.jersey.uri.UriTemplate(t).getTemplateVariables(), PathTemplate.names(t));
+        // a brace that nothing closes is no variable to match, and what its key was is in OperationKeysTest
+        assertEquals(List.of(), PathTemplate.names("a/{b"));
+        assertEquals(List.of("a", "{b"), PathTemplate.segments("a/{b"));
     }
 
     private static Map<String, String> match(String template, String url) {
@@ -78,5 +90,8 @@ public class PathTemplateTest {
         assertEquals(Map.of("id", "7"), match("api/2/item/{id}", "api/latest/item/7"));
         assertNull(match("api/2/item/{id}", "api/later/item/7"));
         assertEquals(Map.of("a", "x", "b", "y.z"), match("{a}-{b}.json", "x-y.z.json"));
+        // the first variable of a segment takes all it can, as in Jersey
+        assertEquals(Map.of("a", "x-y", "b", "z"), match("{a}-{b}", "x-y-z"));
+        assertEquals(Map.of("name", "a.b", "ext", "json"), match("file/{name}.{ext}", "file/a.b.json"));
     }
 }

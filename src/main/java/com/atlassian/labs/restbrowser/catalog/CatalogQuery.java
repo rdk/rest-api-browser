@@ -643,7 +643,7 @@ public final class CatalogQuery {
         for (PathTemplate.Part part : parts) {
             if (part.isVariable()) {
                 names.add(part.name());
-                rx.append("([^/]+?)");
+                rx.append("([^/]+)");   // greedy, as in Jersey: {a}-{b} reads x-y-z as x-y and z
             } else {
                 rx.append(Pattern.quote(part.literal()));
             }
