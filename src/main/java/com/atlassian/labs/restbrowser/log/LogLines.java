@@ -88,8 +88,9 @@ public final class LogLines {
             Pattern.compile("(?i)(" + SECRET_WORD + KEY_END + "[:=]\\s*)" + VALUE),
             // pass=..., and only that: "Tests pass: 12" is no password
             Pattern.compile("(?i)\\b(pass=)" + VALUE),
-            // <password>...</password>, <apiToken attr="x">...</apiToken>
-            Pattern.compile("(?i)(<(" + SECRET_NAME + ")\\b[^>]*>)[^<]*(</\\2\\s*>)"),
+            // <password>...</password>, <apiToken attr="x">...</apiToken>. The attributes stop at the next < as well
+            // as at >: reading on to a far > from every unclosed tag was quadratic
+            Pattern.compile("(?i)(<(" + SECRET_NAME + ")\\b[^<>]*>)[^<]*(</\\2\\s*>)"),
     };
 
     private LogLines() {

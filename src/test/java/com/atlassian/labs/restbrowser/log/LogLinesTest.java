@@ -188,6 +188,21 @@ public class LogLinesTest {
         assertTrue("took " + (System.nanoTime() - t) / 1_000_000 + " ms", System.nanoTime() - t < 2_000_000_000L);
     }
 
+    /**
+     * An XML start tag's attributes were read up to the next {@code >} wherever it was: a run of unclosed tags with
+     * secret names made each of them read to the end of the text, 1.3 s for one entry where this takes 10 ms.
+     */
+    @Test(timeout = 5_000)
+    public void redactsARunOfUnclosedXmlTagsInLinearTime() {
+        String tags = "<token ".repeat(LogLines.MAX_ENTRY_CHARS / 7);
+        LogLines.redact(tags.substring(0, 4_000));   // the patterns are compiled and warm
+        long t = System.nanoTime();
+        assertEquals(tags, LogLines.redact(tags));
+        long ms = (System.nanoTime() - t) / 1_000_000;
+        assertTrue("took " + ms + " ms", ms < 400);
+        assertEquals("<token <token>(hidden)</token>", LogLines.redact("<token <token>abc</token>"));
+    }
+
     @Test
     public void leavesOutEveryLineAfterTheFirstOneThatDidNotFit() {
         String head = "2026-12-10 14:33:44,123 ERROR [main] failed";
