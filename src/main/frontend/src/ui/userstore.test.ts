@@ -465,6 +465,25 @@ describe('UserStore round two', () => {
     expect('leftOut' in kept[1]).toBe(false);
   });
 
+  it('drops a stored entry whose method, id or time is not what the page reads', async () => {
+    const st = new FakeStorage();
+    const ok = { id: 'ok', opKey: 'a', at: 5, method: 'GET', url: '/rest/ok', values: values() };
+    st.data.set('rab-next:u:history', JSON.stringify([
+      { ...ok, id: 'method', method: 5 },   // the welcome page calls method.toUpperCase()
+      { ...ok, id: 'no-method', method: undefined },
+      { ...ok, id: 7 },
+      { ...ok, id: 'time', at: '2026-01-01' },
+      { ...ok, id: 'no-time', at: null },
+      ok,
+    ]));
+    const s = new UserStore('u', st);
+    expect(s.recentHistory().map((e) => e.id)).toEqual(['ok']);
+    expect((await s.history('a')).map((e) => e.id)).toEqual(['ok']);
+    // the next write stores what is left
+    await s.addHistory(entry('a'));
+    expect((JSON.parse(st.data.get('rab-next:u:history')!) as { id: string }[]).map((e) => e.id).slice(1)).toEqual(['ok']);
+  });
+
   it('returns recent history synchronously across operations and stores new preference keys', async () => {
     const st = new FakeStorage();
     const s = new UserStore('u', st);

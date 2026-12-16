@@ -62,11 +62,15 @@ const dropOldest = (list: HistoryEntry[]) => list.slice(0, Math.ceil(list.length
 let counter = 0;
 const newId = () => `${Date.now().toString(36)}-${(counter++).toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 
-/** A stored entry as the page can use it, its values checked (storedValues), or null when it is not one. */
+/**
+ * A stored entry as the page can use it, its values checked (storedValues), or null when it is not one: the page
+ * reads its id (a list key), method (method.toUpperCase()), URL and time without a check of its own.
+ */
 function storedEntry(e: unknown): HistoryEntry | null {
   if (!e || typeof e !== 'object' || Array.isArray(e)) return null;
   const entry = e as HistoryEntry;
   if (typeof entry.opKey !== 'string' || typeof entry.url !== 'string') return null;
+  if (typeof entry.id !== 'string' || typeof entry.method !== 'string' || typeof entry.at !== 'number') return null;
   const values = storedValues(entry.values);
   if (!values) return null;
   const custom = Array.isArray(entry.custom)
