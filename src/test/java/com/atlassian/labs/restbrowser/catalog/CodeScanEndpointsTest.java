@@ -43,6 +43,13 @@ public class CodeScanEndpointsTest {
         }
     }
 
+    /** A class that calls the host's interface. */
+    public static final class Caller {
+        void call(OsgiBundleScanTest.Api api) {
+            api.run();
+        }
+    }
+
     /** A REST resource with two injected collaborators of the host's package. */
     public static class TaskResource {
         private OsgiBundleScanTest.Api api;
@@ -68,9 +75,15 @@ public class CodeScanEndpointsTest {
 
     /** The framework as the scanners find it: the system bundle wired, for the API's package, to each importer. */
     private static MockedStatic<FrameworkUtil> framework(Bundle... importers) {
+        return framework(List.of(importers), List.of());
+    }
+
+    /** The same, with bundles that do not import the API's package. */
+    private static MockedStatic<FrameworkUtil> framework(List<Bundle> importers, List<Bundle> others) {
         Bundle system = OsgiBundleScanTest.bundle(0);
         Map<Long, Bundle> byId = new LinkedHashMap<>();
         byId.put(0L, system);
+        others.forEach(other -> byId.put(other.getBundleId(), other));
         List<BundleWire> wires = new ArrayList<>();
         for (Bundle importer : importers) {
             byId.put(importer.getBundleId(), importer);
@@ -136,6 +149,32 @@ public class CodeScanEndpointsTest {
                     source.findImplementations(null, API, -1, 5L, null, false, 1).json());
             assertEquals(List.of(OsgiBundleScanTest.Sealed.class.getName()), classesOf(narrowed, "implementations"));
             assertFalse(narrowed.containsKey("hint"));
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void callersOfAHostClassNoBundleImportsAreLookedForInEveryBundle() {
+        // A boot-delegated package (sun.*, org.apache.xerces.*) reaches every bundle without a wire: the system
+        // bundle has no importer to name, and the callers may sit anywhere.
+        Bundle userApp = OsgiBundleScanTest.bundle(USER_APP, Caller.class);
+        Bundle product = OsgiBundleScanTest.bundle(5, OsgiBundleScanTest.Sealed.class);
+        try (MockedStatic<FrameworkUtil> osgi = framework(List.of(), List.of(product, userApp))) {
+            Map<String, Object> answer = (Map<String, Object>) parseJson(
+                    source().findCallers(null, API, null, -1, null, null, null, 10).json());
+            assertEquals(List.of(Caller.class.getName()), classesOf(answer, "results"));
+            assertEquals(2L, ((Number) answer.get("scannedClasses")).longValue());
+            assertTrue(String.valueOf(answer.get("note")), String.valueOf(answer.get("note"))
+                    .contains("in every bundle for a java.* class and for a host class whose package no bundle imports"));
+        }
+
+        // With importers the wiring says who can call it, and only they are read.
+        Bundle stranger = OsgiBundleScanTest.bundle(6, Caller.class);
+        try (MockedStatic<FrameworkUtil> osgi = framework(List.of(product), List.of(stranger))) {
+            Map<String, Object> answer = (Map<String, Object>) parseJson(
+                    source().findCallers(null, API, null, -1, null, null, null, 10).json());
+            assertEquals(List.of(), classesOf(answer, "results"));
+            assertEquals(1L, ((Number) answer.get("scannedClasses")).longValue());
         }
     }
 

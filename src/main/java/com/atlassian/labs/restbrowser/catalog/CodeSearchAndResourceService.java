@@ -249,7 +249,8 @@ final class CodeSearchAndResourceService {
             j.field("hint", "Narrow the scan with ?plugin={pluginKey}, ?bundleId={id} or ?packagePrefix=.");
         }
         j.field("note", "Callers in the bundles wired to the target's package (the system bundle exports the host "
-                + "application's packages), or in every bundle for a java.* class. " + SCAN_NOTE);
+                + "application's packages), or in every bundle for a java.* class and for a host class whose package "
+                + "no bundle imports (a boot-delegated one: sun.*, org.apache.xerces.*). " + SCAN_NOTE);
         j.name("results").beginArray();
         for (CallerHit hit : res.hits()) {
             j.beginObject()

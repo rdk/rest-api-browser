@@ -221,8 +221,8 @@ public final class OsgiBytecodeScanner {
 
     /**
      * The classes that call a method of the target: in the bundles wired to the target's package (see
-     * {@link OsgiBundleInspector#providerBundle}), or in every bundle for a {@code java.*} target, unless a bundle or
-     * plugin is given.
+     * {@link OsgiBundleInspector#providerBundle}), or in every bundle for a {@code java.*} target and for a host class
+     * whose package no bundle imports, unless a bundle or plugin is given.
      */
     public static CallersResult findCallers(String targetFqcn, Class<?> loaded, String methodFilter, long targetBundleId,
                                             Long bundleIdFilter, String pluginKeyFilter, String packagePrefix,
@@ -296,7 +296,9 @@ public final class OsgiBytecodeScanner {
             int dot = targetFqcn.lastIndexOf('.');
             String pkg = dot > 0 ? targetFqcn.substring(0, dot) : "";
             List<Bundle> wired = OsgiBundleInspector.bundlesUsingPackage(provider, pkg);
-            if (!wired.isEmpty()) {
+            // The system bundle alone: no bundle imports the package. A boot-delegated one (sun.*,
+            // org.apache.xerces.*) reaches every bundle without a wire, so the callers may sit anywhere.
+            if (wired.stream().anyMatch(b -> b.getBundleId() != 0)) {
                 return wired;
             }
         }
