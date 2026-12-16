@@ -81,6 +81,20 @@ public final class OsgiImplementationFinder {
                                             Long bundleIdFilter, String pluginKeyFilter, boolean includeAbstract,
                                             int rawLimit, Function<Bundle, String> pluginKeyForBundle,
                                             Predicate<Bundle> scanFirst) {
+        return find(targetFqcn, loaded, targetBundleId, bundleIdFilter, pluginKeyFilter, includeAbstract, rawLimit,
+                pluginKeyForBundle, scanFirst, new BundleClasses());
+    }
+
+    /** The classes of the bundles a scan read whole: a request that scans for several types reads each bundle once. */
+    public static final class BundleClasses {
+        private final Map<Long, List<ClassHierarchy>> byBundleId = new HashMap<>();
+    }
+
+    /** As above, for one of several scans of a request: a bundle already in {@code read} is not read again. */
+    public static ImplementationResult find(String targetFqcn, Class<?> loaded, long targetBundleId,
+                                            Long bundleIdFilter, String pluginKeyFilter, boolean includeAbstract,
+                                            int rawLimit, Function<Bundle, String> pluginKeyForBundle,
+                                            Predicate<Bundle> scanFirst, BundleClasses read) {
         int limit = Math.max(1, Math.min(100, rawLimit <= 0 ? 30 : rawLimit));
         List<OsgiServiceHit> serviceHits = new ArrayList<>();
         Set<Bundle> serviceBundles = new LinkedHashSet<>();
@@ -117,7 +131,7 @@ public final class OsgiImplementationFinder {
 
         SubtypeScan scan = scanSubtypes(targetFqcn, candidates, !filtered, includeAbstract, limit, pluginKeyForBundle,
                 scanFirst, OsgiBundleInspector::bundlesUsingPackage, MAX_SCANNED_CLASSES,
-                System.nanoTime() + TIME_BUDGET_MS * 1_000_000L);
+                System.nanoTime() + TIME_BUDGET_MS * 1_000_000L, read);
         return new ImplementationResult(List.copyOf(serviceHits), scan.hits(), scan.scannedBundles(),
                 scan.scannedClasses(), scan.truncated());
     }
@@ -135,12 +149,13 @@ public final class OsgiImplementationFinder {
      * Reads the class hierarchies of {@code initial}, then, with {@code follow}, of the bundles wired to the package of
      * each extendable subtype found (a round at a time), and matches the subtypes of {@code targetFqcn} over all the
      * classes read, whatever bundle each one came from. Each round reads the bundles {@code scanFirst} accepts first.
+     * A bundle in {@code read} is taken from there, with the same cap, and one read whole is added to it.
      */
     static SubtypeScan scanSubtypes(String targetFqcn, List<Bundle> initial, boolean follow, boolean includeAbstract,
                                     int limit, Function<Bundle, String> pluginKeyForBundle,
                                     Predicate<Bundle> scanFirst,
                                     BiFunction<Bundle, String, List<Bundle>> usersOfPackage,
-                                    int maxClasses, long deadlineNanos) {
+                                    int maxClasses, long deadlineNanos, BundleClasses read) {
         Map<String, Found> classes = new LinkedHashMap<>();
         Set<Long> scannedIds = new HashSet<>();
         Set<String> followed = new HashSet<>();
@@ -160,6 +175,22 @@ public final class OsgiImplementationFinder {
                     break;
                 }
                 scannedBundles++;
+                List<ClassHierarchy> known = read.byBundleId.get(b.getBundleId());
+                if (known != null) {
+                    for (ClassHierarchy h : known) {
+                        if (scannedClasses >= maxClasses) {
+                            truncated = true;
+                            break;
+                        }
+                        scannedClasses++;
+                        classes.putIfAbsent(h.name(), new Found(h, b));
+                    }
+                    if (truncated) {
+                        break;
+                    }
+                    continue;
+                }
+                List<ClassHierarchy> whole = new ArrayList<>();
                 try {
                     Enumeration<URL> entries = b.findEntries("/", "*.class", true);
                     while (entries != null && entries.hasMoreElements()) {
@@ -175,7 +206,11 @@ public final class OsgiImplementationFinder {
                         ClassHierarchy h = ClassFileInspector.readHierarchy(BytecodeReader.readUrl(url));
                         if (h != null) {
                             classes.putIfAbsent(h.name(), new Found(h, b));
+                            whole.add(h);
                         }
+                    }
+                    if (!truncated) {
+                        read.byBundleId.put(b.getBundleId(), whole);
                     }
                 } catch (RuntimeException | LinkageError ignored) {
                     // bundle transitioned mid-scan

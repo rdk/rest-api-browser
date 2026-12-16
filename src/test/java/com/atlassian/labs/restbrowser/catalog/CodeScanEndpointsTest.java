@@ -26,6 +26,8 @@ import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -38,6 +40,16 @@ public class CodeScanEndpointsTest {
     public static final class UserTask implements OsgiBundleScanTest.Api {
         @Override
         public void run() {
+        }
+    }
+
+    /** A REST resource with two injected collaborators of the host's package. */
+    public static class TaskResource {
+        private OsgiBundleScanTest.Api api;
+        private OsgiBundleScanTest.AbstractApi base;
+
+        public String run() {
+            return String.valueOf(api) + base;
         }
     }
 
@@ -124,6 +136,47 @@ public class CodeScanEndpointsTest {
                     source.findImplementations(null, API, -1, 5L, null, false, 1).json());
             assertEquals(List.of(OsgiBundleScanTest.Sealed.class.getName()), classesOf(narrowed, "implementations"));
             assertFalse(narrowed.containsKey("hint"));
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void theContextReadsEachBundleOnceForAllTheFieldsOfOneCall() throws Exception {
+        Bundle product = OsgiBundleScanTest.bundle(5, OsgiBundleScanTest.Sealed.class, OsgiBundleScanTest.Impl.class);
+        Bundle userApp = OsgiBundleScanTest.bundle(USER_APP, UserTask.class);
+        ModuleDiscovery discovery = mock(ModuleDiscovery.class);
+        JerseyModelSource jersey = mock(JerseyModelSource.class);
+        ModuleDiscovery.RestModule mod = new ModuleDiscovery.RestModule("p:mod", "demo/1", "/demo", "1", true,
+                "p", "Plugin P", "1.0", "Demo module", mock(com.atlassian.plugin.Plugin.class), null);
+        when(discovery.discover()).thenReturn(List.of(mod));
+        java.lang.reflect.Method run = TaskResource.class.getDeclaredMethod("run");
+        when(jersey.handler(mod, "p:mod:GET:run")).thenReturn(java.util.Optional.of(
+                new JerseyModelSource.Handler(run, run, TaskResource.class, List.of())));
+        OperationSource source = new OperationSource(discovery, () -> jersey, null, null, () -> true) {
+            @Override
+            boolean userInstalled(Bundle b) {
+                return b.getBundleId() == USER_APP;
+            }
+        };
+        OperationDetails details = new OperationDetails(discovery, () -> jersey,
+                new ProductAdapter(mock(com.atlassian.sal.api.ApplicationProperties.class), () -> null));
+
+        try (MockedStatic<FrameworkUtil> osgi = framework(product, userApp)) {
+            Result ctx = source.investigationContext(null, "p:mod:GET:run", null, null, 120, 2, false, true, false,
+                    false, "cfr", details);
+            assertEquals(200, ctx.status());
+            Map<String, List<String>> implementations = new LinkedHashMap<>();
+            for (Map<String, Object> dep : (List<Map<String, Object>>) ((Map<String, Object>) parseJson(ctx.json()))
+                    .get("dependencies")) {
+                implementations.put((String) dep.get("field"), (List<String>) dep.get("implementations"));
+            }
+            assertEquals(List.of(UserTask.class.getName(), OsgiBundleScanTest.Sealed.class.getName()),
+                    implementations.get("api"));
+            assertEquals(List.of(OsgiBundleScanTest.Impl.class.getName()), implementations.get("base"));
+
+            // Two fields, two scans of the same bundles: each bundle's classes were read once.
+            verify(product, times(1)).findEntries("/", "*.class", true);
+            verify(userApp, times(1)).findEntries("/", "*.class", true);
         }
     }
 }

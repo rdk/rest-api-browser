@@ -602,6 +602,7 @@ final class CodeInvestigationService {
         if (includeImplementations) {
             j.name("dependencies").beginArray();
             Set<Class<?>> seenDepTypes = new LinkedHashSet<>();
+            OsgiImplementationFinder.BundleClasses read = new OsgiImplementationFinder.BundleClasses();
             int depCount = 0;
             for (Class<?> ownerCls : new Class<?>[]{
                     op.handler().handlerClass() == null ? null : TypeProxyUnwrapper.targetClass(op.handler().handlerClass()),
@@ -625,7 +626,7 @@ final class CodeInvestigationService {
                     Bundle fb = OsgiBundleInspector.bundleOf(ft);
                     ImplementationResult ir = OsgiImplementationFinder.find(
                             ftn, ft, fb == null ? -1L : fb.getBundleId(), null, null, false, 5, targets::pluginKeyForBundle,
-                            owner::userInstalled);
+                            owner::userInstalled, read);
                     j.beginObject()
                             .field("field", f.getName())
                             .field("type", ftn)

@@ -3,6 +3,7 @@ package com.atlassian.labs.restbrowser.inspect.osgi;
 import com.atlassian.labs.restbrowser.inspect.osgi.OsgiBytecodeScanner.ScanOutcome;
 import com.atlassian.labs.restbrowser.inspect.osgi.OsgiClassSearcher.SearchHit;
 import com.atlassian.labs.restbrowser.inspect.osgi.OsgiClassSearcher.SearchResult;
+import com.atlassian.labs.restbrowser.inspect.osgi.OsgiImplementationFinder.BundleClasses;
 import com.atlassian.labs.restbrowser.inspect.osgi.OsgiImplementationFinder.ImplHit;
 import com.atlassian.labs.restbrowser.inspect.osgi.OsgiImplementationFinder.SubtypeScan;
 import org.junit.Test;
@@ -27,6 +28,8 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -109,7 +112,7 @@ public class OsgiBundleScanTest {
         Bundle withApi = bundle(1, Api.class);
 
         SubtypeScan scan = OsgiImplementationFinder.scanSubtypes(API, List.of(withImpl, withAbstract, withApi), false,
-                false, 10, null, null, ONLY_ITSELF, 8_000, System.nanoTime() + FAR);
+                false, 10, null, null, ONLY_ITSELF, 8_000, System.nanoTime() + FAR, new BundleClasses());
 
         assertEquals(1, scan.hits().size());
         ImplHit hit = scan.hits().get(0);
@@ -133,14 +136,14 @@ public class OsgiBundleScanTest {
         };
 
         SubtypeScan scan = OsgiImplementationFinder.scanSubtypes(API, List.of(withApi, withAbstract), true, false, 10,
-                null, null, users, 8_000, System.nanoTime() + FAR);
+                null, null, users, 8_000, System.nanoTime() + FAR, new BundleClasses());
         assertEquals(List.of(Sealed.class.getName(), Impl.class.getName()),
                 scan.hits().stream().map(ImplHit::fqcn).toList());
         assertEquals("Sealed, a final subtype, is not followed", List.of(2L, 3L), followed);
         assertEquals(3, scan.scannedBundles());
 
         SubtypeScan notFollowed = OsgiImplementationFinder.scanSubtypes(API, List.of(withApi, withAbstract), false,
-                true, 10, null, null, users, 8_000, System.nanoTime() + FAR);
+                true, 10, null, null, users, 8_000, System.nanoTime() + FAR, new BundleClasses());
         assertEquals(List.of(Sealed.class.getName(), AbstractApi.class.getName()),
                 notFollowed.hits().stream().map(ImplHit::fqcn).toList());
     }
@@ -150,18 +153,18 @@ public class OsgiBundleScanTest {
         Bundle all = bundle(1, Api.class, AbstractApi.class, Impl.class, Sealed.class);
 
         SubtypeScan limited = OsgiImplementationFinder.scanSubtypes(API, List.of(all), false, false, 1, null, null,
-                ONLY_ITSELF, 8_000, System.nanoTime() + FAR);
+                ONLY_ITSELF, 8_000, System.nanoTime() + FAR, new BundleClasses());
         assertEquals(1, limited.hits().size());
         assertTrue(limited.truncated());
 
         SubtypeScan capped = OsgiImplementationFinder.scanSubtypes(API, List.of(all, bundle(2, Impl.class)), false,
-                false, 10, null, null, ONLY_ITSELF, 2, System.nanoTime() + FAR);
+                false, 10, null, null, ONLY_ITSELF, 2, System.nanoTime() + FAR, new BundleClasses());
         assertTrue(capped.truncated());
         assertEquals(List.of(), capped.hits());
         assertEquals(2, capped.scannedClasses());
 
         SubtypeScan late = OsgiImplementationFinder.scanSubtypes(API, List.of(all), false, false, 10, null, null,
-                ONLY_ITSELF, 8_000, System.nanoTime() - 1);
+                ONLY_ITSELF, 8_000, System.nanoTime() - 1, new BundleClasses());
         assertTrue(late.truncated());
         assertEquals(0, late.scannedBundles());
     }
@@ -174,13 +177,13 @@ public class OsgiBundleScanTest {
         java.util.function.Predicate<Bundle> userInstalled = b -> b.getBundleId() >= 200;
 
         SubtypeScan idOrder = OsgiImplementationFinder.scanSubtypes(API, List.of(product, userApp), false, false, 10,
-                null, null, ONLY_ITSELF, 3, System.nanoTime() + FAR);
+                null, null, ONLY_ITSELF, 3, System.nanoTime() + FAR, new BundleClasses());
         assertTrue(idOrder.truncated());
         assertEquals("the cap cut the app", List.of(Sealed.class.getName()),
                 idOrder.hits().stream().map(ImplHit::fqcn).toList());
 
         SubtypeScan userFirst = OsgiImplementationFinder.scanSubtypes(API, List.of(product, userApp), false, false, 10,
-                null, userInstalled, ONLY_ITSELF, 3, System.nanoTime() + FAR);
+                null, userInstalled, ONLY_ITSELF, 3, System.nanoTime() + FAR, new BundleClasses());
         assertTrue(userFirst.truncated());
         assertEquals(3, userFirst.scannedClasses());
         assertEquals("the cap cut a product class", List.of(Impl.class.getName()),
@@ -191,9 +194,38 @@ public class OsgiBundleScanTest {
         Bundle productToo = bundle(6, Sealed.class);
         BiFunction<Bundle, String, List<Bundle>> users = (b, pkg) -> List.of(withApi, productToo, userApp);
         SubtypeScan followed = OsgiImplementationFinder.scanSubtypes(API, List.of(withApi), true, false, 10,
-                null, userInstalled, users, 3, System.nanoTime() + FAR);
+                null, userInstalled, users, 3, System.nanoTime() + FAR, new BundleClasses());
         assertTrue(followed.truncated());
         assertEquals(List.of(Impl.class.getName()), followed.hits().stream().map(ImplHit::fqcn).toList());
+    }
+
+    @Test
+    public void scansThatShareTheirReadBundlesReadEachWholeBundleOnce() {
+        Bundle whole = bundle(1, Api.class, AbstractApi.class, Impl.class);
+        Bundle cut = bundle(2, Sealed.class, String.class);
+        BundleClasses read = new BundleClasses();
+
+        SubtypeScan first = OsgiImplementationFinder.scanSubtypes(API, List.of(whole, cut), false, false, 10, null,
+                null, ONLY_ITSELF, 4, System.nanoTime() + FAR, read);
+        assertTrue("the cap cut the second bundle", first.truncated());
+        assertEquals(List.of(Sealed.class.getName(), Impl.class.getName()),
+                first.hits().stream().map(ImplHit::fqcn).toList());
+
+        SubtypeScan second = OsgiImplementationFinder.scanSubtypes(AbstractApi.class.getName(), List.of(whole, cut),
+                false, false, 10, null, null, ONLY_ITSELF, 8_000, System.nanoTime() + FAR, read);
+        assertEquals(List.of(Impl.class.getName()), second.hits().stream().map(ImplHit::fqcn).toList());
+        assertEquals(5, second.scannedClasses());
+        assertFalse(second.truncated());
+        verify(whole, times(1)).findEntries("/", "*.class", true);
+        verify(cut, times(2)).findEntries("/", "*.class", true);
+
+        // The classes taken from memory count for the cap as the ones read do: the answer is the one a scan alone gives.
+        SubtypeScan capped = OsgiImplementationFinder.scanSubtypes(API, List.of(whole, cut), false, false, 10, null,
+                null, ONLY_ITSELF, 2, System.nanoTime() + FAR, read);
+        assertTrue(capped.truncated());
+        assertEquals(2, capped.scannedClasses());
+        assertEquals(List.of(), capped.hits());
+        verify(whole, times(1)).findEntries("/", "*.class", true);
     }
 
     // ---- which bundle's wiring says who can use a class
