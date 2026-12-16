@@ -62,4 +62,19 @@ describe('ui/App', () => {
     // the address bar and the browser's history outlive the page: the credentials are not in them
     expect(location.search).toBe('?op=' + encodeURIComponent(thing.key) + '&q.expand=names');
   });
+
+  it('a recent request picked on the welcome page says what history left out, and is not sent with the placeholder', async () => {
+    const change = op('jira:api2', 'POST', 'user/password', { consumes: ['application/json'] });
+    // an entry as an earlier version stored it: the flag, and the placeholder in the body
+    localStorage.setItem('rab-next:/jira:history', JSON.stringify([{
+      id: 'h1', opKey: change.key, at: Date.now() - 60_000, method: 'POST', url: '/jira/rest/api/2/user/password', status: 204, redacted: true,
+      values: { path: {}, query: {}, header: {}, matrix: {}, contentType: 'application/json', body: '{"name":"fred","password":"(hidden)"}' },
+    }]));
+    await openApp([change]);
+
+    act(() => (document.querySelector('[data-testid=welcome-recent] .rab-n-welcome-recent-item') as HTMLButtonElement).click());
+    expect(await waitUntil(() => !!document.querySelector('[data-testid=send]'))).toBe(true);
+    expect(document.querySelector('[data-testid=left-out-note]')?.textContent).toContain('body password');
+    expect((document.querySelector('[data-testid=send]') as HTMLButtonElement).disabled).toBe(true);
+  });
 });
