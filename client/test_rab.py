@@ -781,6 +781,25 @@ class RabClientTests(unittest.TestCase):
         self.assertIn("error", err.getvalue())
         self.assertNotIn("usage error", err.getvalue())
 
+    def test_callers_grep_and_impls_say_when_the_scan_was_cut(self) -> None:
+        cut = {"truncated": True, "hint": "Narrow the scan with ?plugin={pluginKey}.", "note": "Reads up to 20000 classes in 4 s."}
+        for fmt, data, row in (
+            (rab.format_callers, {"target": "a.B", "count": 1, "scannedClasses": 20000,
+                                  "results": [{"class": "a.Caller", "bundleId": 5, "calls": ["run()"]}]}, "a.Caller\t"),
+            (rab.format_grep, {"query": "x", "count": 1, "scannedClasses": 20000,
+                               "results": [{"class": "a.Hit", "bundleId": 5, "matches": ["x"]}]}, "a.Hit\t"),
+            (rab.format_impls, {"target": "a.B", "serviceCount": 0, "implementationCount": 1, "bundleId": 5,
+                                "implementations": [{"class": "a.Impl", "via": "class", "bundleId": 5}]}, "IMPL\ta.Impl\t"),
+        ):
+            lines = fmt({**data, **cut}).splitlines()
+            self.assertTrue(lines[0].endswith(", truncated)"), lines[0])
+            self.assertTrue(lines[1].startswith(row), lines[1])
+            self.assertEqual(lines[2:], ["hint: " + cut["hint"], "note: " + cut["note"]])
+
+            whole = fmt({**data, "truncated": False})
+            self.assertNotIn("truncated", whole)
+            self.assertEqual(len(whole.splitlines()), 2)
+
     def test_classes_searches_class_names(self) -> None:
         payload = json.dumps({"format": 1, "query": "IssueServ", "limit": 5, "count": 1, "truncated": True,
                               "results": [{"class": "com.example.IssueService", "simpleName": "IssueService",

@@ -897,10 +897,17 @@ class RabClient:
 # ---------- compact formatters ----------
 
 
+def _scan_notes(data: Dict[str, Any]) -> List[str]:
+    """What the server says about a scan it cut short or that has limits: its hint and its note."""
+    return [f"{key}: {data[key]}" for key in ("hint", "note") if data.get(key)]
+
+
 def format_impls(data: Dict[str, Any]) -> str:
     lines = [
         f"# Implementations of {data.get('target')} (services={data.get('serviceCount', 0)}, "
-        f"impls={data.get('implementationCount', 0)}, bundle={data.get('bundleId')})"
+        f"impls={data.get('implementationCount', 0)}, bundle={data.get('bundleId')}"
+        + (", truncated" if data.get("truncated") else "")
+        + ")"
     ]
     for s in data.get("osgiServices") or []:
         lines.append(
@@ -912,21 +919,23 @@ def format_impls(data: Dict[str, Any]) -> str:
             f"IMPL\t{impl.get('class')}\tvia={impl.get('via')}\tbundle={impl.get('bundleId')}\t"
             f"plugin={impl.get('plugin') or '-'}"
         )
-    return "\n".join(lines) + "\n"
+    return "\n".join(lines + _scan_notes(data)) + "\n"
 
 
 def format_callers(data: Dict[str, Any]) -> str:
     lines = [
         f"# Callers of {data.get('target')}"
         + (f"#{data['method']}" if data.get("method") else "")
-        + f" (count={data.get('count', 0)}, scannedClasses={data.get('scannedClasses', 0)})"
+        + f" (count={data.get('count', 0)}, scannedClasses={data.get('scannedClasses', 0)}"
+        + (", truncated" if data.get("truncated") else "")
+        + ")"
     ]
     for hit in data.get("results") or []:
         lines.append(
             f"{hit.get('class')}\tbundle={hit.get('bundleId')}\tplugin={hit.get('plugin') or '-'}\t"
             f"calls={'; '.join(hit.get('calls') or [])}"
         )
-    return "\n".join(lines) + "\n"
+    return "\n".join(lines + _scan_notes(data)) + "\n"
 
 
 def format_listeners(data: Dict[str, Any]) -> str:
@@ -943,11 +952,7 @@ def format_listeners(data: Dict[str, Any]) -> str:
                 f"{hit.get('class')}.{name}\tevent={m.get('event')}\tvia={m.get('via')}\t"
                 f"bundle={hit.get('bundleId')}\tplugin={hit.get('plugin') or '-'}"
             )
-    if data.get("hint"):
-        lines.append(f"hint: {data['hint']}")
-    if data.get("note"):
-        lines.append(f"note: {data['note']}")
-    return "\n".join(lines) + "\n"
+    return "\n".join(lines + _scan_notes(data)) + "\n"
 
 
 def _bundle_label(b: Optional[Dict[str, Any]]) -> str:
@@ -998,13 +1003,17 @@ def format_package(data: Dict[str, Any]) -> str:
 
 
 def format_grep(data: Dict[str, Any]) -> str:
-    lines = [f"# Grep {data.get('query')!r} (count={data.get('count', 0)}, scannedClasses={data.get('scannedClasses', 0)})"]
+    lines = [
+        f"# Grep {data.get('query')!r} (count={data.get('count', 0)}, scannedClasses={data.get('scannedClasses', 0)}"
+        + (", truncated" if data.get("truncated") else "")
+        + ")"
+    ]
     for hit in data.get("results") or []:
         lines.append(
             f"{hit.get('class')}\tbundle={hit.get('bundleId')}\tplugin={hit.get('plugin') or '-'}\t"
             f"{' | '.join(hit.get('matches') or [])}"
         )
-    return "\n".join(lines) + "\n"
+    return "\n".join(lines + _scan_notes(data)) + "\n"
 
 
 def format_classes(data: Dict[str, Any]) -> str:
