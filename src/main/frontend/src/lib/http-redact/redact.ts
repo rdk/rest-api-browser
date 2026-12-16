@@ -1,4 +1,4 @@
-import { maskJson } from '../json-lines';
+import { maskJson, membersWithString } from '../json-lines';
 import { safeDecode } from '../text';
 
 /**
@@ -6,7 +6,9 @@ import { safeDecode } from '../text';
  * Synchronized strictly with EchoResource.java on the server.
  */
 
-const HIDDEN = '"(hidden)"';
+/** What cleanRequestBody writes in place of a secret value: it says a value was there, and is never one to send. */
+export const PLACEHOLDER = '(hidden)';
+const HIDDEN = JSON.stringify(PLACEHOLDER);
 
 const SECRET_WORDS = new Set([
   'secret', 'secrets', 'password', 'passwords', 'passwd', 'pwd',
@@ -122,11 +124,38 @@ export function cleanRequestBody(body: string, contentType: string | undefined):
       const n = safeDecode(eq < 0 ? pair : pair.slice(0, eq), true);
       if (eq < 0 || !isSecretMember(n) || !safeDecode(pair.slice(eq + 1), true).trim()) return pair;
       redacted = true;
-      return pair.slice(0, eq + 1) + encodeURIComponent('(hidden)');
+      return pair.slice(0, eq + 1) + encodeURIComponent(PLACEHOLDER);
     });
     return { body: pairs.join('&'), redacted };
   }
   return SECRET_TEXT.test(body) ? { body: undefined, redacted: true } : { body, redacted: false };
+}
+
+// A member whose value is the placeholder, in a JSON text that cannot be read as a whole; its name as written.
+const PLACEHOLDER_MEMBER = /"((?:[^"\\]|\\.)*)"\s*:\s*"\(hidden\)"/g;
+
+/**
+ * The names of the members of a body that hold the placeholder cleanRequestBody writes, each once: the members of a
+ * JSON body at any depth, or the fields of a form body. JSON that cannot be read (history cut it at its length limit,
+ * or it is being edited) is searched as text, so that a placeholder still in it is found.
+ */
+export function placeholderMembers(body: string): string[] {
+  const trimmed = body.trimStart();
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    return membersWithString(body, PLACEHOLDER) ?? [...new Set([...body.matchAll(PLACEHOLDER_MEMBER)].map((m) => {
+      try {
+        return JSON.parse(`"${m[1]}"`) as string;
+      } catch {
+        return m[1];
+      }
+    }))];
+  }
+  const names = new Set<string>();
+  for (const pair of body.split('&')) {
+    const eq = pair.indexOf('=');
+    if (eq >= 0 && safeDecode(pair.slice(eq + 1), true) === PLACEHOLDER) names.add(safeDecode(pair.slice(0, eq), true));
+  }
+  return [...names];
 }
 
 // A URL's user info ("user:password@"), after its scheme.

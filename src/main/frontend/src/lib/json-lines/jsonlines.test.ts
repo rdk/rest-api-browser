@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildLines, find, formatJson, jsonValueText, maskJson, visibleLines } from '.';
+import { buildLines, find, formatJson, jsonValueText, maskJson, membersWithString, visibleLines } from '.';
 
 const texts = (t: string) => buildLines(t)!.lines.map((l) => '  '.repeat(l.depth) + l.text);
 
@@ -165,6 +165,15 @@ describe('maskJson second review', () => {
       text: '{"secret": "*", "arr": "*", "ok": 1}',
       masked: 2,
     });
+  });
+});
+
+describe('membersWithString', () => {
+  it('names the members whose value is that string, at any depth, each once; null for text that is not JSON', () => {
+    const text = '{"a":"(hidden)","b":{"c":"(hidden)","d":["(hidden)"],"e":"x (hidden)"},"l":[{"a":"(hidden)"}],"u\\u0041":"\\u0028hidden)","n":1}';
+    expect(membersWithString(text, '(hidden)')).toEqual(['a', 'c', 'uA']);
+    expect(membersWithString('{"a":1}', '(hidden)')).toEqual([]);
+    expect(membersWithString('{"a":"(hidden)"', '(hidden)')).toBeNull();
   });
 });
 

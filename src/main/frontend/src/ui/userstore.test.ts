@@ -441,6 +441,30 @@ describe('UserStore round two', () => {
     expect(proxyAuth.redacted).toBe(true);
   });
 
+  it('records the names of what an entry left out, and reads them back checked', async () => {
+    const st = new FakeStorage();
+    const s = new UserStore('u', st);
+    const e = await s.addHistory(entry('a', {
+      values: { ...values({ Authorization: 'Basic x' }), query: { os_password: ['pw'], q: ['1'] }, body: '{"name":"fred","password":"pw"}' },
+      custom: [{ name: ' X-Api-Key ', value: 'k' }, { name: 'Cookie', value: ' ' }, { name: 'X-Trace', value: '1' }],
+    }));
+    expect(e.redacted).toBe(true);
+    expect(e.leftOut).toEqual({ header: ['Authorization', 'X-Api-Key'], query: ['os_password'], body: ['password'] });
+    expect((await s.history('a'))[0].leftOut).toEqual(e.leftOut);
+    const plain = await s.addHistory(entry('a', { values: { ...values(), body: '{"a":1}' } }));
+    expect(plain.redacted).toBeUndefined();
+    expect('leftOut' in plain).toBe(false);
+
+    // storage is shared with other versions and hand edits: names of another kind are not passed on to the form
+    st.data.set('rab-next:u:history', JSON.stringify([
+      { id: 'odd', opKey: 'a', at: 1, method: 'GET', url: '/rest/x', values: values(), redacted: true, leftOut: { header: 'Authorization', body: [1, 'password'] } },
+      { id: 'old', opKey: 'a', at: 0, method: 'GET', url: '/rest/x', values: values(), redacted: true },
+    ]));
+    const kept = await s.history('a');
+    expect(kept[0].leftOut).toEqual({ body: ['password'] });
+    expect('leftOut' in kept[1]).toBe(false);
+  });
+
   it('returns recent history synchronously across operations and stores new preference keys', async () => {
     const st = new FakeStorage();
     const s = new UserStore('u', st);

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CANCEL_GRACE_MS, checkAt, countFormWarnings, emptyDraft, isSendGestureClick, regexOf, templateRegexes, tryBuild, valuesOf, withTemplateParams,
 } from './operationform';
+import { cleanValues, restoredForm } from './historyvalues';
 import type { Operation, Summary } from './types';
 
 const summary: Summary = {
@@ -64,6 +65,45 @@ describe('operationform', () => {
     draft.custom = [{ name: 'X-Extra', value: 'yes' }];
     const ok = tryBuild(summary, op, draft);
     expect(ok.request?.headers['X-Extra']).toBe('yes');
+  });
+
+  it('refuses to build a restored request while its body holds the placeholder history wrote for a secret', () => {
+    const post: Operation = { ...op, key: 'mod:POST:user/password', path: 'user/password', params: [{ name: 'os_password', in: 'form', type: 'string', required: false }] };
+    const sent = { ...emptyDraft(post).values, body: '{"name":"fred","password":"s3cret","nested":{"apiToken":"t"},"requirePassword":true}' };
+    const stored = cleanValues(sent);
+    expect(stored.values.body).toBe('{"name":"fred","password":"(hidden)","nested":{"apiToken":"(hidden)"},"requirePassword":"(hidden)"}');
+    const entry = { values: stored.values, redacted: true, leftOut: stored.leftOut };
+
+    const restored = { ...emptyDraft(post), ...restoredForm(entry) };
+    const refused = tryBuild(summary, post, restored);
+    expect(refused.request).toBeUndefined();
+    expect(refused.error).toBe('Fill in what history left out of the body: password, apiToken, requirePassword');
+    expect(refused.url).toBe('/jira/rest/api/2/user/password');
+
+    // each member filled in leaves the list; with the last one the request is built, as typed
+    const body = '{"name":"fred","password":"new","nested":{"apiToken":"t2"},"requirePassword":"(hidden)"}';
+    expect(tryBuild(summary, post, { ...restored, values: { ...restored.values, body } }).error)
+      .toBe('Fill in what history left out of the body: requirePassword');
+    const ready = tryBuild(summary, post, { ...restored, values: { ...restored.values, body: body.replace('"(hidden)"', 'true') } });
+    expect(ready.error).toBeUndefined();
+    expect(ready.request?.body).toBe('{"name":"fred","password":"new","nested":{"apiToken":"t2"},"requirePassword":true}');
+
+    // an entry of an earlier version has the flag and the placeholder only: the same refusal
+    const old = { ...emptyDraft(post), ...restoredForm({ values: stored.values, redacted: true }) };
+    expect(tryBuild(summary, post, old)).toEqual({ ...refused });
+    const form = { ...emptyDraft(post).values, contentType: 'application/x-www-form-urlencoded', body: 'os_username=fred&os_password=(hidden)' };
+    expect(tryBuild(summary, post, { ...emptyDraft(post), ...restoredForm({ values: form, redacted: true }) }))
+      .toEqual({ ...refused, error: 'Fill in what history left out of the body: os_password' });
+
+    // the same text typed by hand into a request that was not restored is a value: it is sent
+    const typed = tryBuild(summary, post, { ...emptyDraft(post), values: { ...sent, body: stored.values.body } });
+    expect(typed.error).toBeUndefined();
+    expect(typed.request?.body).toBe(stored.values.body);
+
+    // a body that is not sent (the form fields make the body) holds nothing back
+    const fields = tryBuild(summary, post, { ...restored, values: { ...restored.values, form: { os_password: ['pw'] } } });
+    expect(fields.error).toBeUndefined();
+    expect(fields.request?.body).toBe('os_password=pw');
   });
 
   it('counts a click on Cancel as part of the gesture that sent: a second click, or one right after Cancel showed', () => {

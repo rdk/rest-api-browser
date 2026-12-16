@@ -1,3 +1,4 @@
+import type { LeftOut } from './historyvalues';
 import type { RequestValues } from './request';
 
 /** What the form holds: the values, the extra headers and the XSRF switch; not the response. */
@@ -5,6 +6,8 @@ export interface FormState {
   values: RequestValues;
   custom: { name: string; value: string }[];
   noXsrfHeader: boolean;
+  /** On a form restored from a history entry that had secrets left out: what was (see restoredForm). */
+  leftOut?: LeftOut;
 }
 
 /** The undo and redo steps of one operation's form; `last` lets a run of keys in one field make one step. */
@@ -86,6 +89,8 @@ function diff(a: FormState, b: FormState, blanks: boolean, rows: boolean): strin
   for (const k of ['body', 'contentType', 'accept'] as const) if (!eq(a.values[k], b.values[k])) keys.push(k);
   if (!(rows ? sameRows : sameCustom)(a.custom, b.custom)) keys.push('custom');
   if (a.noXsrfHeader !== b.noXsrfHeader) keys.push('xsrf');
+  // restoring an entry is a change even over the same values: the form then knows what history left out of them
+  if (!sameValue(a.leftOut, b.leftOut)) keys.push('leftOut');
   return keys.length ? keys.join(',') : null;
 }
 

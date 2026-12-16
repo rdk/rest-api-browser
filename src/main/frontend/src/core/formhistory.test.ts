@@ -78,6 +78,18 @@ describe('form history review fixes', () => {
   });
 });
 
+describe('form history of a restored form', () => {
+  it('counts what history left out as part of the form: restoring is a step, undo and reset take the mark away', () => {
+    const typed = form({}, '{"password":"(hidden)"}');
+    const restored: FormState = { ...typed, leftOut: { body: ['password'] } };
+    expect(changedField(typed, restored)).toBe('leftOut');
+    expect(changedField(restored, { ...typed, leftOut: { body: ['password'] } })).toBeNull();
+    const h = record(NO_HISTORY, typed, restored, 0, true)!;
+    expect(h.undo).toEqual([typed]);
+    expect(undo(h, restored)!.state.leftOut).toBeUndefined();
+  });
+});
+
 describe('form history second review', () => {
   it('drops the step when typing goes back to its value, and the next key makes a new one', () => {
     let h: FormHistory = record(NO_HISTORY, form({ b: '1' }), form({ b: '2' }), 0, true)!;   // an older step

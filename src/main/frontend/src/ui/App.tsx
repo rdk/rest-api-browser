@@ -4,6 +4,7 @@ import { CatalogStore, StartStopped, isSessionExpired } from '../core/catalog';
 import { clearDetails, DEFAULT_DECOMPILER, type DecompilerId } from '../core/details';
 import { describeCatalogError } from '../core/detailserror';
 import { isWaiting } from '../core/explain';
+import { restoredForm } from '../core/historyvalues';
 import { emptyDraft, type Draft } from '../core/operationform';
 import { prefill, prefillKey, refillsDraft } from '../core/prefill';
 import { formatState, parseState, type RouteState } from '../core/router';
@@ -280,12 +281,7 @@ export function App({ baseUrl, classicUrl, product, version, siteUrl, user }: Pr
     const targetOp = opsByKey.get(entry.opKey);
     if (!targetOp) return;
     runner.abort();
-    const seed: Draft = {
-      ...emptyDraft(targetOp),
-      values: entry.values,
-      custom: entry.custom ?? [],
-      noXsrfHeader: !!entry.noXsrfHeader,
-    };
+    const seed: Draft = { ...emptyDraft(targetOp), ...restoredForm(entry) };
     drafts.current.set(targetOp.key, seed);
     seededWith.current.delete(targetOp.key);
     routeState.current = { op: targetOp.key, path: {}, q: {}, h: {} };

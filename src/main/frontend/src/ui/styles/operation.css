@@ -357,6 +357,18 @@
   font-size: 12.5px;
 }
 .rab-n-body-hint { font-size: 12px; }
+/* On a form restored from history: what history left out. Above the tab's content, whichever tab shows. */
+.rab-n-leftout-note {
+  flex: none;
+  margin: 8px 12px 0;
+  padding: 6px 10px;
+  border-radius: var(--rab-radius-sm);
+  background: var(--rab-bg-warning);
+  border: 1px solid color-mix(in srgb, var(--rab-warning) 28%, var(--rab-border));
+  color: var(--rab-text);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
 .rab-n-required { color: var(--rab-danger); margin-left: 3px; font-weight: 700; }
 .rab-n-check { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; }
 .rab-n-check.is-warn { color: var(--ds-icon-warning, #e56910); }

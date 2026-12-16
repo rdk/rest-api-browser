@@ -1,4 +1,5 @@
 import type { FormHistory } from './formhistory';
+import { stillLeftOut, type LeftOut } from './historyvalues';
 import { buildRequest, mediaChoices, setHeader, urlParts, type BuiltRequest, type RequestValues, type UrlPart } from './request';
 import { findTemplates } from '../lib/jaxrs-router';
 import type { RunResult } from './responsetext';
@@ -10,6 +11,8 @@ export interface Draft {
   values: RequestValues;
   custom: { name: string; value: string }[];
   noXsrfHeader: boolean;
+  /** On a draft restored from a history entry that had secrets left out: what was (see restoredForm). */
+  leftOut?: LeftOut;
   result: RunResult | null;
   /** The form's undo and redo steps. */
   history?: FormHistory;
@@ -98,6 +101,9 @@ export function tryBuild(summary: Summary, op: Operation, draft: Draft): {
   try {
     const req = buildRequest(summary, op, draft.values, { accept: draft.values.accept, noXsrfHeader: draft.noXsrfHeader });
     for (const h of draft.custom) if (h.name.trim()) setHeader(req.headers, h.name.trim(), h.value);
+    // What history wrote in place of a secret is not a value: a restored body goes once those members are filled in.
+    const hidden = typeof req.body === 'string' && req.body === draft.values.body ? stillLeftOut(draft)?.body : undefined;
+    if (hidden) throw new Error(`Fill in what history left out of the body: ${hidden.join(', ')}`);
     return { request: req, url: req.url, parts };
   } catch (e) {
     return { url, parts, error: e instanceof Error ? e.message : String(e) };

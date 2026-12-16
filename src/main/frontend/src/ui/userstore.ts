@@ -1,5 +1,5 @@
 import { cleanUrlSecrets, isCredentialHeader, isCredentialParam } from '../lib/http-redact/redact';
-import { cleanValues, filled, storedValues } from '../core/historyvalues';
+import { cleanValues, filled, storedLeftOut, storedValues, type LeftOut } from '../core/historyvalues';
 import type { DecompilerId } from '../core/details';
 import { historyUrl, type RequestValues } from '../core/request';
 import type { PersistedSourceTabs } from '../core/sourcetabs';
@@ -22,6 +22,8 @@ export interface HistoryEntry {
   noXsrfHeader?: boolean;
   /** Something that looked like a credential was left out: a header, a parameter, or a value in the JSON body. */
   redacted?: boolean;
+  /** The names of what was left out, by place; entries of earlier versions have `redacted` only. */
+  leftOut?: LeftOut;
 }
 
 export interface Prefs {
@@ -69,7 +71,9 @@ function storedEntry(e: unknown): HistoryEntry | null {
   if (!values) return null;
   const custom = Array.isArray(entry.custom)
     ? entry.custom.filter((h) => !!h && typeof h.name === 'string' && typeof h.value === 'string') : undefined;
-  return { ...entry, values, ...(entry.custom !== undefined ? { custom } : {}) };
+  const { leftOut: _, ...rest } = entry;
+  const leftOut = storedLeftOut(entry.leftOut);
+  return { ...rest, values, ...(entry.custom !== undefined ? { custom } : {}), ...(leftOut ? { leftOut } : {}) };
 }
 
 export class UserStore {
@@ -216,7 +220,13 @@ export class UserStore {
     };
     delete saved.bodyPreview;
     delete saved.redacted;
-    if (values.redacted || url.redacted || named?.some((h) => isCredentialHeader(h.name) && filled(h.value))) saved.redacted = true;
+    delete saved.leftOut;
+    const headers = (named ?? []).filter((h) => isCredentialHeader(h.name) && filled(h.value)).map((h) => h.name.trim());
+    if (values.redacted || url.redacted || headers.length) {
+      saved.redacted = true;
+      const header = [...new Set([...(values.leftOut.header ?? []), ...headers])];
+      saved.leftOut = header.length ? { ...values.leftOut, header } : values.leftOut;
+    }
     const body = saved.values.body;
     if (body !== undefined && body.length > BODY_MAX) {
       saved.values = { ...saved.values, body: body.slice(0, BODY_MAX) };

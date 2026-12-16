@@ -75,6 +75,10 @@ helper or a CSS token behind it; use those rather than solving the same problem 
 - Parameter names: a narrow list, so that `pageToken` or `author` are still stored. Request bodies are stored with
   secret values removed (any JSON value, a form field), or not at all when they cannot be read and look secret.
   History is kept per user.
+- What history writes in place of a secret (`PLACEHOLDER`, "(hidden)") is never sent as a value: an entry records the
+  names of what it left out (`leftOut`), a form restored from it carries them (`restoredForm`), shows what is still
+  missing (`stillLeftOut`), and `tryBuild` refuses while the body holds a placeholder. Typed by hand into a form that
+  was not restored, the same text is a value.
 
 ## CSS and skins
 

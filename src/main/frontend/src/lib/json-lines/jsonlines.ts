@@ -256,6 +256,23 @@ export function maskJson(
 }
 
 /**
+ * The names of the members whose value is the string `value` (decoded: an escape counts as the character it stands
+ * for), at any depth, each name once in the order met. Null when the text is not JSON.
+ */
+export function membersWithString(text: string, value: string): string[] | null {
+  const names = new Set<string>();
+  const ok = runJob(scanner(text, {
+    value: (key, raw) => {
+      if (key !== null && raw[0] === '"' && name(raw) === value) names.add(name(key));
+    },
+    open: () => undefined,
+    close: () => undefined,
+    comma: () => undefined,
+  }));
+  return ok ? [...names] : null;
+}
+
+/**
  * The value at a path of member names (["requestBody", "example"]) exactly as written in the text: numbers past what a
  * double holds, 1.0 and escapes stay as they are, which a parse and JSON.stringify would change. The first of
  * duplicate members; null when the text is not JSON or has no such member.

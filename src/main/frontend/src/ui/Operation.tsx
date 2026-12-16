@@ -4,6 +4,7 @@ import { changedField, NO_HISTORY, record, redo as redoStep, undo as undoStep, t
 import {
   countFormWarnings, emptyDraft, templateRegexes, tryBuild, withTemplateParams, type Draft,
 } from '../core/operationform';
+import { leftOutNote, restoredForm, stillLeftOut } from '../core/historyvalues';
 import { hasActiveFormValues, historyUrl, pathParamsOf, urlMaskingPathSecrets, type RequestValues } from '../core/request';
 import { HIDDEN } from '../core/requestview';
 import type { Matcher, RouteMatch } from '../core/routes';
@@ -51,7 +52,7 @@ interface Props {
   onTab?: (t: RequestTab) => void;
 }
 
-const formOf = (d: FormState): FormState => ({ values: d.values, custom: d.custom, noXsrfHeader: d.noXsrfHeader });
+const formOf = (d: FormState): FormState => ({ values: d.values, custom: d.custom, noXsrfHeader: d.noXsrfHeader, leftOut: d.leftOut });
 
 export function OperationView({
   summary, op, module, getInitialDraft, onDraft, runner, userStore, split, onSplit,
@@ -111,6 +112,8 @@ export function OperationView({
   }, [op.key, userStore]);
 
   const built = useMemo(() => tryBuild(summary, op, draft), [summary, op, draft]);
+  // of a draft restored from history: what history left out and is not filled in yet
+  const leftOut = useMemo(() => stillLeftOut(draft), [draft]);
   const requestPath = '/rest/' + [module?.path.replace(/^\/+|\/+$/g, ''), op.path.replace(/^\/+|\/+$/g, '')].filter(Boolean).join('/');
   const rootRef = useRef<HTMLDivElement>(null);
   const splitBoxRef = useRef<HTMLDivElement>(null);
@@ -310,6 +313,7 @@ export function OperationView({
             <span class="rab-n-tool-sep" aria-hidden="true" />
             <MaximizeButton on={max === 'top'} onToggle={() => setMax(max === 'top' ? null : 'top')} what="request" testId="max-top" />
           </div>
+          {leftOut && <div class="rab-n-leftout-note" data-testid="left-out-note" role="status">{leftOutNote(leftOut)}</div>}
           <div class={'rab-n-tabpane' + (tab === 'java' ? ' is-java' : '')} id="rab-n-request-pane" role="tabpanel"
                aria-labelledby={tabId('rab-n-request-pane', tab)}>
             {tab === 'params' && (
@@ -347,7 +351,7 @@ export function OperationView({
             {tab === 'history' && (
               <HistoryTab
                 entries={history}
-                onRestore={(e) => editForm({ values: e.values, custom: e.custom ?? [], noXsrfHeader: !!e.noXsrfHeader }, true)}
+                onRestore={(e) => editForm(restoredForm(e), true)}
                 onClear={async () => {
                   const gen = ++historyGen.current;
                   try {

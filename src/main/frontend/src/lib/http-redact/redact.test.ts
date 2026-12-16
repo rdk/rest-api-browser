@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { cleanRequestBody, cleanUrlSecrets, isCredentialHeader, isCredentialParam, isSecretAny, isSecretMember, maskUrlSecrets } from './redact';
+import {
+  cleanRequestBody, cleanUrlSecrets, isCredentialHeader, isCredentialParam, isSecretAny, isSecretMember, maskUrlSecrets, PLACEHOLDER, placeholderMembers,
+} from './redact';
 
 describe('http-redact', () => {
   it('agrees with the server on every header name in the shared fixture', () => {
@@ -71,6 +73,19 @@ describe('http-redact', () => {
       body: 'user=alice&authKey=(hidden)&os_password=(hidden)',
       redacted: true,
     });
+  });
+
+  it('names the members of a stored body that hold the placeholder: JSON at any depth, a form body, JSON that was cut', () => {
+    expect(PLACEHOLDER).toBe('(hidden)');
+    const json = cleanRequestBody('{"name":"fred","password":"pw","nested":{"apiToken":"t","n":1},"requirePassword":true}', 'application/json').body!;
+    expect(placeholderMembers(json)).toEqual(['password', 'apiToken', 'requirePassword']);
+    const form = cleanRequestBody('os_username=fred&os_password=pw', 'application/x-www-form-urlencoded').body!;
+    expect(form).toBe('os_username=fred&os_password=(hidden)');
+    expect(placeholderMembers(form)).toEqual(['os_password']);
+    expect(placeholderMembers('a=%28hidden%29&b=(hidden)x&c')).toEqual(['a']);
+    // a body history cut at its length limit, or one being edited, is not JSON any more: its members are still found
+    expect(placeholderMembers('{"password" : "(hidden)", "n\\"x":"(hidden)", "filler":"xxx')).toEqual(['password', 'n"x']);
+    for (const none of ['', '{"a":1}', '{"note":"it says (hidden)"}', 'plain (hidden) text', 'a=1&b=2']) expect(placeholderMembers(none), none).toEqual([]);
   });
 
   it('strips secret matrix and query parameters while preserving hashes and safe parameters', () => {

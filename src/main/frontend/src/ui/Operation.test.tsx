@@ -202,6 +202,56 @@ describe('ui/OperationView', () => {
     expect(run).toHaveBeenCalledTimes(1);
   });
 
+  it('a request restored from history says what was left out, and is not sent while its body holds the placeholder', async () => {
+    const mod = module('jira:api2', 'api/2');
+    const postOp = op('jira:api2', 'POST', 'user/password', { consumes: ['application/json'] });
+    const sm = summary([mod]);
+    const run = vi.fn();
+    const runner = { running: false, abort: vi.fn(), run } as unknown as RequestRunner;
+    const userStore = new UserStore('test-restore', null);
+    await userStore.addHistory({
+      opKey: postOp.key,
+      method: 'POST',
+      url: '/jira/rest/api/2/user/password',
+      values: { path: {}, query: {}, header: {}, matrix: {}, contentType: 'application/json', body: '{"name":"fred","password":"s3cret"}' },
+      custom: [{ name: 'Authorization', value: 'Bearer abc' }],
+      status: 204,
+    });
+    const view = (tab: 'history' | 'body') => (
+      <div class="rab-n">
+        <OperationView summary={sm} op={postOp} module={mod} onDraft={() => undefined} runner={runner}
+                       userStore={userStore} split={0.45} onSplit={() => undefined} tab={tab} />
+      </div>
+    );
+    act(() => render(view('history'), document.body));
+    await act(() => new Promise<void>((r) => setTimeout(r, 0)));   // the history is read
+    const send = () => document.querySelector('[data-testid=send]') as HTMLButtonElement;
+    expect(send().disabled).toBe(false);
+    expect(document.querySelector('[data-testid=left-out-note]')).toBeNull();
+
+    act(() => (document.querySelector('.rab-n-history-row') as HTMLButtonElement).click());
+    const note = () => document.querySelector('[data-testid=left-out-note]')?.textContent ?? '';
+    expect(note()).toContain('body password');
+    expect(note()).toContain('header Authorization');
+    expect(send().disabled).toBe(true);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true }));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(run).not.toHaveBeenCalled();
+
+    // the body as history kept it is in the editor; filling the member in lets the request go
+    act(() => render(view('body'), document.body));
+    const body = document.querySelector('[data-testid=body]') as HTMLTextAreaElement;
+    expect(body.value).toBe('{"name":"fred","password":"(hidden)"}');
+    act(() => setInput(body, '{"name":"fred","password":"new"}'));
+    expect(send().disabled).toBe(false);
+    expect(note()).not.toContain('password');
+    expect(note()).toContain('header Authorization');
+
+    // Reset takes the restored values and the notice with them
+    act(() => (document.querySelector('[data-testid=form-reset]') as HTMLButtonElement).click());
+    expect(document.querySelector('[data-testid=left-out-note]')).toBeNull();
+  });
+
   it('renders normal, required, hyphenated, long, and enum parameter rows in the params grid', async () => {
     const mod = module('example:rest', 'example/1.0');
     const complexOp = op('example:rest', 'GET', 'items/{id}', {

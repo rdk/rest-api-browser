@@ -1,5 +1,5 @@
 export {
-  buildLines, find, formatJson, FORMAT_MAX, jsonValueText, linesJob, linesText, maskJson, runJob, visibleLines,
+  buildLines, find, formatJson, FORMAT_MAX, jsonValueText, linesJob, linesText, maskJson, membersWithString, runJob, visibleLines,
   type Job, type JobStep, type JsonLine, type LineModel,
 } from './jsonlines';
 export { findRows, rowEnd, wrapRows, type Rows } from './textrows';
