@@ -135,15 +135,19 @@ describe('RequestRunner', () => {
 describe('RequestRunner timing', () => {
   it('finds the timing of a redirected request under the URL it asked for', async () => {
     const asked = 'http://localhost/rest/api/2/x';   // no location here: the runner resolves against localhost
-    const t = performance.now() + 1;   // the entry starts after the send
-    const entry = {
-      startTime: t, redirectStart: t + 1, redirectEnd: t + 21, fetchStart: t + 21, domainLookupStart: 0, domainLookupEnd: 0,
-      connectStart: 0, connectEnd: 0, secureConnectionStart: 0, requestStart: t + 22, responseStart: t + 60, responseEnd: t + 70,
-    };
+    let entry: Record<string, number> | undefined;
     const byName = vi.spyOn(performance, 'getEntriesByName').mockImplementation(
-      ((name: string) => (name === asked ? [entry] : [])) as unknown as Performance['getEntriesByName']);
+      ((name: string) => (name === asked && entry ? [entry] : [])) as unknown as Performance['getEntriesByName']);
     try {
       const r = await new RequestRunner(fakeFetch(() => {
+        // The entry starts when the request is sent. A time read before run() was called is earlier than the
+        // runner's own start by whatever the machine took in between, and the runner leaves such an entry to the
+        // request before it.
+        const t = performance.now();
+        entry = {
+          startTime: t, redirectStart: t + 1, redirectEnd: t + 21, fetchStart: t + 21, domainLookupStart: 0, domainLookupEnd: 0,
+          connectStart: 0, connectEnd: 0, secureConnectionStart: 0, requestStart: t + 22, responseStart: t + 60, responseEnd: t + 70,
+        };
         const res = new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } });
         Object.defineProperty(res, 'url', { value: 'http://localhost/rest/api/2/y' });
         Object.defineProperty(res, 'redirected', { value: true });
