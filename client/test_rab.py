@@ -45,7 +45,8 @@ class RecordingHandler(http.server.BaseHTTPRequestHandler):
             )
             RecordingHandler.next_response = None
         self.send_response(status)
-        self.send_header("Content-Type", ctype)
+        if ctype:
+            self.send_header("Content-Type", ctype)
         for k, v in extra.items():
             self.send_header(k, v)
         self.end_headers()
@@ -680,6 +681,27 @@ class RabClientTests(unittest.TestCase):
         rc, out, err = self._cli(["--json", "catalog"], (200, "text/html", page, {}))
         self.assertEqual(rc, 1)
         self.assertIn("HTML page", err)
+
+    def test_html_page_without_its_content_type_is_an_error_too(self) -> None:
+        # A proxy's page with no Content-Type, or a wrong one: the body says what it is.
+        for ctype in ("", "text/plain", "application/json"):
+            for page in ("<!DOCTYPE html><html><body>Log in</body></html>", "\r\n  <HTML lang=\"en\"><head>", "\ufeff<!doctype html>"):
+                for argv in (["brief"], ["--json", "catalog"], ["mcp", "notifications/initialized"]):
+                    rc, out, err = self._cli(argv, (200, ctype, page, {}))
+                    self.assertEqual(rc, 1, (ctype, page, argv))
+                    self.assertEqual(out, "")
+                    self.assertIn("HTML page", err)
+
+        RecordingHandler.queued = [(200, "text/plain", "<html><body>Log in</body></html>", {})]
+        with self.assertRaises(rab.RabError) as ctx:
+            rab.RabClient(self.base_url, token="t").brief()
+        self.assertEqual(ctx.exception.code, "html-answer")
+
+        # An answer that shows HTML further down, or only names it, is still an answer.
+        for body in ("# index.html\n\n```html\n<!DOCTYPE html>\n<html></html>\n```\n", "html is not what this is\n", "<htm"):
+            rc, out, _ = self._cli(["resource", "--bundle-id", "1", "--path", "index.html"], (200, "text/markdown", body, {}))
+            self.assertEqual(rc, 0, body)
+            self.assertEqual(out.strip(), body.strip())
 
     def test_json_output_is_never_cut(self) -> None:
         big = json.dumps({"tools": [{"name": "t%d" % i, "description": "x" * 50} for i in range(200)]})

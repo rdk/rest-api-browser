@@ -147,9 +147,12 @@ class _SameOriginRedirectHandler(urllib.request.HTTPRedirectHandler):
     https_response = http_response
 
 
-def _is_html(hdrs: Dict[str, str]) -> bool:
+def _is_html(hdrs: Dict[str, str], text: str) -> bool:
+    """By the Content-Type, or by how the body starts: a proxy's page may come with no type or a wrong one."""
     ctype = (hdrs.get("content-type") or "").split(";")[0].strip().lower()
-    return ctype in ("text/html", "application/xhtml+xml")
+    if ctype in ("text/html", "application/xhtml+xml"):
+        return True
+    return text[:256].lstrip("\ufeff \t\r\n").lower().startswith(("<!doctype html", "<html"))
 
 
 class RabClient:
@@ -331,12 +334,12 @@ class RabClient:
                 status=status,
                 code="unexpected-status",
             )
-        self._refuse_html(status, hdrs, endpoint)
+        self._refuse_html(status, hdrs, text, endpoint)
 
     @staticmethod
-    def _refuse_html(status: int, hdrs: Dict[str, str], endpoint: str) -> None:
+    def _refuse_html(status: int, hdrs: Dict[str, str], text: str, endpoint: str) -> None:
         """The plugin answers JSON, Markdown or text only: an HTML page is a login, SSO or proxy page."""
-        if _is_html(hdrs):
+        if _is_html(hdrs, text):
             raise RabError(
                 f"HTTP {status} answered {endpoint.split('?')[0]} with an HTML page, not the plugin's answer: "
                 "probably a login, SSO or proxy page. Check the credentials and that --url is the instance's base URL",
