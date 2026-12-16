@@ -110,6 +110,17 @@ describe('http-redact', () => {
     expect(cleanUrlSecrets('/x/a@b?q=1')).toEqual({ url: '/x/a@b?q=1', redacted: false });
   });
 
+  it('takes the user info up to the last @ of the authority: a password with an @ in it is hidden whole', () => {
+    expect(cleanUrlSecrets('https://user:p@ss@host/x')).toEqual({ url: 'https://host/x', redacted: true });
+    expect(maskUrlSecrets('https://user:p@ss@host/x', 'M')).toBe('https://user:M@host/x');
+    expect(maskUrlSecrets('https://p@ss@host:8443?a=1', 'M')).toBe('https://M@host:8443?a=1');
+    // the authority ends at the first /, ? or #: an @ after it belongs to the path, the query or the fragment
+    expect(cleanUrlSecrets('https://u:p@host/a@b?c=d@e#f@g')).toEqual({ url: 'https://host/a@b?c=d@e#f@g', redacted: true });
+    for (const none of ['https://host/a@b', 'https://host?mail=a@b', 'https://host#a@b']) {
+      expect(cleanUrlSecrets(none), none).toEqual({ url: none, redacted: false });
+    }
+  });
+
   it('masks only filled values, keeping names; leaves out a credential parameter whatever its value', () => {
     expect(maskUrlSecrets('/x;token=;jsessionid=abc?password=&token=%20&q=1', 'M')).toBe('/x;token=;jsessionid=M?password=&token=%20&q=1');
     expect(cleanUrlSecrets('/x;token;ok=1?password&q=1')).toEqual({ url: '/x;ok=1?q=1', redacted: true });

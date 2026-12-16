@@ -158,8 +158,9 @@ export function placeholderMembers(body: string): string[] {
   return [...names];
 }
 
-// A URL's user info ("user:password@"), after its scheme.
-const USERINFO = /^([a-z][a-z0-9+.-]*:\/\/)([^/?#@]*)@/i;
+// A URL's user info ("user:password@"), after its scheme: up to the last @ before the first /, ? or #, where the
+// authority ends. A password may have an @ of its own ("user:p@ss@host").
+const USERINFO = /^([a-z][a-z0-9+.-]*:\/\/)([^/?#]*)@/i;
 // A ";name=value" matrix parameter (the value may be missing).
 const MATRIX = /;([^;/?#=]*)(?:=([^;/?#]*))?/g;
 
