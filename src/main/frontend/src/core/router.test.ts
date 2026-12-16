@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { emptyDraft } from './operationform';
 import { op, module } from '../testfixtures';
 import {
-  buildOperationShareUrl, buildScalpelTraceUrl, buildSourceShareUrl, formatState, parseState,
+  buildOperationShareUrl, buildScalpelTraceUrl, buildSourceShareUrl, formatState, parseState, withoutCredentials,
 } from './router';
 
 describe('router', () => {
@@ -59,6 +59,20 @@ describe('router', () => {
     });
     expect(parseState(formatState(s))).toEqual(s);
     expect(parseState('?line=-1&fromBundle=nope&supportedOnly=maybe')).toEqual({ path: {}, q: {}, h: {} });
+  });
+
+  it('leaves the credentials out of a state for the address bar, by the names Copy link leaves out', () => {
+    const state = parseState('?op=k&path.token=tok123&path.id=7&q.password=pw&q.expand=a&q.expand=b&h.Authorization=Basic+x&h.X-Trace=1'
+      + '&form.clientSecret=s&form.title=t&class=com.example.A&line=3&supportedOnly=1');
+    expect(formatState(withoutCredentials(state)))
+      .toBe('?op=k&class=com.example.A&line=3&supportedOnly=1&path.id=7&q.expand=a&q.expand=b&h.X-Trace=1&form.title=t');
+    // the state given is not changed: the form is filled from it
+    expect(state.path.token).toBe('tok123');
+    expect(state.q.password).toEqual(['pw']);
+    // names Object.prototype has are names like any other, and a state without form values gets none
+    const plain = withoutCredentials(parseState('?op=k&path.constructor=c&q.__proto__=p'));
+    expect(formatState(plain)).toBe('?op=k&path.constructor=c&q.__proto__=p');
+    expect(plain.form).toBeUndefined();
   });
 
   it('builds secret-redacted operation share URLs, source URLs with lineMode, and Scalpel trace URLs', () => {

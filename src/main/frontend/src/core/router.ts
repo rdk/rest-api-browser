@@ -80,6 +80,26 @@ export function formatState(state: RouteState): string {
   return parts.length ? '?' + parts.join('&') : '';
 }
 
+/**
+ * The state without the values that carry credentials, by the names Copy link leaves out (buildOperationShareUrl):
+ * what the page may put into the address bar, which the browser's history keeps after the page is gone. The state
+ * given is not changed.
+ */
+export function withoutCredentials(state: RouteState): RouteState {
+  const keep = <T>(map: Record<string, T>, secret: (name: string) => boolean): Record<string, T> => {
+    const out = dict<T>();
+    for (const [k, v] of Object.entries(map)) if (!secret(k)) out[k] = v;
+    return out;
+  };
+  return {
+    ...state,
+    path: keep(state.path, isCredentialParam),
+    q: keep(state.q, isCredentialParam),
+    h: keep(state.h, isCredentialHeader),
+    ...(state.form ? { form: keep(state.form, isSecretMember) } : {}),
+  };
+}
+
 const cleanOriginPath = (origin: string, pathname: string) =>
   `${origin.replace(/\/+$/, '')}${pathname.startsWith('/') ? pathname : '/' + pathname}`;
 

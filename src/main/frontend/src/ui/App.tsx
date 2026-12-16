@@ -7,7 +7,7 @@ import { isWaiting } from '../core/explain';
 import { restoredForm } from '../core/historyvalues';
 import { emptyDraft, type Draft } from '../core/operationform';
 import { prefill, prefillKey, refillsDraft } from '../core/prefill';
-import { formatState, parseState, type RouteState } from '../core/router';
+import { formatState, parseState, withoutCredentials, type RouteState } from '../core/router';
 import { createMatcher, type RouteMatch } from '../core/routes';
 import { buildRows } from '../core/search';
 import {
@@ -224,10 +224,16 @@ export function App({ baseUrl, classicUrl, product, version, siteUrl, user }: Pr
   const drafts = useRef(new Map<string, Draft>());
   /** Per operation, the prefillKey of the link its draft was filled from: Back to that link keeps the draft. */
   const seededWith = useRef(new Map<string, string>());
+  /**
+   * The values of a URL that matched the operation just picked, all of them, for its form to take once. The route
+   * state is what the address bar shows, and has no credentials of that URL.
+   */
+  const matchFill = useRef<RouteState | undefined>(undefined);
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     const onPop = () => {
       const state = (routeState.current = parseState(location.search));
+      matchFill.current = undefined;
       if (state.supportedOnly !== undefined) setSupportedOnly(state.supportedOnly);
       if (sysadminRef.current && state.className) {
         onOpenClass({
@@ -257,12 +263,16 @@ export function App({ baseUrl, classicUrl, product, version, siteUrl, user }: Pr
     const hasPrefill = !!urlMatch && (Object.keys(urlMatch.values).length > 0 || Object.keys(urlMatch.query).length > 0);
     if (op.key !== selectedRef.current || hasPrefill) runner.abort();
     setSelectedKey(op.key);
-    routeState.current = {
+    const matched: RouteState = {
       op: op.key,
       path: urlMatch ? { ...urlMatch.values } : {},
       q: urlMatch ? { ...urlMatch.query } : {},
       h: {},
     };
+    // The address bar and the browser's history outlive the page: a credential the matched URL carried (pasted into
+    // the search, or a link in an answer) fills the form, and does not go there. Copy link leaves out the same.
+    routeState.current = withoutCredentials(matched);
+    matchFill.current = hasPrefill ? matched : undefined;
     if (hasPrefill) {
       drafts.current.delete(op.key);
       setRequestTab('params');
@@ -284,6 +294,7 @@ export function App({ baseUrl, classicUrl, product, version, siteUrl, user }: Pr
     const seed: Draft = { ...emptyDraft(targetOp), ...restoredForm(entry) };
     drafts.current.set(targetOp.key, seed);
     seededWith.current.delete(targetOp.key);
+    matchFill.current = undefined;
     routeState.current = { op: targetOp.key, path: {}, q: {}, h: {} };
     setSelectedKey(targetOp.key);
     setRequestTab('params');
@@ -310,7 +321,8 @@ export function App({ baseUrl, classicUrl, product, version, siteUrl, user }: Pr
   const getInitialDraft = useCallback((targetOp: Operation): Draft => {
     let d = drafts.current.get(targetOp.key);
     if (!d) {
-      d = prefill(targetOp, emptyDraft(targetOp), routeState.current);
+      d = prefill(targetOp, emptyDraft(targetOp), matchFill.current?.op === targetOp.key ? matchFill.current : routeState.current);
+      matchFill.current = undefined;
       drafts.current.set(targetOp.key, d);
       const from = routeState.current.op === targetOp.key ? prefillKey(routeState.current) : undefined;
       if (from === undefined) seededWith.current.delete(targetOp.key);
