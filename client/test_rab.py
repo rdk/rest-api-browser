@@ -9,6 +9,7 @@ import sys
 import threading
 import unittest
 import urllib.parse
+import urllib.request
 from contextlib import redirect_stderr, redirect_stdout
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -603,6 +604,55 @@ class RabClientTests(unittest.TestCase):
         self.assertEqual(res, {"headers": []})
         self.assertEqual(RecordingHandler.requests[1]["path"], "/jira/rest/restbrowser/1/echo2")
         self.assertEqual(RecordingHandler.requests[1]["headers"]["authorization"], "Bearer t")
+
+    def test_a_redirect_that_is_not_followed_is_an_error_not_an_answer(self) -> None:
+        moved = "/jira/rest/restbrowser/1/moved?os_destination=secret"
+        shown = f"http://127.0.0.1:{self.port}/jira/rest/restbrowser/1/moved"
+
+        # urllib does not send a POST again after a 307: the redirect itself comes back.
+        for argv in (["context", "--op", "x"], ["mcp", "notifications/initialized"], ["batch", "a.B"]):
+            rc, out, err = self._cli(argv, (307, "text/plain", "Temporary Redirect", {"Location": moved}))
+            self.assertEqual(rc, 1, argv)
+            self.assertEqual(out, "", argv)
+            self.assertIn("HTTP 307 redirect", err)
+            self.assertIn(f"to {shown};", err)
+            self.assertNotIn("os_destination", err)
+            self.assertEqual(len(RecordingHandler.requests), 1, "not followed")
+
+        # Before Python 3.11 urllib has no handler for 308 at all, so the case the message names came back
+        # as an answer.
+        https = "https://127.0.0.1:%d/jira/rest/restbrowser/1/code/context" % self.port
+        base = urllib.request.HTTPRedirectHandler
+        handler_308 = base.__dict__.get("http_error_308")
+        if handler_308 is not None:
+            del base.http_error_308
+        try:
+            rc, out, err = self._cli(["brief"], (308, "text/plain", "Permanent Redirect", {"Location": https}))
+        finally:
+            if handler_308 is not None:
+                base.http_error_308 = handler_308
+        self.assertEqual(rc, 1)
+        self.assertEqual(out, "")
+        self.assertIn("HTTP 308 redirect", err)
+        self.assertIn("another origin", err)
+        self.assertIn("pass the https URL as --url", err)
+
+        # No Location to follow, and a 304 nobody asked for: with or without a body that looks like an answer.
+        for argv, status, body in (
+            (["brief"], 302, "Found"),
+            (["brief"], 304, ""),
+            (["--json", "catalog"], 302, '{"modules":[]}'),
+            (["--json", "catalog"], 300, '{"modules":[]}'),
+        ):
+            rc, out, err = self._cli(argv, (status, "application/json" if body.startswith("{") else "text/plain", body, {}))
+            self.assertEqual(rc, 1, (argv, status))
+            self.assertEqual(out, "", (argv, status))
+            self.assertIn(f"HTTP {status} ", err)
+
+        RecordingHandler.queued = [(307, "text/plain", "", {"Location": moved})]
+        with self.assertRaises(rab.RabError) as ctx:
+            rab.RabClient(self.base_url, token="t").context(op="x")
+        self.assertEqual((ctx.exception.status, ctx.exception.code), (307, "redirect-not-followed"))
 
     def test_html_login_page_is_an_error_not_an_answer(self) -> None:
         page = "<!DOCTYPE html><html><body>Log in</body></html>"

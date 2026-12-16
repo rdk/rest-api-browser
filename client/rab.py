@@ -93,6 +93,27 @@ def _short_url(url: str) -> str:
     return urllib.parse.urlunsplit((parts.scheme, parts.netloc.rpartition("@")[2], parts.path, "", ""))[:200]
 
 
+def _redirect_error(code: int, from_url: str, location: str) -> RabError:
+    """The error for a redirect that is not followed; it names both ends without their queries."""
+    target = urllib.parse.urljoin(from_url, location)
+    if _origin(target) != _origin(from_url):
+        return RabError(
+            f"HTTP {code} redirect from {_short_url(from_url)} to another origin "
+            f"({_short_url(target)}); not followed, so the credentials stay with the instance. "
+            "A login or SSO page means the credentials were not accepted: check the token, or use the "
+            "node's direct URL; for http to https, pass the https URL as --url",
+            status=code,
+            code="cross-origin-redirect",
+        )
+    return RabError(
+        f"HTTP {code} redirect from {_short_url(from_url)} to {_short_url(target)}; not followed (a POST is "
+        "never sent again, and a redirect loop is stopped), so there is no answer. A login page means the "
+        "credentials were not accepted; otherwise check that --url is the instance's base URL",
+        status=code,
+        code="redirect-not-followed",
+    )
+
+
 class _SameOriginRedirectHandler(urllib.request.HTTPRedirectHandler):
     """Follows a redirect only within the same scheme, host and port.
 
@@ -102,14 +123,7 @@ class _SameOriginRedirectHandler(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
         if _origin(newurl) != _origin(req.full_url):
             fp.close()
-            raise RabError(
-                f"HTTP {code} redirect from {_short_url(req.full_url)} to another origin "
-                f"({_short_url(newurl)}); not followed, so the credentials stay with the instance. "
-                "A login or SSO page means the credentials were not accepted: check the token, or use the "
-                "node's direct URL; for http to https, pass the https URL as --url",
-                status=code,
-                code="cross-origin-redirect",
-            )
+            raise _redirect_error(code, req.full_url, newurl)
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
@@ -258,9 +272,7 @@ class RabClient:
     ) -> str:
         status, hdrs, raw = self.request_raw(method, REST_PREFIX + endpoint, body=body, accept=accept)
         text = raw.decode("utf-8", "replace")
-        if status >= 400:
-            self._raise_error(status, text)
-        self._refuse_html(status, hdrs, endpoint)
+        self._refuse_non_answer(status, hdrs, text, endpoint)
         return text
 
     def api_json(self, method: str, endpoint: str, *, body: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -268,9 +280,7 @@ class RabClient:
             method, REST_PREFIX + endpoint, body=body, accept="application/json"
         )
         text = raw.decode("utf-8", "replace")
-        if status >= 400:
-            self._raise_error(status, text)
-        self._refuse_html(status, hdrs, endpoint)
+        self._refuse_non_answer(status, hdrs, text, endpoint)
         try:
             parsed = json.loads(text)
         except ValueError as exc:
@@ -285,6 +295,23 @@ class RabClient:
             if v:
                 self.last_node = v
                 return
+
+    def _refuse_non_answer(self, status: int, hdrs: Dict[str, str], text: str, endpoint: str) -> None:
+        """Only a 2xx that is not an HTML page is the plugin's answer. A 3xx that reaches this is a
+        redirect urllib did not follow (307 or 308 to a POST, 308 before Python 3.11, no Location) or a 304."""
+        if status >= 400:
+            self._raise_error(status, text)
+        if not 200 <= status < 300:
+            location = hdrs.get("location")
+            if location and status >= 300:
+                raise _redirect_error(status, self.base_url + REST_PREFIX + endpoint, location)
+            raise RabError(
+                f"HTTP {status} answered {endpoint.split('?')[0]}, and only a 2xx carries the plugin's answer: "
+                "check that --url is the instance's base URL and what answers in front of it (a proxy, a cache)",
+                status=status,
+                code="unexpected-status",
+            )
+        self._refuse_html(status, hdrs, endpoint)
 
     @staticmethod
     def _refuse_html(status: int, hdrs: Dict[str, str], endpoint: str) -> None:
@@ -840,10 +867,7 @@ class RabClient:
         status, hdrs, raw = self.request_raw(
             "POST", REST_PREFIX + "/mcp", body=payload, accept="application/json, text/event-stream"
         )
-        text = raw.decode("utf-8", "replace")
-        if status >= 400:
-            self._raise_error(status, text)
-        self._refuse_html(status, hdrs, "/mcp")
+        self._refuse_non_answer(status, hdrs, raw.decode("utf-8", "replace"), "/mcp")
         return {}
 
 
