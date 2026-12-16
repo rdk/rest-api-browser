@@ -243,6 +243,11 @@ public final class DtoSchemaInspector {
                     .field("x-javaType", raw.getName());
             List<String> vals = DtoTypeResolver.enumConstants(raw, MAX_ENUM_VALUES);
             if (!vals.isEmpty()) {
+                if (meta != null && meta.nullable()) {
+                    // "enum" is checked apart from "type": null passes only when the list has it
+                    vals = new ArrayList<>(vals);
+                    vals.add(null);
+                }
                 j.strings("enum", vals);
             }
             return finishObjectMeta(j, meta);

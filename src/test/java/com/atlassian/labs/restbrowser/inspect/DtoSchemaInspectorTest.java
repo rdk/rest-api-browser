@@ -244,6 +244,30 @@ public class DtoSchemaInspectorTest {
         assertEquals(List.of("id"), schema.get("required"));
     }
 
+    @SuppressWarnings("unused")
+    public static class NullableEnumDto {
+        @Schema(nullable = true)
+        public Status status;
+        public Optional<Status> previous;
+        public Status always;
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void aNullableEnumListsNullAmongItsValues() {
+        // "enum" is checked on its own: with "type": ["string", "null"] and "enum": ["OPEN", "CLOSED"], null is refused.
+        SchemaResult res = DtoSchemaInspector.inspect(NullableEnumDto.class, NullableEnumDto.class, 2, false);
+        Map<String, Object> props = (Map<String, Object>) JsonParser.parseObject(res.schemaJson()).get("properties");
+        for (String nullable : List.of("status", "previous")) {
+            Map<String, Object> schema = (Map<String, Object>) props.get(nullable);
+            assertEquals(nullable, List.of("string", "null"), schema.get("type"));
+            assertEquals(nullable, java.util.Arrays.asList("OPEN", "CLOSED", null), schema.get("enum"));
+        }
+        Map<String, Object> always = (Map<String, Object>) props.get("always");
+        assertEquals("string", always.get("type"));
+        assertEquals(List.of("OPEN", "CLOSED"), always.get("enum"));
+    }
+
     @Test
     public void serializedFieldNameAndMarkdownRenderersWorkCleanly() throws Exception {
         assertNull(DtoSchemaInspector.serializedFieldName(null));
