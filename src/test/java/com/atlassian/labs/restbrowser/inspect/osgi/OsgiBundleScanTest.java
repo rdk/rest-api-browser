@@ -58,7 +58,7 @@ public class OsgiBundleScanTest {
     private static final long FAR = Long.MAX_VALUE / 4;
 
     /** A bundle with these classes as its entries, served from the test class path. */
-    static Bundle bundle(long id, int state, Class<?>... classes) {
+    public static Bundle bundle(long id, int state, Class<?>... classes) {
         Bundle b = mock(Bundle.class);
         when(b.getBundleId()).thenReturn(id);
         when(b.getState()).thenReturn(state);
@@ -74,7 +74,7 @@ public class OsgiBundleScanTest {
         return b;
     }
 
-    static Bundle bundle(long id, Class<?>... classes) {
+    public static Bundle bundle(long id, Class<?>... classes) {
         return bundle(id, Bundle.ACTIVE, classes);
     }
 
@@ -109,7 +109,7 @@ public class OsgiBundleScanTest {
         Bundle withApi = bundle(1, Api.class);
 
         SubtypeScan scan = OsgiImplementationFinder.scanSubtypes(API, List.of(withImpl, withAbstract, withApi), false,
-                false, 10, null, ONLY_ITSELF, 8_000, System.nanoTime() + FAR);
+                false, 10, null, null, ONLY_ITSELF, 8_000, System.nanoTime() + FAR);
 
         assertEquals(1, scan.hits().size());
         ImplHit hit = scan.hits().get(0);
@@ -133,14 +133,14 @@ public class OsgiBundleScanTest {
         };
 
         SubtypeScan scan = OsgiImplementationFinder.scanSubtypes(API, List.of(withApi, withAbstract), true, false, 10,
-                null, users, 8_000, System.nanoTime() + FAR);
+                null, null, users, 8_000, System.nanoTime() + FAR);
         assertEquals(List.of(Sealed.class.getName(), Impl.class.getName()),
                 scan.hits().stream().map(ImplHit::fqcn).toList());
         assertEquals("Sealed, a final subtype, is not followed", List.of(2L, 3L), followed);
         assertEquals(3, scan.scannedBundles());
 
         SubtypeScan notFollowed = OsgiImplementationFinder.scanSubtypes(API, List.of(withApi, withAbstract), false,
-                true, 10, null, users, 8_000, System.nanoTime() + FAR);
+                true, 10, null, null, users, 8_000, System.nanoTime() + FAR);
         assertEquals(List.of(Sealed.class.getName(), AbstractApi.class.getName()),
                 notFollowed.hits().stream().map(ImplHit::fqcn).toList());
     }
@@ -149,20 +149,51 @@ public class OsgiBundleScanTest {
     public void subtypeScanStopsAtItsLimitAndClassCapAndSaysSo() {
         Bundle all = bundle(1, Api.class, AbstractApi.class, Impl.class, Sealed.class);
 
-        SubtypeScan limited = OsgiImplementationFinder.scanSubtypes(API, List.of(all), false, false, 1, null,
+        SubtypeScan limited = OsgiImplementationFinder.scanSubtypes(API, List.of(all), false, false, 1, null, null,
                 ONLY_ITSELF, 8_000, System.nanoTime() + FAR);
         assertEquals(1, limited.hits().size());
         assertTrue(limited.truncated());
 
         SubtypeScan capped = OsgiImplementationFinder.scanSubtypes(API, List.of(all, bundle(2, Impl.class)), false,
-                false, 10, null, ONLY_ITSELF, 2, System.nanoTime() + FAR);
+                false, 10, null, null, ONLY_ITSELF, 2, System.nanoTime() + FAR);
         assertTrue(capped.truncated());
         assertEquals(List.of(), capped.hits());
+        assertEquals(2, capped.scannedClasses());
 
-        SubtypeScan late = OsgiImplementationFinder.scanSubtypes(API, List.of(all), false, false, 10, null,
+        SubtypeScan late = OsgiImplementationFinder.scanSubtypes(API, List.of(all), false, false, 10, null, null,
                 ONLY_ITSELF, 8_000, System.nanoTime() - 1);
         assertTrue(late.truncated());
         assertEquals(0, late.scannedBundles());
+    }
+
+    @Test
+    public void theSubtypeScanReadsUserAppsFirstSoTheClassCapCutsProductBundles() {
+        // The importers of a host package come in bundle-id order, and user-installed apps have the highest ids.
+        Bundle product = bundle(5, Api.class, AbstractApi.class, Sealed.class);
+        Bundle userApp = bundle(200, Impl.class);
+        java.util.function.Predicate<Bundle> userInstalled = b -> b.getBundleId() >= 200;
+
+        SubtypeScan idOrder = OsgiImplementationFinder.scanSubtypes(API, List.of(product, userApp), false, false, 10,
+                null, null, ONLY_ITSELF, 3, System.nanoTime() + FAR);
+        assertTrue(idOrder.truncated());
+        assertEquals("the cap cut the app", List.of(Sealed.class.getName()),
+                idOrder.hits().stream().map(ImplHit::fqcn).toList());
+
+        SubtypeScan userFirst = OsgiImplementationFinder.scanSubtypes(API, List.of(product, userApp), false, false, 10,
+                null, userInstalled, ONLY_ITSELF, 3, System.nanoTime() + FAR);
+        assertTrue(userFirst.truncated());
+        assertEquals(3, userFirst.scannedClasses());
+        assertEquals("the cap cut a product class", List.of(Impl.class.getName()),
+                userFirst.hits().stream().map(ImplHit::fqcn).toList());
+
+        // The bundles a subtype leads to are read in that order too.
+        Bundle withApi = bundle(1, Api.class, AbstractApi.class);
+        Bundle productToo = bundle(6, Sealed.class);
+        BiFunction<Bundle, String, List<Bundle>> users = (b, pkg) -> List.of(withApi, productToo, userApp);
+        SubtypeScan followed = OsgiImplementationFinder.scanSubtypes(API, List.of(withApi), true, false, 10,
+                null, userInstalled, users, 3, System.nanoTime() + FAR);
+        assertTrue(followed.truncated());
+        assertEquals(List.of(Impl.class.getName()), followed.hits().stream().map(ImplHit::fqcn).toList());
     }
 
     // ---- which bundle's wiring says who can use a class

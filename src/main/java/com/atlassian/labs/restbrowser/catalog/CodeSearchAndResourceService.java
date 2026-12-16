@@ -119,7 +119,7 @@ final class CodeSearchAndResourceService {
         }
         ImplementationResult res = OsgiImplementationFinder.find(
                 resolved.name(), resolved.loaded(), resolved.bundleId(), bundleIdFilter, pluginKeyFilter,
-                includeAbstract, limit, targets::pluginKeyForBundle);
+                includeAbstract, limit, targets::pluginKeyForBundle, owner::userInstalled);
         long elapsedMs = Math.max(1L, (System.nanoTime() - t0) / 1_000_000L);
         Class<?> loaded = resolved.loaded();
         String kind = loaded == null ? "class" : (loaded.isInterface() ? "interface"
@@ -130,10 +130,14 @@ final class CodeSearchAndResourceService {
                 .field("target", resolved.name())
                 .field("kind", kind)
                 .field("bundleId", resolved.bundleId())
+                .field("scannedClasses", res.scannedClasses())
                 .field("scannedBundles", res.scannedBundles())
                 .field("truncated", res.truncated())
-                .field("elapsedMs", elapsedMs)
-                .field("serviceCount", res.services().size())
+                .field("elapsedMs", elapsedMs);
+        if (res.truncated() && bundleIdFilter == null && (pluginKeyFilter == null || pluginKeyFilter.isBlank())) {
+            j.field("hint", "Narrow the scan with ?plugin={pluginKey} or ?bundleId={id}.");
+        }
+        j.field("serviceCount", res.services().size())
                 .name("osgiServices").beginArray();
         for (OsgiServiceHit s : res.services()) {
             j.beginObject()

@@ -24,6 +24,7 @@ import java.util.Queue;
 import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 /**
  * Finds live OSGi service providers (without dereferencing lazy services) and concrete implementing/extending classes
@@ -44,7 +45,7 @@ public final class OsgiImplementationFinder {
     }
 
     public record ImplementationResult(List<OsgiServiceHit> services, List<ImplHit> implementations,
-                                       int scannedBundles, boolean truncated) {
+                                       int scannedBundles, int scannedClasses, boolean truncated) {
     }
 
     private OsgiImplementationFinder() {
@@ -68,23 +69,18 @@ public final class OsgiImplementationFinder {
         return List.copyOf(hits);
     }
 
-    public static ImplementationResult find(String targetFqcn, long targetBundleId, Long bundleIdFilter,
-                                            String pluginKeyFilter, boolean includeAbstract, int rawLimit,
-                                            Function<Bundle, String> pluginKeyForBundle) {
-        return find(targetFqcn, null, targetBundleId, bundleIdFilter, pluginKeyFilter, includeAbstract, rawLimit,
-                pluginKeyForBundle);
-    }
-
     /**
      * The live services of a type and its subtypes in the bundles that can see it: the bundles wired to its package
      * (a type the host application serves is exported by the system bundle), the bundles that register it as a
      * service, and, step by step, the bundles wired to the package of a subtype found on the way, so
      * {@code FooImpl extends AbstractFoo} is found when {@code AbstractFoo} sits in another bundle than {@code Foo}.
-     * With a bundle or plugin filter only that scope is read.
+     * With a bundle or plugin filter only that scope is read. The bundles {@code scanFirst} accepts are read before
+     * the others, so the class cap and the time budget cut those last.
      */
     public static ImplementationResult find(String targetFqcn, Class<?> loaded, long targetBundleId,
                                             Long bundleIdFilter, String pluginKeyFilter, boolean includeAbstract,
-                                            int rawLimit, Function<Bundle, String> pluginKeyForBundle) {
+                                            int rawLimit, Function<Bundle, String> pluginKeyForBundle,
+                                            Predicate<Bundle> scanFirst) {
         int limit = Math.max(1, Math.min(100, rawLimit <= 0 ? 30 : rawLimit));
         List<OsgiServiceHit> serviceHits = new ArrayList<>();
         Set<Bundle> serviceBundles = new LinkedHashSet<>();
@@ -120,12 +116,13 @@ public final class OsgiImplementationFinder {
         }
 
         SubtypeScan scan = scanSubtypes(targetFqcn, candidates, !filtered, includeAbstract, limit, pluginKeyForBundle,
-                OsgiBundleInspector::bundlesUsingPackage, MAX_SCANNED_CLASSES,
+                scanFirst, OsgiBundleInspector::bundlesUsingPackage, MAX_SCANNED_CLASSES,
                 System.nanoTime() + TIME_BUDGET_MS * 1_000_000L);
-        return new ImplementationResult(List.copyOf(serviceHits), scan.hits(), scan.scannedBundles(), scan.truncated());
+        return new ImplementationResult(List.copyOf(serviceHits), scan.hits(), scan.scannedBundles(),
+                scan.scannedClasses(), scan.truncated());
     }
 
-    record SubtypeScan(List<ImplHit> hits, int scannedBundles, boolean truncated) {
+    record SubtypeScan(List<ImplHit> hits, int scannedBundles, int scannedClasses, boolean truncated) {
     }
 
     private record Found(ClassHierarchy hierarchy, Bundle bundle) {
@@ -137,16 +134,17 @@ public final class OsgiImplementationFinder {
     /**
      * Reads the class hierarchies of {@code initial}, then, with {@code follow}, of the bundles wired to the package of
      * each extendable subtype found (a round at a time), and matches the subtypes of {@code targetFqcn} over all the
-     * classes read, whatever bundle each one came from.
+     * classes read, whatever bundle each one came from. Each round reads the bundles {@code scanFirst} accepts first.
      */
     static SubtypeScan scanSubtypes(String targetFqcn, List<Bundle> initial, boolean follow, boolean includeAbstract,
                                     int limit, Function<Bundle, String> pluginKeyForBundle,
+                                    Predicate<Bundle> scanFirst,
                                     BiFunction<Bundle, String, List<Bundle>> usersOfPackage,
                                     int maxClasses, long deadlineNanos) {
         Map<String, Found> classes = new LinkedHashMap<>();
         Set<Long> scannedIds = new HashSet<>();
         Set<String> followed = new HashSet<>();
-        Queue<Bundle> queue = new ArrayDeque<>(initial);
+        Queue<Bundle> queue = new ArrayDeque<>(OsgiBundleInspector.scanOrder(initial, scanFirst));
         int scannedBundles = 0;
         int scannedClasses = 0;
         boolean truncated = false;
@@ -189,6 +187,7 @@ public final class OsgiImplementationFinder {
             if (!follow || truncated || round == MAX_FOLLOW_ROUNDS) {
                 break;
             }
+            List<Bundle> next = new ArrayList<>();
             for (Edge e : subtypes(targetFqcn, hierarchies(classes))) {
                 Found f = classes.get(e.child().name());
                 String pkg = packageOf(f.hierarchy().name());
@@ -203,10 +202,11 @@ public final class OsgiImplementationFinder {
                 }
                 for (Bundle u : users) {
                     if (u != null && !scannedIds.contains(u.getBundleId())) {
-                        queue.add(u);
+                        next.add(u);
                     }
                 }
             }
+            queue.addAll(OsgiBundleInspector.scanOrder(next, scanFirst));
             if (queue.isEmpty()) {
                 break;
             }
@@ -228,7 +228,7 @@ public final class OsgiImplementationFinder {
             }
             hits.add(hit);
         }
-        return new SubtypeScan(List.copyOf(hits), scannedBundles, truncated);
+        return new SubtypeScan(List.copyOf(hits), scannedBundles, scannedClasses, truncated);
     }
 
     private static Map<String, ClassHierarchy> hierarchies(Map<String, Found> classes) {

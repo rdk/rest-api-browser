@@ -603,7 +603,8 @@ public class OperationSource implements DisposableBean {
             }
             if (includeImplementations) {
                 ImplementationResult ir = OsgiImplementationFinder.find(resolved.name(), resolved.loaded(),
-                        resolved.bundleId(), null, null, false, 10, targets::pluginKeyForBundle);
+                        resolved.bundleId(), null, null, false, 10, targets::pluginKeyForBundle,
+                        this::userInstalled);
                 extra.append(",\"implementations\":").append(ClassMetadataSerializer.serializeImplHits(ir.implementations()));
             }
             if (abstractOrInterface) {
