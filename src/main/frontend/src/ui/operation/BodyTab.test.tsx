@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { render } from 'preact';
+import { act } from 'preact/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { clearDetails } from '../../core/details';
 import { op } from '../../testfixtures';
@@ -102,7 +103,8 @@ describe('ui/operation/BodyTab', () => {
     let resolveFetch!: (res: Response) => void;
     vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((res) => { resolveFetch = res; })));
 
-    render(
+    // inside act(): the mount effects (which reset the Generating state) have run before the click below
+    act(() => render(
       <div class="rab-n">
         <BodyTab
           baseUrl="/jira"
@@ -116,12 +118,10 @@ describe('ui/operation/BodyTab', () => {
         />
       </div>,
       document.body,
-    );
+    ));
 
     const genBtn = document.querySelector('[data-testid=generate-example]') as HTMLButtonElement;
     expect(genBtn).not.toBeNull();
-    // Let mount effects settle before triggering state changes (mount resets formatNote/generating)
-    await new Promise((r) => setTimeout(r, 20));
     genBtn.click();
 
     await waitUntil(() => genBtn.disabled && genBtn.textContent?.trim() === 'Generating…');
