@@ -127,6 +127,12 @@ angular.module('RAB')
                 }
             };
 
+            // The base URL is relative to the page, so that every call is same-origin, and a resource's URL is a path.
+            // Shown, to be read and copied, it gets the page's origin; what is requested stays the path.
+            $scope.fullUrl = function(url){
+                return /^\/(?!\/)/.test(url || '') ? window.location.origin + url : url;
+            };
+
             $scope.selectUrl = function(evt){
                 jQuery(evt.target).select().one('blur', function(){
                     $scope.$apply(function(){
@@ -223,7 +229,7 @@ angular.module('RAB')
                         }
                         if (method.response.body == null) method.response.body = '';
                         method.response.status = 'success';
-                        method.response.call = url + ' (' + o.status + ')';
+                        method.response.call = $scope.fullUrl(url) + ' (' + o.status + ')';
                     });
                 }).fail(function(o) {
                     $scope.$apply(function(){
@@ -236,7 +242,7 @@ angular.module('RAB')
                         }
                         if (method.response.body == null) method.response.body = '';
                         method.response.status = 'error';
-                        method.response.call = url + ' (' + o.status + ')';
+                        method.response.call = $scope.fullUrl(url) + ' (' + o.status + ')';
                     });
                 });
             };
