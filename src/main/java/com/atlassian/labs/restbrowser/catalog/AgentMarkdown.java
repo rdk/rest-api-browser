@@ -26,30 +26,49 @@ public final class AgentMarkdown {
             return text;
         }
         String note = "\n\n… [truncated to " + limit + " chars; pass maxChars=0 or narrow scope/maxLines to inspect further]\n";
-        String closeFence = "\n```";
-        int cutMax = Math.max(80, limit - note.length() - closeFence.length());
+        // a code block left open would swallow the note: room for a line that closes it, as long as the fence that
+        // opened it (four backticks or more when the code holds three)
+        int longestFence = 3;
+        for (int i = 0, run = 0; i < limit; i++) {
+            run = text.charAt(i) == '`' ? run + 1 : 0;
+            longestFence = Math.max(longestFence, run);
+        }
+        int cutMax = Math.max(80, limit - note.length() - 1 - longestFence);
         int nl = text.lastIndexOf('\n', cutMax);
         int cut = nl > cutMax / 2 ? nl : cutMax;
         if (cut > 0 && Character.isHighSurrogate(text.charAt(cut - 1))) {
             cut--;   // never half a character
         }
         String kept = text.substring(0, cut);
-        // a code block left open would swallow the note
-        return kept + (openFences(kept) % 2 == 1 ? closeFence : "") + note;
+        String fence = openFence(kept);
+        return kept + (fence == null ? "" : "\n" + fence) + note;
     }
 
-    /** How many lines of the text open or close a fenced code block (start with three backticks). */
-    private static int openFences(String text) {
-        int n = 0;
+    /**
+     * The fence of the code block the text ends in, or null when it ends outside one. A block is opened by a line
+     * that starts with three or more backticks and closed by a line of at least as many and nothing else: a line of
+     * fewer, or one that goes on after them, is the block's own text.
+     */
+    private static String openFence(String text) {
+        String open = null;
         for (int at = 0; at < text.length(); ) {
             int end = text.indexOf('\n', at);
             int stop = end < 0 ? text.length() : end;
-            if (text.startsWith("```", at) || text.startsWith("```", skipIndent(text, at, stop))) {
-                n++;
+            int from = skipIndent(text, at, stop);
+            int to = from;
+            while (to < stop && text.charAt(to) == '`') {
+                to++;
+            }
+            if (to - from >= 3) {
+                if (open == null) {
+                    open = text.substring(from, to);
+                } else if (to - from >= open.length() && text.substring(to, stop).isBlank()) {
+                    open = null;
+                }
             }
             at = stop + 1;
         }
-        return n;
+        return open;
     }
 
     private static int skipIndent(String text, int at, int stop) {
@@ -135,8 +154,10 @@ public final class AgentMarkdown {
         }
         md.append(" · **Decompiler**: ").append(nonEmpty(decompiler, "Vineflower"));
         md.append(" · **Lines**: ").append(startLine).append('-').append(endLine).append(" / ").append(totalLines);
-        if (truncated) {
+        if (truncated && endLine < totalLines) {
             md.append(" _(sliced; use `startLine=").append(endLine + 1).append("` to continue)_");
+        } else if (truncated) {
+            md.append(" _(sliced; no lines after these)_");
         }
         md.append("\n\n");
         String body = (lineNumbers && !alreadyNumbered)

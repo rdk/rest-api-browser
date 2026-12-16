@@ -35,16 +35,66 @@ public class AgentMarkdownTest {
 
     @Test
     public void truncateToCharsNeverSplitsACharacterAndClosesAnOpenCodeBlock() {
-        String emoji = "\uD83D\uDE00".repeat(300);   // no newline: cut anywhere
-        String cut = AgentMarkdown.truncateToChars(emoji, 300);
-        String kept = cut.substring(0, cut.indexOf("\n\n…"));
-        assertFalse(Character.isHighSurrogate(kept.charAt(kept.length() - 1)));
+        // no newline: cut anywhere. One character before the pairs and every limit of a run, so that the cut falls
+        // on both halves of a pair (pairs alone sit at even offsets, where an even cut never splits one)
+        for (String text : new String[]{"\uD83D\uDE00".repeat(300), "a" + "\uD83D\uDE00".repeat(300)}) {
+            for (int limit = 200; limit <= 208; limit++) {
+                String cut = AgentMarkdown.truncateToChars(text, limit);
+                String kept = cut.substring(0, cut.indexOf("\n\n…"));
+                assertFalse("limit " + limit, Character.isHighSurrogate(kept.charAt(kept.length() - 1)));
+                assertTrue("limit " + limit, cut.length() <= limit);
+            }
+        }
 
         String md = "# Source\n\n```java\n" + "int x = 1;\n".repeat(100) + "```\n";
         String capped = AgentMarkdown.truncateToChars(md, 400);
         assertTrue(capped.length() <= 400);
         assertEquals(0, (capped.split("\n```", -1).length - 1 + (capped.startsWith("```") ? 1 : 0)) % 2);
         assertTrue(capped.contains("\n```\n\n… [truncated"));
+    }
+
+    /**
+     * A block whose code holds three backticks is opened with four (appendCodeBlock), and three do not close it: the
+     * note about the cut stayed inside the block. Nor does a line of the code that starts with three backticks and
+     * goes on close the block it is in.
+     */
+    @Test
+    public void truncateToCharsClosesACodeBlockWithTheFenceThatOpenedIt() {
+        StringBuilder md = new StringBuilder("# Source\n\n");
+        AgentMarkdown.appendCodeBlock(md, "java", "String s = \"\"\"\n```json\n{}\n```\n\"\"\";\n" + "int x = 1;\n".repeat(100));
+        assertTrue(md.toString(), md.toString().startsWith("# Source\n\n````java\n"));
+        for (int limit = 300; limit <= 304; limit++) {
+            String capped = AgentMarkdown.truncateToChars(md.toString(), limit);
+            assertTrue("limit " + limit + ": " + capped, capped.contains("int x = 1;\n````\n\n… [truncated"));
+            assertTrue("limit " + limit, capped.length() <= limit);
+        }
+
+        String inner = "```java\nString s = \"\"\"\n```json\n{\"a\":1}\n" + "more();\n".repeat(60) + "\"\"\";\n```\n";
+        assertTrue(AgentMarkdown.truncateToChars(inner, 300).contains("more();\n```\n\n… [truncated"));
+
+        // a block that was closed before the cut needs nothing
+        String closed = "````md\n```java\ncode\n```\n````\n" + "text line\n".repeat(60);
+        assertTrue(AgentMarkdown.truncateToChars(closed, 300).contains("text line\n\n… [truncated"));
+
+        // a long fence that closes just after the cut is still the one to close with, within the limit
+        String five = "`````\n" + "y".repeat(193) + "\n`````\n" + "z".repeat(400);
+        for (int limit = 290; limit <= 300; limit++) {
+            String capped = AgentMarkdown.truncateToChars(five, limit);
+            assertTrue("limit " + limit + ": " + capped, capped.contains("\n`````\n\n… [truncated"));
+            assertTrue("limit " + limit + ": " + capped.length(), capped.length() <= limit);
+        }
+    }
+
+    /** Following the hint to the last lines and past them gave "76-75 / 75 (use startLine=76)" for ever. */
+    @Test
+    public void theHintToContinueIsOnlyThereWhileLinesAreLeft() {
+        String more = AgentMarkdown.renderSource("demo.Hello", "class", null, "CFR", 1, 40, 75, true, "x", true, false);
+        assertTrue(more, more.contains("**Lines**: 1-40 / 75 _(sliced; use `startLine=41` to continue)_"));
+        String last = AgentMarkdown.renderSource("demo.Hello", "class", null, "CFR", 41, 75, 75, true, "x", true, false);
+        assertTrue(last, last.contains("**Lines**: 41-75 / 75 _(sliced; no lines after these)_"));
+        assertFalse(last, last.contains("startLine="));
+        String past = AgentMarkdown.renderSource("demo.Hello", "class", null, "CFR", 76, 75, 75, true, "", true, false);
+        assertFalse(past, past.contains("startLine="));
     }
 
     @Test
