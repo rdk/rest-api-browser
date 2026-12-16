@@ -969,6 +969,8 @@ def format_impls(data: Dict[str, Any]) -> str:
     lines = [
         f"# Implementations of {data.get('target')} (services={data.get('serviceCount', 0)}, "
         f"impls={data.get('implementationCount', 0)}, bundle={data.get('bundleId')}"
+        # how much was read says what a cut answer is worth; an older server does not count the classes
+        + "".join(f", {key}={data[key]}" for key in ("scannedClasses", "scannedBundles") if key in data)
         + (", truncated" if data.get("truncated") else "")
         + ")"
     ]

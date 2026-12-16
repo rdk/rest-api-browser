@@ -801,6 +801,13 @@ class RabClientTests(unittest.TestCase):
             self.assertNotIn("truncated", whole)
             self.assertEqual(len(whole.splitlines()), 2)
 
+    def test_impls_say_how_many_classes_the_scan_read_when_the_server_says_so(self) -> None:
+        data = {"target": "a.B", "serviceCount": 0, "implementationCount": 0, "bundleId": 5, "truncated": True}
+        head = rab.format_impls({**data, "scannedClasses": 20000, "scannedBundles": 7}).splitlines()[0]
+        self.assertTrue(head.endswith("bundle=5, scannedClasses=20000, scannedBundles=7, truncated)"), head)
+        # an older server does not count the classes: nothing is made up for it
+        self.assertNotIn("scannedClasses", rab.format_impls({**data, "scannedBundles": 7}))
+
     def test_classes_searches_class_names(self) -> None:
         payload = json.dumps({"format": 1, "query": "IssueServ", "limit": 5, "count": 1, "truncated": True,
                               "results": [{"class": "com.example.IssueService", "simpleName": "IssueService",
