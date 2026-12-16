@@ -329,6 +329,57 @@ public class CatalogServiceTest {
         assertEquals(State.ok, entry(service.current(null), "b").state());
     }
 
+    /** A product adapter whose origin() fails for the next {@code failing} calls; {@code failures} counts them. */
+    private static class FailingRounds extends ProductAdapter {
+        final AtomicInteger failing = new AtomicInteger();
+        final AtomicInteger failures = new AtomicInteger();
+
+        FailingRounds() {
+            super("jira", () -> null);
+        }
+
+        @Override
+        public String origin(Plugin plugin) {
+            if (failing.get() > 0) {
+                failing.decrementAndGet();
+                failures.incrementAndGet();
+                throw new IllegalStateException("simulated");
+            }
+            return super.origin(plugin);
+        }
+    }
+
+    @Test
+    public void workLeftWhenTheRetriesAreUsedUpIsBuiltOnceLaterAndNeverLeftQueuedWithNoBuild() throws Exception {
+        service.destroy();
+        FailingRounds flaky = new FailingRounds();
+        source.failures.put("b", new SpecSource.SpecException(JerseyModelSource.NOT_STARTED, "not started", null));
+        service = new CatalogService(discovery, List.of(source), flaky, null, () -> "1.0.0");
+        service.setTimingForTests(10, 0, new long[]{20, 20, 20}, 60_000L);
+        service.setLateBuildForTests(150);
+        service.afterPropertiesSet();
+        service.current(null);
+        await(() -> service.current(null).complete());
+
+        // the round and its three retries fail (each at its first module), then the cause goes away
+        flaky.failing.set(4);
+        service.refresh(null);
+        await(() -> flaky.failures.get() == 4);
+        await(() -> service.current(null).complete() && source.count("a") == 2 && source.count("c") == 2);
+        assertEquals(4, flaky.failures.get());
+
+        // a failure that stays: the late build is the last one, and it leaves nothing queued behind
+        flaky.failing.set(Integer.MAX_VALUE);
+        service.refresh(null);
+        await(() -> flaky.failures.get() == 9);   // 4 before, and now the round, three retries and one late build
+        Thread.sleep(400);
+        assertEquals("no build after the late one", 9, flaky.failures.get());
+        flaky.failing.set(0);
+        source.failures.remove("b");   // a request started b; reading it publishes
+        assertEquals(CatalogService.StartOutcome.READ, service.readStarted("b", 10_000).outcome());
+        assertTrue("nothing is queued with no build to do it", service.current(null).complete());
+    }
+
     @Test
     public void aRoundThatFailedWhilePublishingIsPublishedByItsRetry() throws Exception {
         service.destroy();

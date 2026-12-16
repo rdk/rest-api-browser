@@ -69,6 +69,8 @@ public class CatalogService implements InitializingBean, DisposableBean {
     static final long SWEEP_EVERY_MS = 30_000;
     private static final long NEVER = Long.MIN_VALUE;
     static final long[] BUILD_RETRY_DELAYS_MS = { 2_000L, 5_000L, 15_000L };
+    /** How long after the last retry failed the work it left is built once more: well beyond the retries. */
+    static final long LATE_BUILD_MS = 5 * 60_000L;
     private static final int MAX_DESCRIBE_THREADS = 8;
     private static final int TASK_PENDING = 0;
     private static final int TASK_RUNNING = 1;
@@ -110,9 +112,12 @@ public class CatalogService implements InitializingBean, DisposableBean {
     private volatile ExecutorService describeThreads;
     private ScheduledFuture<?> pending;
     private boolean pendingImmediate;
+    /** The pending build is the one late build after the retries were used up: if it fails, nothing follows it. */
+    private boolean pendingLate;
     private volatile long debounceMs = DEBOUNCE_MS;
     private volatile long pauseBetweenModulesMs = PAUSE_BETWEEN_MODULES_MS;
     private volatile long[] buildRetryDelaysMs = BUILD_RETRY_DELAYS_MS;
+    private volatile long lateBuildMs = LATE_BUILD_MS;
     private volatile long notStartableTtlMs = NOT_STARTABLE_TTL_MS;
     private volatile long sweepEveryMs = SWEEP_EVERY_MS;
     /** System.nanoTime() from which a read of the catalog may queue the next sweep; {@link #NEVER} before the first. */
@@ -120,6 +125,10 @@ public class CatalogService implements InitializingBean, DisposableBean {
 
     void setSweepEveryForTests(long sweepEveryMs) {
         this.sweepEveryMs = Math.max(0L, sweepEveryMs);
+    }
+
+    void setLateBuildForTests(long lateBuildMs) {
+        this.lateBuildMs = Math.max(0L, lateBuildMs);
     }
 
     void setTimingForTests(long debounceMs, long pauseBetweenModulesMs) {
@@ -593,6 +602,7 @@ public class CatalogService implements InitializingBean, DisposableBean {
         }
         try {
             pendingImmediate = delayMs <= 0;
+            pendingLate = false;
             pending = bt.schedule(this::build, delayMs, TimeUnit.MILLISECONDS);
         } catch (RejectedExecutionException ignored) {
             pendingImmediate = false;
@@ -600,33 +610,69 @@ public class CatalogService implements InitializingBean, DisposableBean {
         }
     }
 
-    /** Runs on the build thread only. */
-    void build() {
-        synchronized (this) {
-            pending = null;
-            pendingImmediate = false;
+    /**
+     * Runs on the build thread only, after the retries were used up. The last failed round put its work back, and
+     * queued work makes every publish incomplete: so it gets one more build, late, unless an event has scheduled one
+     * already. That build is the last: when it fails too it puts nothing back and nothing follows it, so a failure that
+     * stays does not build for ever.
+     */
+    private synchronized void scheduleLateBuild() {
+        ScheduledExecutorService bt = buildThread;
+        if (bt == null || bt.isShutdown() || (pending != null && !pending.isDone())) {
+            return;
+        }
+        synchronized (stalePlugins) {
+            if (!rebuildAll && stalePlugins.isEmpty() && !publishOwed) {
+                return;
+            }
         }
         try {
-            buildOnce();
+            pending = bt.schedule(this::build, lateBuildMs, TimeUnit.MILLISECONDS);
+            pendingImmediate = false;
+            pendingLate = true;
+        } catch (RejectedExecutionException ignored) {
+            // concurrent shutdown between check and schedule
+        }
+    }
+
+    /** Runs on the build thread only. */
+    void build() {
+        boolean last;
+        synchronized (this) {
+            last = pendingLate;
+            pending = null;
+            pendingImmediate = false;
+            pendingLate = false;
+        }
+        try {
+            buildOnce(!last);
             consecutiveBuildFailures.set(0);
         } catch (Throwable e) {
             // Throwable: an Error escaping here (OutOfMemoryError while serializing a big catalog, StackOverflowError)
             // would be swallowed by the executor and leave the catalog "building" for good
-            int attempt = consecutiveBuildFailures.incrementAndGet();
             long[] delays = buildRetryDelaysMs;
+            int attempt = last ? delays.length + 1 : consecutiveBuildFailures.incrementAndGet();
             if (attempt <= delays.length) {
                 long delay = Math.max(0L, delays[attempt - 1]);
                 LOGGER.warn("Building the REST API catalog failed (attempt {}/{}); retrying in {} ms",
                         attempt, delays.length, delay, e);
                 schedule(delay);
             } else {
-                LOGGER.warn("Building the REST API catalog failed after {} retries; marking unread modules failed",
-                        delays.length, e);
+                if (last) {
+                    LOGGER.warn("Building the REST API catalog failed again in its late build; nothing is built until a"
+                            + " plugin event or a refresh", e);
+                } else {
+                    LOGGER.warn("Building the REST API catalog failed after {} retries; marking unread modules failed",
+                            delays.length, e);
+                }
                 consecutiveBuildFailures.set(0);
                 try {
                     publishBuildFailure(e);
                 } catch (Throwable again) {
                     LOGGER.error("Publishing the failed REST API catalog failed too", again);
+                }
+                if (!last) {
+                    scheduleLateBuild();
                 }
             }
         }
@@ -637,8 +683,10 @@ public class CatalogService implements InitializingBean, DisposableBean {
      * event that comes in meanwhile is built by the next round from a fresh discovery. A build that fails puts the work
      * it took back for the retry: otherwise the retry would find nothing to do and publish stale modules as complete.
      * What a failed round had already done and not published (a removed module dropped) is kept by {@link #publishOwed}.
+     * Without {@code putBack} (the late build, which nothing follows) a failed round's work is dropped: work left queued
+     * with no build scheduled would make every later publish incomplete.
      */
-    private void buildOnce() {
+    private void buildOnce(boolean putBack) {
         Set<String> stale;
         boolean all;
         synchronized (stalePlugins) {
@@ -652,6 +700,9 @@ public class CatalogService implements InitializingBean, DisposableBean {
         try {
             buildOnce(stale, all, left, planned);
         } catch (Throwable e) {
+            if (!putBack) {
+                throw e;
+            }
             synchronized (stalePlugins) {
                 if (planned[0]) {
                     // the modules this round had still to read, each by itself
