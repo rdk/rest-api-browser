@@ -57,6 +57,19 @@ describe('buildRequest', () => {
     expect(() => buildRequest(s, one, vals({ path: { key: '.' } }))).toThrow(/segment/);
   });
 
+  it('sends a path value written as an encoded dot segment as that text: "%2e%2e" goes out as "%252e%252e"', () => {
+    // the value is the six characters typed: its % is encoded, so neither the browser nor the server reads ".." there
+    const one = op('jira:api2', 'GET', 'issue/{key}');
+    expect(buildRequest(s, one, vals({ path: { key: '%2e%2e' } })).url).toBe('/jira/rest/api/2/issue/%252e%252e');
+    expect(buildRequest(s, one, vals({ path: { key: '%2E' } })).url).toBe('/jira/rest/api/2/issue/%252E');
+    expect(urlParts(s, one, vals({ path: { key: '%2e%2e' } })).error).toBeUndefined();
+    const spans = op('jira:api2', 'GET', 'file/{path: .+}');
+    expect(buildRequest(s, spans, vals({ path: { path: '%2e%2e/%2e%2e/x' } })).url).toBe('/jira/rest/api/2/file/%252e%252e/%252e%252e/x');
+    // the form's check agrees: nothing to warn about
+    expect(checkValue(param('key', 'path', { required: true }), '%2e%2e')?.state).toBe('ok');
+    expect(checkValue(param('path', 'path', { required: true }), '%2e%2e/%2e%2e/x', '.+')?.state).toBe('ok');
+  });
+
   it('throws for a missing required path value, naming it', () => {
     const o = op('jira:api2', 'GET', 'issue/{key}', { params: [{ name: 'key', in: 'path', type: 'string', required: true }] });
     expect(() => buildRequest(s, o, empty)).toThrow(/key/);

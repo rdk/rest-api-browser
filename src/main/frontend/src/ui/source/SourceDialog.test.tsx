@@ -78,6 +78,43 @@ describe('ui/source/SourceDialog', () => {
     expect(onMinimize).toHaveBeenCalledTimes(1);
   });
 
+  it('undoes the last close with Ctrl+Z, and leaves the key to a field that is being typed in', async () => {
+    const onUndo = vi.fn();
+    const state = openSourceTab(EMPTY_SOURCE_TABS, { target: 'com.example.DemoResource' });
+    render(
+      <div class="rab-n">
+        <SourceDialog baseUrl="/jira" state={state} decompiler="vineflower" onDecompiler={() => undefined}
+                      onSelectTab={() => undefined} onCloseTab={() => undefined} onCloseAll={() => undefined}
+                      onUndo={onUndo} onOpenClass={() => undefined} onResolveTab={() => undefined} onMinimize={() => undefined} />
+      </div>,
+      document.body,
+    );
+    await new Promise((r) => setTimeout(r, 30));   // the window's key listener is added in an effect
+    const dialog = document.querySelector('[data-testid=source-dialog]') as HTMLElement;
+    const press = (target: HTMLElement, init: KeyboardEventInit = {}) => {
+      const e = new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true, ...init });
+      target.dispatchEvent(e);
+      return e;
+    };
+
+    // on the window itself (a button, the source): the last closed tab comes back, and the key goes no further
+    expect(press(dialog.querySelector('button')!).defaultPrevented).toBe(true);
+    expect(onUndo).toHaveBeenCalledTimes(1);
+    expect(press(dialog, { ctrlKey: false, metaKey: true, key: 'Z' }).defaultPrevented).toBe(true);
+    expect(onUndo).toHaveBeenCalledTimes(2);
+
+    // in a field, Ctrl+Z is the field's own undo: the window does not act and does not take the key
+    const editable = document.createElement('div');
+    // jsdom has no isContentEditable; a browser answers true for contenteditable="true"
+    Object.defineProperty(editable, 'isContentEditable', { value: true });
+    for (const field of [document.createElement('input'), document.createElement('textarea'), document.createElement('select'), editable]) {
+      dialog.appendChild(field);
+      expect(press(field).defaultPrevented, field.tagName).toBe(false);
+      field.remove();
+    }
+    expect(onUndo).toHaveBeenCalledTimes(2);
+  });
+
   it('opens the class search with the text it is asked for, its suggestions listed at once', async () => {
     const fetchMock = vi.fn(async (_url: string) => new Response(JSON.stringify({
       format: 1, query: 'com.example.web.', truncated: false,
