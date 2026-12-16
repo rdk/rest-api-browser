@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { fetchSource, forgetSource, peekSource, type DecompilerId, type OperationSource } from '../../core/details';
-import { describeDetailsError } from '../../core/detailserror';
+import { describeSourceError, type SourceErrorView } from '../../core/detailserror';
 import {
   classLabel, extractClassOutline, findMethodHeaderLine, formatJavaSource, splitSourceLines, type OutlineItem,
 } from '../../lib/java-source';
@@ -24,7 +24,7 @@ import {
   SourcePanelTabs,
   type SourcePanelMode,
 } from './CodeIntelPanels';
-import { DecompilerLink, DecompilerToggle, PrettyToggle } from './DecompilerControls';
+import { DecompilerLink, DecompilerToggle, PrettyToggle, SourceErrorAdvice } from './DecompilerControls';
 import { SourceCode } from './SourceCodeView';
 
 export interface TabMeta {
@@ -107,7 +107,7 @@ export function SourceTabPane({
   );
   const [src, setSrc] = useState<OperationSource | null>(() => peekSource(query, baseUrl));
   const [loading, setLoading] = useState(() => !peekSource(query, baseUrl));
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<SourceErrorView | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [jumpLine, setJumpLine] = useState<number | null>(null);
   const [jumpSeq, setJumpSeq] = useState(0);
@@ -169,7 +169,7 @@ export function SourceTabPane({
       (e) => {
         if (!live) return;
         setSrc(null);
-        setError(describeDetailsError(e, 'source'));
+        setError(describeSourceError(e));
         setLoading(false);
       },
     );
@@ -436,8 +436,9 @@ export function SourceTabPane({
             </div>
           ) : error ? (
             <div class="rab-n-pad rab-n-java-error" role="alert" data-testid="dialog-error">
-              {error}{' '}
+              {error.message}{' '}
               <button type="button" class="rab-n-quiet" onClick={retry}>Try again</button>
+              <SourceErrorAdvice error={error} />
             </div>
           ) : src ? (
             <SourceCode

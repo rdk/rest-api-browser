@@ -36,6 +36,34 @@ export function describeDetailsError(e: unknown, target: 'details' | 'source' = 
   return 'The request failed: ' + (e instanceof Error ? e.message : String(e));
 }
 
+/** A failed decompile as the page shows it: what went wrong, and what the server says to do about it. */
+export interface SourceErrorView {
+  message: string;
+  /** The server's hint, as it wrote it. */
+  hint?: string;
+  /** What the names in `suggestions` are. */
+  suggestionsLabel?: string;
+  suggestions?: string[];
+  /** A sentence that names the other decompiler and the switch that selects it (DecompilerToggle, above the error). */
+  fallback?: string;
+}
+
+/** Describes a failed decompile, keeping the server's hint, its suggestions and the other decompiler it names. */
+export function describeSourceError(e: unknown): SourceErrorView {
+  const view: SourceErrorView = { message: describeDetailsError(e, 'source') };
+  if (!(e instanceof DetailsError)) return view;
+  if (e.hint) view.hint = e.hint;
+  if (e.suggestions?.length) {
+    view.suggestionsLabel = e.reason === 'method-not-found' ? 'Methods the class declares' : 'Suggestions';
+    view.suggestions = e.suggestions;
+  }
+  if (e.decompilerFallback) {
+    const other = e.decompilerFallback === 'cfr' ? 'CFR' : 'Vineflower';
+    view.fallback = `Try the other decompiler: choose ${other} in the Vineflower / CFR switch above.`;
+  }
+  return view;
+}
+
 export function describeCatalogError(e: unknown): string {
   if (e instanceof Error && e.name === 'SessionExpired') {
     return 'Your session has expired: reload the page to log in again.';

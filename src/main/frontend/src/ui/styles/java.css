@@ -233,6 +233,11 @@
 .rab-n-java-ok { color: var(--rab-success); font-weight: 600; }
 .rab-n-java-deprecated { color: var(--rab-danger); font-weight: 600; }
 .rab-n-java-error { color: var(--rab-danger); }
+/* What the server says to do about the error: read as text, not as a second error. */
+.rab-n-java-advice { margin-top: 6px; color: var(--rab-text); overflow-wrap: anywhere; }
+.rab-n-java-advice p { margin: 0 0 4px; }
+.rab-n-java-suggestions { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 0 0 4px; padding: 0; list-style: none; }
+.rab-n-java-suggestions code { font: 12px var(--rab-mono); }
 .rab-n-java-filter { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
 .rab-n-java-filter .rab-n-input { width: 260px; max-width: 50%; }
 .rab-n-java-table { width: 100%; border-collapse: separate; border-spacing: 0; }

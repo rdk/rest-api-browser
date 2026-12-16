@@ -115,6 +115,35 @@ describe('ui/source/SourceDialog', () => {
     expect(onUndo).toHaveBeenCalledTimes(2);
   });
 
+  it('shows what the server says to do when a class is not decompiled: its hint, and the other decompiler by the switch that selects it', async () => {
+    const hint = 'The decompiler had no result within 30 s and was stopped. Try decompiler=cfr, or /code/class for the outline.';
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => (String(url).includes('/catalog/details/source')
+      ? new Response(JSON.stringify({ error: 'decompile-timeout', hint, decompilerFallback: 'cfr' }), { status: 503 })
+      : new Response('{}', { status: 404 }))));
+    const state = openSourceTab(EMPTY_SOURCE_TABS, { target: 'com.example.DemoResource' });
+    render(
+      <div class="rab-n">
+        <SourceDialog baseUrl="/jira" state={state} decompiler="vineflower" onDecompiler={() => undefined}
+                      onSelectTab={() => undefined} onCloseTab={() => undefined} onCloseAll={() => undefined}
+                      onUndo={() => undefined} onOpenClass={() => undefined} onResolveTab={() => undefined} onMinimize={() => undefined} />
+      </div>,
+      document.body,
+    );
+    const end = Date.now() + 2000;
+    while (Date.now() < end && !document.querySelector('[data-testid=dialog-error]')) await new Promise((r) => setTimeout(r, 15));
+
+    const error = document.querySelector('[data-testid=dialog-error]') as HTMLElement;
+    expect(error.textContent).toContain('The server could not decompile it (decompile-timeout).');
+    expect(error.querySelector('button')?.textContent).toBe('Try again');
+    expect(error.querySelector('[data-testid=source-error-hint]')?.textContent).toBe(hint);
+    expect(error.querySelector('[data-testid=source-error-fallback]')?.textContent)
+      .toBe('Try the other decompiler: choose CFR in the Vineflower / CFR switch above.');
+    expect(error.querySelector('[data-testid=source-error-suggestions]')).toBeNull();
+    // the switch the sentence points to is the one the window has: nothing new to press in the error
+    expect(document.querySelector('[data-testid=source-dialog] [data-testid=decompiler-cfr]')?.textContent).toBe('CFR');
+    expect(error.querySelectorAll('button')).toHaveLength(1);
+  });
+
   it('opens the class search with the text it is asked for, its suggestions listed at once', async () => {
     const fetchMock = vi.fn(async (_url: string) => new Response(JSON.stringify({
       format: 1, query: 'com.example.web.', truncated: false,

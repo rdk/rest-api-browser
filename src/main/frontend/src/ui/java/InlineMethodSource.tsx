@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { fetchSource, forgetSource, peekSource, type DecompilerId, type OperationSource } from '../../core/details';
-import { describeDetailsError } from '../../core/detailserror';
+import { describeSourceError, type SourceErrorView } from '../../core/detailserror';
 import { formatJavaSource } from '../../lib/java-source';
 import type { OpenTabRequest } from '../../core/sourcetabs';
 import { tipProps } from '../../core/uitips';
 import { CopyButton } from '../bits';
-import { DecompilerLink, DecompilerToggle, PrettyToggle } from '../source/DecompilerControls';
+import { DecompilerLink, DecompilerToggle, PrettyToggle, SourceErrorAdvice } from '../source/DecompilerControls';
 import { SourceCode } from '../source/SourceCodeView';
 
 /**
@@ -36,7 +36,7 @@ export function InlineMethodSource({
   const query = useMemo(() => ({ op: opKey, scope: 'method' as const, decompiler }), [opKey, decompiler]);
   const [src, setSrc] = useState<OperationSource | null>(() => peekSource(query, baseUrl));
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<SourceErrorView | null>(null);
   const [attempt, setAttempt] = useState(0);
 
   const displaySource = useMemo(() => (src ? (isPretty ? formatJavaSource(src.source) : src.source) : ''), [src, isPretty]);
@@ -64,7 +64,7 @@ export function InlineMethodSource({
       (e) => {
         if (!live) return;
         setSrc(null);
-        setError(describeDetailsError(e, 'source'));
+        setError(describeSourceError(e));
         setLoading(false);
       },
     );
@@ -158,8 +158,9 @@ export function InlineMethodSource({
         </div>
       ) : error ? (
         <div class="rab-n-java-error" role="alert">
-          {error}{' '}
+          {error.message}{' '}
           <button type="button" class="rab-n-quiet" onClick={retry}>Try again</button>
+          <SourceErrorAdvice error={error} />
         </div>
       ) : src ? (
         <SourceCode

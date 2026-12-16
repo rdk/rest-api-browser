@@ -121,6 +121,37 @@ describe('details second review', () => {
     expect(peekSource({ op: 'k', classCandidates: ['com.example.Foo'], fromBundle: 4, scope: 'class', decompiler: 'vineflower' })).toBeNull();
   });
 
+  it('keeps what the server says to do about a failed source: its hint, its suggestions and the other decompiler', async () => {
+    clearDetails();
+    const failed = (status: number, body: unknown) => fetchSource('/jira', 'k', answer(JSON.stringify(body), { status }))
+      .then(() => { throw new Error('answered'); }, (e: DetailsError) => e);
+
+    const hint = 'The decompiler had no result within 30 s and was stopped. Try decompiler=cfr, or /code/class for the outline.';
+    const timeout = await failed(503, { error: 'decompile-timeout', hint, decompilerFallback: 'cfr' });
+    expect(timeout).toBeInstanceOf(DetailsError);
+    expect(timeout).toMatchObject({ status: 503, reason: 'decompile-timeout', hint, decompilerFallback: 'cfr' });
+    expect(timeout.suggestions).toBeUndefined();
+
+    const missing = await failed(404, {
+      error: 'method-not-found', hint: 'Class com.example.Foo declares no method bar; suggestions lists the methods it declares.',
+      suggestions: ['Foo', 'get', 'put'],
+    });
+    expect(missing).toMatchObject({ status: 404, reason: 'method-not-found', suggestions: ['Foo', 'get', 'put'] });
+    expect(missing.hint).toContain('declares no method bar');
+    expect(missing.decompilerFallback).toBeUndefined();
+
+    expect(await failed(500, { error: 'decompile-empty', hint: 'Try decompiler=vineflower.', decompilerFallback: 'vineflower' }))
+      .toMatchObject({ reason: 'decompile-empty', decompilerFallback: 'vineflower' });
+
+    // only what is of the kind the page reads is kept, a name once; an answer without advice has none
+    const odd = await failed(500, { error: 'decompile-empty', hint: 7, suggestions: ['a', 3, '', null, 'a'], decompilerFallback: 'javap' });
+    expect([odd.reason, odd.hint, odd.suggestions, odd.decompilerFallback]).toEqual(['decompile-empty', undefined, ['a'], undefined]);
+    const many = await failed(404, { error: 'method-not-found', suggestions: Array.from({ length: 80 }, (_, i) => 'm' + i) });
+    expect(many.suggestions).toHaveLength(50);
+    const bare = await failed(503, { error: 'decompile-busy' });
+    expect([bare.hint, bare.suggestions, bare.decompilerFallback]).toEqual([undefined, undefined, undefined]);
+  });
+
   it('peekDetails returns cached details synchronously and clears on forgetDetails/clearDetails', async () => {
     clearDetails();
     expect(peekDetails('sync-k')).toBeNull();

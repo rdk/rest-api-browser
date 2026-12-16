@@ -182,13 +182,46 @@ export function isError<T>(s: Section<T> | undefined): s is { error: string } {
     && Object.keys(s as object).length === 1;
 }
 
-export class DetailsError extends Error {
-  constructor(readonly status: number, readonly reason: string, message: string = reason) {
+/** What the server says to do about a failure, beside its reason. */
+export interface ErrorAdvice {
+  /** Its hint, as it wrote it. */
+  hint?: string;
+  /** The names it offers in place of the one asked for: for `method-not-found`, the methods the class declares. */
+  suggestions?: string[];
+  /** The other decompiler, when it names that one as worth a try. */
+  decompilerFallback?: DecompilerId;
+}
+
+export class DetailsError extends Error implements ErrorAdvice {
+  readonly hint?: string;
+  readonly suggestions?: string[];
+  readonly decompilerFallback?: DecompilerId;
+
+  constructor(readonly status: number, readonly reason: string, message: string = reason, advice: ErrorAdvice = {}) {
     super(message);
+    this.hint = advice.hint;
+    this.suggestions = advice.suggestions;
+    this.decompilerFallback = advice.decompilerFallback;
   }
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+/** As many suggestions as the server sends at most (OperationSource.MAX_METHOD_SUGGESTIONS). */
+const MAX_SUGGESTIONS = 50;
+
+/** The advice in an error answer: only what is of the kind the page reads. */
+function adviceOf(body: unknown): ErrorAdvice {
+  if (!isObject(body)) return {};
+  const advice: ErrorAdvice = {};
+  if (typeof body.hint === 'string' && body.hint.trim()) advice.hint = body.hint;
+  if (Array.isArray(body.suggestions)) {
+    const names = [...new Set(body.suggestions.filter((x): x is string => typeof x === 'string' && x !== ''))].slice(0, MAX_SUGGESTIONS);
+    if (names.length) advice.suggestions = names;
+  }
+  if (body.decompilerFallback === 'cfr' || body.decompilerFallback === 'vineflower') advice.decompilerFallback = body.decompilerFallback;
+  return advice;
+}
 const section = (v: unknown, holds: (x: unknown) => boolean) => isError(v as Section<unknown>) || holds(v);
 
 function isDetails(b: unknown): b is OperationDetails {
@@ -399,7 +432,7 @@ export function fetchSource(
     }
     if (!res.ok) {
       const reason = isObject(body) && typeof body.error === 'string' ? body.error : `HTTP ${res.status}`;
-      throw new DetailsError(res.status, reason);
+      throw new DetailsError(res.status, reason, reason, adviceOf(body));
     }
     if (!isSource(body)) {
       throw new DetailsError(res.status, 'not-source', 'The server answered with something other than the decompiled source.');

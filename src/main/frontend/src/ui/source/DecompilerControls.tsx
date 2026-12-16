@@ -1,4 +1,5 @@
 import type { DecompilerId } from '../../core/details';
+import type { SourceErrorView } from '../../core/detailserror';
 import { tipProps } from '../../core/uitips';
 
 const DECOMPILER_HOME: Record<DecompilerId, { url: string; fallback: string }> = {
@@ -60,6 +61,28 @@ export function DecompilerToggle({ value, onChange }: { value: DecompilerId; onC
         CFR
       </button>
     </span>
+  );
+}
+
+/**
+ * What the server says to do about a failed decompile, under the error's message: its hint, the names it suggests,
+ * and the other decompiler as a sentence that points to DecompilerToggle (which every place that shows this has).
+ */
+export function SourceErrorAdvice({ error }: { error: SourceErrorView }) {
+  if (!error.hint && !error.suggestions?.length && !error.fallback) return null;
+  return (
+    <div class="rab-n-java-advice">
+      {error.hint && <p data-testid="source-error-hint">{error.hint}</p>}
+      {!!error.suggestions?.length && (
+        <>
+          <p>{error.suggestionsLabel}:</p>
+          <ul class="rab-n-java-suggestions" aria-label={error.suggestionsLabel} data-testid="source-error-suggestions">
+            {error.suggestions.map((name) => <li key={name}><code>{name}</code></li>)}
+          </ul>
+        </>
+      )}
+      {error.fallback && <p data-testid="source-error-fallback">{error.fallback}</p>}
+    </div>
   );
 }
 
