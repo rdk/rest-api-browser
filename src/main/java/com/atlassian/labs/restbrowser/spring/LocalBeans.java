@@ -168,6 +168,7 @@ public class LocalBeans {
         return new OperationDetails(discovery, () -> jersey, productAdapter);
     }
 
+    /** A DisposableBean: its destroy() stops the decompile workers when the plugin is disabled or upgraded. */
     @Bean
     public OperationSource operationSource(ModuleDiscovery discovery, JerseyModelSource jersey,
                                            PluginAccessor pluginAccessor, ProductAdapter productAdapter) {

@@ -227,19 +227,88 @@ public class DecompileRunnerTest {
     }
 
     @Test
-    public void workersAreDaemonsAndDoNotKeepTheCallersContextLoader() throws Exception {
+    public void closeCancelsAndInterruptsTheWorkersAnswersTheirCallersAndRefusesNewWork() throws Exception {
+        DecompileRunner runner = new DecompileRunner(2, 5_000, 30_000);
+        CountDownLatch release = new CountDownLatch(1);
+        CountDownLatch bothStarted = new CountDownLatch(2);
+        CountDownLatch sawItsFlag = new CountDownLatch(1);
+        CountDownLatch interrupted = new CountDownLatch(1);
+        java.util.concurrent.ExecutorService callers = java.util.concurrent.Executors.newFixedThreadPool(3);
+        try {
+            // One decompile reads its cancel flag, as Vineflower does between methods ...
+            java.util.concurrent.Future<String> checks = callers.submit(() -> runner.run("checks", () -> {
+                java.util.function.BooleanSupplier cancelled = DecompileRunner.cancellation();
+                bothStarted.countDown();
+                while (!cancelled.getAsBoolean()) {
+                    Thread.onSpinWait();
+                }
+                sawItsFlag.countDown();
+                throw new DecompileTimeoutException("stopped");
+            }));
+            // ... the other reads nothing, as CFR, and only notes that it was interrupted.
+            java.util.concurrent.Future<String> stubborn = callers.submit(() -> runner.run("stubborn", () -> {
+                bothStarted.countDown();
+                while (true) {
+                    try {
+                        if (release.await(10, TimeUnit.SECONDS)) {
+                            return "late";
+                        }
+                    } catch (InterruptedException e) {
+                        interrupted.countDown();
+                    }
+                }
+            }));
+            assertTrue(bothStarted.await(2, TimeUnit.SECONDS));
+            // A request for another part of the class that is still being read waits for its key.
+            java.util.concurrent.Future<String> waiting = callers.submit(() -> runner.run("stubborn", () -> "second"));
+            Thread.sleep(100);
+
+            runner.close();
+
+            assertTrue(sawItsFlag.await(2, TimeUnit.SECONDS));
+            assertTrue(interrupted.await(2, TimeUnit.SECONDS));
+            // No caller is left waiting for the 30 s deadline, whether its worker ended or not.
+            for (java.util.concurrent.Future<String> caller : java.util.List.of(checks, stubborn, waiting)) {
+                java.util.concurrent.ExecutionException e = assertThrows(java.util.concurrent.ExecutionException.class,
+                        () -> caller.get(2, TimeUnit.SECONDS));
+                assertTrue(String.valueOf(e.getCause()), e.getCause() instanceof CacheBusyException
+                        || e.getCause() instanceof DecompileTimeoutException);
+            }
+            AtomicInteger starts = new AtomicInteger();
+            assertThrows(CacheBusyException.class, () -> runner.run("new", starts::incrementAndGet));
+            assertThrows(CacheBusyException.class, () -> runner.run("stubborn", starts::incrementAndGet));
+            assertEquals(0, starts.get());
+            // What cannot be stopped is all that is left.
+            waitUntil(() -> runner.busyWorkers() == 1);
+        } finally {
+            release.countDown();
+            callers.shutdownNow();
+        }
+        waitUntil(() -> runner.busyWorkers() == 0);
+    }
+
+    @Test
+    public void workersAreNamedDaemonsThatKeepNothingOfTheCallingThread() throws Exception {
         DecompileRunner runner = new DecompileRunner(1, 1_000, 5_000);
         ClassLoader foreign = new ClassLoader(null) { };
         Thread caller = Thread.currentThread();
         ClassLoader before = caller.getContextClassLoader();
+        // What a product hangs on its request threads (the user, the request, a transaction) for child threads.
+        InheritableThreadLocal<String> ofTheRequest = new InheritableThreadLocal<>();
+        ofTheRequest.set("request state");
         caller.setContextClassLoader(foreign);
         try {
             Object[] seen = runner.run("t", () -> new Object[]{
-                    Thread.currentThread().isDaemon(), Thread.currentThread().getContextClassLoader()});
+                    Thread.currentThread().isDaemon(), Thread.currentThread().getContextClassLoader(),
+                    ofTheRequest.get(), Thread.currentThread().getName()});
             assertEquals(Boolean.TRUE, seen[0]);
             assertTrue(seen[1] != foreign);
+            assertEquals(null, seen[2]);
+            // The plugin's prefix, as its other threads have: the way to find them in a thread dump.
+            assertTrue((String) seen[3], ((String) seen[3]).startsWith("rest-api-browser-decompile-"));
         } finally {
             caller.setContextClassLoader(before);
+            ofTheRequest.remove();
         }
     }
 }

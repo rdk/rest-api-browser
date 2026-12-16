@@ -28,6 +28,7 @@ import com.atlassian.labs.restbrowser.json.Json;
 import com.atlassian.plugin.Plugin;
 import com.atlassian.plugin.PluginAccessor;
 import org.osgi.framework.Bundle;
+import org.springframework.beans.factory.DisposableBean;
 
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -51,7 +52,7 @@ import static java.util.Objects.requireNonNull;
  * {@link CodeInvestigationService}, maintains single-flight concurrency-bounded LRU caches, and honors
  * {@code -Drest.api.browser.decompile=false}.
  */
-public class OperationSource {
+public class OperationSource implements DisposableBean {
 
     public static final String ENABLED_PROPERTY = "rest.api.browser.decompile";
     public static final String DECOMPILER_CFR = CfrEngine.DISPLAY_NAME;
@@ -172,6 +173,15 @@ public class OperationSource {
 
     public boolean isEnabled() {
         return enabled.getAsBoolean();
+    }
+
+    /**
+     * The plugin is disabled, upgraded or uninstalled: the decompile workers are cancelled and no more start. One
+     * left running would keep this bundle's class loader, and each restart of the plugin could add another.
+     */
+    @Override
+    public void destroy() {
+        runner.close();
     }
 
     // ---- decompilation

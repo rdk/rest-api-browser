@@ -522,6 +522,40 @@ public class OperationSourceTest {
 
     @Test
     @SuppressWarnings("unchecked")
+    public void disablingThePluginStopsTheDecompileWorkers() throws Exception {
+        java.util.concurrent.CountDownLatch started = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch sawItsFlag = new java.util.concurrent.CountDownLatch(1);
+        DecompileRunner runner = new DecompileRunner(2, 1_000, 30_000);
+        OperationSource source = withEngine(runner, () -> {
+            java.util.function.BooleanSupplier cancelled = DecompileRunner.cancellation();
+            started.countDown();
+            while (!cancelled.getAsBoolean()) {
+                Thread.onSpinWait();
+            }
+            sawItsFlag.countDown();
+            throw new DecompileRunner.DecompileTimeoutException("stopped");
+        });
+        java.util.concurrent.ExecutorService request = java.util.concurrent.Executors.newSingleThreadExecutor();
+        try {
+            java.util.concurrent.Future<Result> running = request.submit(() -> source.decompile(null,
+                    SampleResource.class.getName(), -1, "class", "vineflower", null, null, null, false));
+            assertTrue(started.await(2, java.util.concurrent.TimeUnit.SECONDS));
+
+            // Spring calls this when the plugin is disabled, upgraded or uninstalled.
+            ((org.springframework.beans.factory.DisposableBean) source).destroy();
+
+            assertTrue(sawItsFlag.await(2, java.util.concurrent.TimeUnit.SECONDS));
+            assertEquals(503, running.get(2, java.util.concurrent.TimeUnit.SECONDS).status());
+            Result later = source.decompile(null, Greeting.class.getName(), -1, "class", "cfr", null, null, null, false);
+            assertEquals(503, later.status());
+            assertEquals("decompile-busy", ((Map<String, Object>) parseJson(later.json())).get("error"));
+        } finally {
+            request.shutdownNow();
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
     public void aSourceLineOfThirtyThousandCharactersDoesNotFailTheRequest() {
         // CFR prints an annotation on one line; Kotlin's @Metadata runs to thousands of characters.
         String longAnnotation = "@Metadata(mv={1, 9, 0}, d1={\"" + "x".repeat(30_000) + "\"})\n"

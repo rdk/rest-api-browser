@@ -36,6 +36,10 @@ import java.util.function.Supplier;
  * A request for a key whose worker is still within its deadline (another part of the same class) waits for that
  * worker to end, as it would wait for a permit, and then runs its own task. The result of a cancelled worker is never
  * handed out.
+ * <p>
+ * {@link #close()} is for the plugin's shutdown: it cancels and interrupts every worker, answers their callers and
+ * starts nothing more. A worker that reads neither the flag nor the interrupt still runs to its end, and holds the
+ * plugin's class loader until then.
  */
 public class DecompileRunner {
 
@@ -59,12 +63,16 @@ public class DecompileRunner {
         }
     }
 
-    /** One worker: its result for the caller that started it, and its end for the callers that wait for its key. */
+    /**
+     * One worker: its result for the caller that started it, and its end (or the runner's closing) for the callers
+     * that wait for its key.
+     */
     private static final class Running {
         final CompletableFuture<Object> result = new CompletableFuture<>();
         final AtomicBoolean cancelled = new AtomicBoolean();
         final CountDownLatch ended = new CountDownLatch(1);
         final long deadlineNanos;
+        Thread thread;
 
         Running(long deadlineNanos) {
             this.deadlineNanos = deadlineNanos;
@@ -115,6 +123,7 @@ public class DecompileRunner {
     private final long permitWaitMs;
     private final long deadlineMs;
     private final Map<Object, Running> running = new ConcurrentHashMap<>();
+    private volatile boolean closed;
 
     public DecompileRunner(int maxConcurrent, long permitWaitMs, long deadlineMs) {
         int max = Math.max(1, maxConcurrent);
@@ -131,6 +140,28 @@ public class DecompileRunner {
     /** Workers that hold a permit now, finished or not. */
     public int busyWorkers() {
         return running.size();
+    }
+
+    /**
+     * Stops what can be stopped, for a plugin that is disabled or upgraded: sets every worker's cancel flag and
+     * interrupts it, answers the callers that wait for one, and refuses new work from then on.
+     */
+    public void close() {
+        closed = true;
+        for (Running worker : running.values()) {
+            worker.cancelled.set(true);
+            worker.result.completeExceptionally(shutDown());
+            // Callers waiting for its key: they find the runner closed and leave.
+            worker.ended.countDown();
+            Thread thread = worker.thread;
+            if (thread != null) {
+                thread.interrupt();
+            }
+        }
+    }
+
+    private static CacheBusyException shutDown() {
+        return new CacheBusyException("The decompiler was shut down");
     }
 
     /** Runs {@code task} for {@code key} in no group: only the limit for all workers applies. */
@@ -152,6 +183,9 @@ public class DecompileRunner {
     public <T> T run(Object key, Object group, Supplier<T> task) {
         long waitEndNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(permitWaitMs);
         while (true) {
+            if (closed) {
+                throw shutDown();
+            }
             Running current = running.get(key);
             if (current == null) {
                 Running own = start(key, group == null ? NO_GROUP : group, (Supplier<Object>) task, waitEndNanos);
@@ -197,7 +231,7 @@ public class DecompileRunner {
             ofGroup.release();
             self.ended.countDown();
         };
-        Thread worker = new Thread(() -> {
+        Runnable body = () -> {
             Object value = null;
             Throwable failure = null;
             try {
@@ -216,16 +250,24 @@ public class DecompileRunner {
             } else {
                 self.result.complete(value);
             }
-        }, "rest-api-browser-decompile-" + THREADS.incrementAndGet());
+        };
+        // A worker may outlive the request, and the plugin: it takes nothing of the request thread with it, neither
+        // the inheritable thread-locals (false below) nor the context class loader. The name starts as the plugin's
+        // other threads do, so a thread dump shows whose it is.
+        Thread worker = new Thread(null, body, "rest-api-browser-decompile-" + THREADS.incrementAndGet(), 0, false);
         worker.setDaemon(true);
-        // Never pin the request thread's context loader on a worker that may outlive the request.
         worker.setContextClassLoader(DecompileRunner.class.getClassLoader());
+        self.thread = worker;
         if (running.putIfAbsent(key, self) != null) {
             permits.release();
             ofGroup.release();
             return null;
         }
         try {
+            if (closed) {
+                // close() may have read the workers before this one was among them
+                throw shutDown();
+            }
             worker.start();
         } catch (RuntimeException | Error e) {
             release.run();
