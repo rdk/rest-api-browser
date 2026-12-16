@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import type { Module, Operation } from '../core/types';
-import { BusyButton, download, MethodBadge, PathText, PinHint, useBusyFlash } from './bits';
+import { BusyButton, download, MethodBadge, PathText, PinHint, useBusyFlash, useLive } from './bits';
 import { accessFact, moduleFact, originLabel, paramSummary, sourceLabel, stabilityLabel, type Fact } from '../core/facts';
 import { fetchModuleOpenApi, moduleOpenApiFilename } from '../core/openapi';
 import { cardLabel, moduleReason } from '../core/explain';
@@ -89,6 +89,7 @@ function ModuleFacts({ m, count, startFailure, baseUrl, pinned }: {
   const source = sourceLabel(m.source);
   const reason = moduleReason(m);
   const exportState = useBusyFlash();
+  const live = useLive();
   const idRef = useRef(m.id);
   idRef.current = m.id;
 
@@ -96,7 +97,7 @@ function ModuleFacts({ m, count, startFailure, baseUrl, pinned }: {
     if (baseUrl === undefined) return;
     const mod = m;
     const json = await fetchModuleOpenApi(baseUrl, mod.id);
-    if (idRef.current !== mod.id) return;   // another module's card now: not this one's download
+    if (!live.current || idRef.current !== mod.id) return;   // the card closed, or is another module's now: not this one's download
     download(new Blob([json], { type: 'application/json;charset=utf-8' }), moduleOpenApiFilename(mod));
     return 'done';
   });

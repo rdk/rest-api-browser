@@ -241,6 +241,28 @@ describe('ui/ResponseView', () => {
     expect(writeText.mock.calls[1]).toEqual([expect.stringContaining('Authorization: Bearer abc')]);
   });
 
+  it('does not copy the request once its tab is left: the answer about the headers comes too late for that click', async () => {
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    let answer: (r: Response) => void = () => undefined;
+    const fetchMock = vi.fn(() => new Promise<Response>((r) => {
+      answer = r;
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+    const res = jsonResult({ request: { pathParams: [], bodyKind: 'none' } });
+    render(<div class="rab-n"><ResponseView result={res} running={false} onCancel={vi.fn()} maximized={false} onMaximize={vi.fn()} baseUrl="/jira" /></div>, document.body);
+    const tab = (name: string) => [...document.querySelectorAll('[role=tab]')].find((t) => t.textContent === name) as HTMLButtonElement;
+    tab('Request').click();
+    await waitUntil(() => (document.querySelector('[data-testid=request-view]')?.textContent ?? '').includes('Asking the server what it receives'));
+    (document.querySelector('[data-testid=copy-content]') as HTMLButtonElement).click();
+    expect(fetchMock).toHaveBeenCalled();
+    tab('Stats').click();
+    await waitUntil(() => tab('Stats').getAttribute('aria-selected') === 'true');
+    answer(new Response(JSON.stringify({ headers: [['Accept', 'application/json']] }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
   it('shows the Log tab to a system administrator for a tagged request and reads its lines', async () => {
     const fetchMock = vi.fn(async (url: string) => {
       if (String(url).includes('/rest/restbrowser/1/log')) {

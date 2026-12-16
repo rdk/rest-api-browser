@@ -506,6 +506,38 @@ describe('ui/OperationView', () => {
     }
   });
 
+  it('does not download the module\'s OpenAPI specification once its button is gone', async () => {
+    const mod = module('jira:api2', 'api/2');
+    const getOp = op('jira:api2', 'GET', 'serverInfo');
+    let answer: (r: Response) => void = () => undefined;
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((r) => {
+      answer = r;
+    })));
+    const urls = { create: URL.createObjectURL, revoke: URL.revokeObjectURL };
+    URL.createObjectURL = vi.fn(() => 'blob:openapi-late');
+    URL.revokeObjectURL = vi.fn();
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    try {
+      act(() => render(
+        <div class="rab-n">
+          <OperationView summary={summary([mod])} op={getOp} module={mod} onDraft={() => undefined}
+                         runner={{ running: false, abort: vi.fn(), run: vi.fn() } as unknown as RequestRunner}
+                         userStore={new UserStore('test-openapi-late', null)} split={0.45} onSplit={() => undefined} />
+        </div>,
+        document.body,
+      ));
+      act(() => (document.querySelector('[data-testid=export-module-openapi]') as HTMLButtonElement).click());
+      unmountAll();
+      answer(new Response('{"openapi":"3.1.0"}', { status: 200, headers: { 'content-type': 'application/json' } }));
+      await new Promise((r) => setTimeout(r, 20));
+      expect(clickSpy).not.toHaveBeenCalled();
+      expect(URL.createObjectURL).not.toHaveBeenCalled();
+    } finally {
+      URL.createObjectURL = urls.create;
+      URL.revokeObjectURL = urls.revoke;
+    }
+  });
+
   it('copies secret-redacted share links and offers Copy cURL with both Bearer PAT and Basic auth', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.assign(navigator, { clipboard: { writeText } });

@@ -202,6 +202,20 @@ describe('CopyButton and BusyButton', () => {
     expect(site.textContent).toBe('Copied');
   });
 
+  it('copies nothing once the button is gone: a text that was still being made stays out of the clipboard', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    let made: (text: string) => void = () => undefined;
+    act(() => render(<CopyButton label="Copy the request" testId="late" text={() => new Promise<string>((r) => {
+      made = r;
+    })} />, document.body));
+    act(() => (document.querySelector('[data-testid=late]') as HTMLButtonElement).click());
+    unmountAll();
+    made('the request, as the server received it');
+    await settle();
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
   it('BusyButton: busy and disabled while its task runs, once at a time, then Saved or Failed', async () => {
     const tasks: { resolve: (v: 'done' | undefined) => void; reject: (e: Error) => void }[] = [];
     let calls = 0;

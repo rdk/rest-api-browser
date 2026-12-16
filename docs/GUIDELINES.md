@@ -20,7 +20,8 @@ helper or a CSS token behind it; use those rather than solving the same problem 
 
 - A promise that resolves after the component is gone must not set state or start timers: use a live flag, or
   `useFlash` in `bits.tsx` for the short "Copied" and "Failed" states (`CopyButton` for every copy, `useBusyFlash` with
-  `BusyButton` for every save).
+  `BusyButton` for every save). Nor does it copy or download: the click was for what the user saw then (`useLive`
+  before a clipboard write or `download()`).
 - Every `document` listener is removed in a cleanup, including those added during a drag: keep the detach function in a
   ref and call it on unmount.
 - A component that keeps local state (a filter, a fold) gets a `key` when what it shows changes: two pages with the

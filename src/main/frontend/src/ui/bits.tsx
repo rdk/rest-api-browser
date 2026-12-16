@@ -507,9 +507,26 @@ const COPY_LOOKS: Record<CopyLook, { cls: string; done: string; icon: number; te
 };
 
 /**
+ * Whether the component is still there, for what a promise does when it resolves: a button that is gone copies and
+ * saves nothing (its click was for what the user saw then). A layout effect: its cleanup runs as the component
+ * goes, where an effect's waits for the next frame and an answer can come first.
+ */
+export function useLive(): { readonly current: boolean } {
+  const live = useRef(true);
+  useLayoutEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
+  return live;
+}
+
+/**
  * The one copy button: copies what `text` gives (a promise too), then says Copied or that it failed, for a moment.
  * Empty text or null is a failure; undefined means nothing is to be done any more (what it was for changed while
- * the text was being made). `label` is the text shown, or the accessible name of a button that shows an icon only.
+ * the text was being made), and so does the button being gone by then: the clipboard is the user's.
+ * `label` is the text shown, or the accessible name of a button that shows an icon only.
  */
 export function CopyButton({ text, label, testId, quiet, look = quiet ? 'quiet' : 'button', disabled, title, tip, doneLabel = 'Copied', failedLabel = 'Copy failed' }: {
   text: () => string | null | undefined | Promise<string | null | undefined>;
@@ -523,9 +540,10 @@ export function CopyButton({ text, label, testId, quiet, look = quiet ? 'quiet' 
 }) {
   const [state, setState] = useState<FlashState>('idle');
   const flash = useFlash<'done' | 'failed'>(setState);
+  const live = useLive();
   const copy = async () => {
     const value = await text();
-    if (value === undefined) return;
+    if (value === undefined || !live.current) return;
     flash(value !== null && value !== '' && (await copyText(value)) ? 'done' : 'failed');
   };
   const style = COPY_LOOKS[look];

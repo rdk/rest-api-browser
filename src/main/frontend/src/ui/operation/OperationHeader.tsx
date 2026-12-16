@@ -9,7 +9,7 @@ import { tipProps, type UiTipSpec } from '../../core/uitips';
 import { isRepeatClick, isSendGestureClick, type Draft } from '../../core/operationform';
 import type { OpenTabRequest } from '../../core/sourcetabs';
 import { formatBytes } from '../../core/bytes';
-import { BusyButton, CopyButton, download, MethodBadge, PathText, useBusyFlash, WRITE_METHODS } from '../bits';
+import { BusyButton, CopyButton, download, MethodBadge, PathText, useBusyFlash, useLive, WRITE_METHODS } from '../bits';
 import { AppLozenge } from '../java/AppLozenge';
 import { JavaTypeExpr } from '../java/JavaTypeLinks';
 
@@ -124,6 +124,7 @@ export function OperationHeader({
   const absolute = (url: string) => (url.startsWith('/') ? location.origin + url : url);
 
   const apiExport = useBusyFlash();
+  const live = useLive();
   const modIdRef = useRef(module?.id);
   modIdRef.current = module?.id;
 
@@ -131,7 +132,8 @@ export function OperationHeader({
     if (!module || module.state !== 'ok') return;
     const mod = module;
     const json = await fetchModuleOpenApi(baseUrl, mod.id);
-    if (modIdRef.current !== mod.id) return;   // another operation's module now: not this one's download
+    // the page moved on, or shows another operation's module now: not a download anybody waits for
+    if (!live.current || modIdRef.current !== mod.id) return;
     download(new Blob([json], { type: 'application/json;charset=utf-8' }), moduleOpenApiFilename(mod));
     return 'done';
   });
