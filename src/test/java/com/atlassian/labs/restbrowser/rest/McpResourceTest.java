@@ -30,6 +30,8 @@ import java.util.Map;
 
 import static org.junit.Assert.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -207,6 +209,44 @@ public class McpResourceTest {
         Map<String, Object> err = (Map<String, Object>) JsonParser.parseObject((String) bad.getEntity()).get("error");
         assertEquals(-32602L, err.get("code"));
         assertTrue(String.valueOf(err.get("message")).contains("limit"));
+    }
+
+    /** A decompile that ran out of time is not a class that does not exist: only a 404 is "Resource not found". */
+    @Test
+    @SuppressWarnings("unchecked")
+    public void aResourceReadThatFailedSaysWhyAndOnlyA404IsNotFound() {
+        OperationSource failing = mock(OperationSource.class);
+        McpResource mcp = new McpResource(catalog, userManager, props, plugins, details, failing);
+        String read = "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"resources/read\",\"params\":{\"uri\":\"rab://code/source/demo.Hello\"}}";
+        Object[][] failures = {
+                {503, "decompile-timeout", "The decompiler had no result within 30 s and was stopped. Try decompiler=cfr."},
+                {503, "decompile-busy", "Other decompiles hold every slot; try again shortly."},
+                {500, "decompile-empty", "The class was read, but the decompiler produced no source. Try decompiler=cfr."},
+        };
+        for (Object[] f : failures) {
+            when(failing.decompile(any(), any(), anyLong(), any(), any(), any(), any(), any(), anyBoolean(), anyBoolean()))
+                    .thenReturn(new OperationDetails.Result((Integer) f[0],
+                            "{\"error\":\"" + f[1] + "\",\"hint\":\"" + f[2] + "\",\"decompilerFallback\":\"cfr\"}"));
+            Map<String, Object> err = (Map<String, Object>) JsonParser.parseObject((String) mcp.rpc(bytes(read), request).getEntity()).get("error");
+            assertEquals(String.valueOf(f[1]), -32603L, err.get("code"));
+            String message = (String) err.get("message");
+            assertTrue(message, message.contains((String) f[1]) && message.contains((String) f[2])
+                    && message.contains(String.valueOf(f[0])) && message.contains("rab://code/source/demo.Hello"));
+            assertFalse(message, message.contains("not found"));
+        }
+
+        when(failing.decompile(any(), any(), anyLong(), any(), any(), any(), any(), any(), anyBoolean(), anyBoolean()))
+                .thenReturn(new OperationDetails.Result(404, "{\"error\":\"class-not-found\",\"hint\":\"Check the name.\"}"));
+        Map<String, Object> notFound = (Map<String, Object>) JsonParser.parseObject((String) mcp.rpc(bytes(read), request).getEntity()).get("error");
+        assertEquals(-32002L, notFound.get("code"));
+        assertEquals("Resource not found: rab://code/source/demo.Hello", notFound.get("message"));
+
+        // an answer that is no JSON object still says its status
+        when(failing.decompile(any(), any(), anyLong(), any(), any(), any(), any(), any(), anyBoolean(), anyBoolean()))
+                .thenReturn(new OperationDetails.Result(500, "oops"));
+        Map<String, Object> odd = (Map<String, Object>) JsonParser.parseObject((String) mcp.rpc(bytes(read), request).getEntity()).get("error");
+        assertEquals(-32603L, odd.get("code"));
+        assertTrue((String) odd.get("message"), ((String) odd.get("message")).contains("500"));
     }
 
     @Test

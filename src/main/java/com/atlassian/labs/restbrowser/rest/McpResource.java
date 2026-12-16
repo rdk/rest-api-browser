@@ -547,12 +547,33 @@ public class McpResource {
             } else {
                 return rpcErrorResponse(id, -32002, "Resource not found: " + uri);
             }
-            if (res.status() >= 400) {
+            if (res.status() == 404) {
                 return rpcErrorResponse(id, -32002, "Resource not found: " + uri);
+            }
+            if (res.status() >= 400) {
+                // the resource is there and reading it failed (a decompile out of time, every slot busy): say which
+                return rpcErrorResponse(id, -32603, readFailure(uri, res));
             }
             return rpcResourceText(id, uri, "application/json", res.json());
         }
         return rpcErrorResponse(id, -32002, "Resource not found: " + uri);
+    }
+
+    /** What a failed read says: the status, and the error code and hint of the answer when it has them. */
+    private static String readFailure(String uri, Result res) {
+        StringBuilder message = new StringBuilder("Reading ").append(uri).append(" failed with ").append(res.status());
+        try {
+            Map<String, Object> body = JsonParser.parseObject(res.json());
+            if (body.get("error") != null) {
+                message.append(' ').append(body.get("error"));
+            }
+            if (body.get("hint") != null) {
+                message.append(": ").append(body.get("hint"));
+            }
+        } catch (RuntimeException e) {
+            // no JSON object: the status is all there is to say
+        }
+        return message.toString();
     }
 
     /**
