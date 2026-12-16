@@ -58,3 +58,99 @@ Maven: com.atlassian.plugins:atlassian-plugins-osgi-javaconfig:0.7.0
 By Atlassian, for plugins of Atlassian products to embed. The META-INF/LICENSE.txt of its jar reads:
 
     The license can be found here: https://www.atlassian.com/legal/software-license-agreement
+
+
+JavaScript libraries
+====================
+
+The jar also carries the following JavaScript libraries: Preact, compiled into the script of the new UI,
+and the libraries of the classic page, copied into assets/rab/vendor and from there into its bundle
+assets/rab/rest-api-browser.min.js. All are under the MIT licence, whose text follows them once. What is
+said of each is what its own files state.
+
+
+4. Preact 11.3.0
+----------------
+
+npm: preact 11.3.0, compiled into assets/next/next.js
+Home: https://preactjs.com
+Source: https://github.com/preactjs/preact
+Licence: MIT, as the LICENSE file of its npm package states, with this copyright line:
+
+    Copyright (c) 2015-present Jason Miller
+
+
+5. AngularJS 1.2.22 and angular-route 1.2.22
+--------------------------------------------
+
+Files: assets/rab/vendor/angular.min.js, angular-route.min.js and angular-csp.css
+Home: http://angularjs.org
+Licence: MIT, as the banner of each file states, with this copyright line:
+
+    (c) 2010-2014 Google, Inc. http://angularjs.org
+
+
+6. angular-ui-codemirror 0.0.4
+------------------------------
+
+File: assets/rab/vendor/ui-codemirror.min.js
+Home: http://angular-ui.github.com
+Licence: MIT, as its banner states. The banner has no copyright line.
+
+
+7. AngularUI ui-utils, its module "unique"
+------------------------------------------
+
+Files: assets/rab/vendor/ui-utils/modules/unique/unique.js, and the library's LICENSE in
+assets/rab/vendor/ui-utils. They state no version.
+Home: http://angular-ui.github.com
+Licence: MIT, the text of that LICENSE file, with this copyright line:
+
+    Copyright (c) 2012 the AngularUI Team, http://angular-ui.github.com
+
+
+8. CodeMirror 3.15.0
+--------------------
+
+Files: assets/rab/vendor/codemirror-3.15 (lib, the dialog, edit, fold and search addons, the theme neat)
+with the library's LICENSE. They name no home page.
+Licence: MIT, the text of that LICENSE file, with this copyright line. That file says that some folders
+of CodeMirror carry a LICENSE file of their own; none of those carried here does.
+
+    Copyright (C) 2013 by Marijn Haverbeke <marijnh@gmail.com>
+
+
+9. Underscore.js 1.13.4
+-----------------------
+
+File: assets/rab/vendor/underscore-umd.js
+Home: https://underscorejs.org
+Licence: MIT, as its banner states ("Underscore may be freely distributed under the MIT license."), with
+this copyright line:
+
+    (c) 2009-2022 Jeremy Ashkenas, Julian Gonggrijp, and DocumentCloud and Investigative Reporters &
+    Editors
+
+
+The MIT licence
+---------------
+
+The licence of the libraries 4 to 9. "The above copyright notice" is the copyright line given for each:
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in
+    all copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+    THE SOFTWARE.
