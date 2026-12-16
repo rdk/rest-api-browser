@@ -68,6 +68,10 @@ public class McpResource {
 
     static final String PROTOCOL_VERSION = McpProtocolCatalog.PROTOCOL_VERSION;
     static final int MAX_RPC_BODY_BYTES = McpProtocolCatalog.MAX_RPC_BODY_BYTES;
+    /** A batch's messages: a 64 KiB body holds hundreds of calls, each with an answer of a megabyte. */
+    static final int MAX_BATCH_MESSAGES = 20;
+    /** Once a batch's answers are longer than this, the requests left in it are refused instead of run. */
+    static final int MAX_BATCH_ANSWER_CHARS = 1 << 20;
 
     private final CatalogService catalog;
     private final UserManager userManager;
@@ -158,15 +162,19 @@ public class McpResource {
         UserKey user = RestAuth.remoteUser(userManager, request);
         boolean sysadmin = RestAuth.isSystemAdmin(userManager, user);
         if (!(parsed instanceof java.util.List<?> batch)) {
-            return dispatch(parsed, sysadmin, request);
+            return dispatch(parsed, sysadmin, request, false);
         }
         // a JSON-RPC batch (protocol 2025-03-26): one answer per request, none for notifications and responses
         if (batch.isEmpty()) {
             return rpcErrorResponse(null, -32600, "Invalid Request: empty batch");
         }
+        if (batch.size() > MAX_BATCH_MESSAGES) {
+            return rpcErrorResponse(null, -32600, "Invalid Request: a batch takes at most " + MAX_BATCH_MESSAGES
+                    + " messages, this one has " + batch.size());
+        }
         StringBuilder out = new StringBuilder("[");
         for (Object message : batch) {
-            Response one = dispatch(message, sysadmin, request);
+            Response one = dispatch(message, sysadmin, request, out.length() > MAX_BATCH_ANSWER_CHARS);
             if (one.getEntity() != null) {
                 out.append(out.length() > 1 ? "," : "").append(one.getEntity());
             }
@@ -177,8 +185,11 @@ public class McpResource {
         return Response.ok(out.append(']').toString(), RestAuth.JSON_MEDIA_TYPE).header("Cache-Control", "no-store").build();
     }
 
-    /** Answers one JSON-RPC message: a request (an answer), a notification or a response from the client (none). */
-    private Response dispatch(Object message, boolean sysadmin, HttpServletRequest request) {
+    /**
+     * Answers one JSON-RPC message: a request (an answer), a notification or a response from the client (none).
+     * With {@code batchIsFull}, a request is not run: its answer is an error that says why.
+     */
+    private Response dispatch(Object message, boolean sysadmin, HttpServletRequest request, boolean batchIsFull) {
         if (!(message instanceof Map<?, ?> rawReq)) {
             return rpcErrorResponse(null, -32600, "Invalid Request: expected a JSON-RPC object");
         }
@@ -198,6 +209,10 @@ public class McpResource {
         }
         if (!(id instanceof String) && !(id instanceof Number)) {
             return rpcErrorResponse(null, -32600, "Invalid Request: id must be a string or a number");
+        }
+        if (batchIsFull) {
+            return rpcErrorResponse(id, -32000, "Not run: the batch answer grew too large (over "
+                    + MAX_BATCH_ANSWER_CHARS + " characters). Send fewer requests per batch.");
         }
         try {
             return switch (method) {

@@ -5,6 +5,7 @@ import com.atlassian.labs.restbrowser.catalog.CatalogSnapshot;
 import com.atlassian.labs.restbrowser.catalog.CatalogTestSupport;
 import com.atlassian.labs.restbrowser.catalog.Model.ModuleEntry;
 import com.atlassian.labs.restbrowser.catalog.Model.Operation;
+import com.atlassian.labs.restbrowser.catalog.Model.OperationSpec;
 import com.atlassian.labs.restbrowser.catalog.Model.State;
 import com.atlassian.labs.restbrowser.catalog.ModuleDiscovery;
 import com.atlassian.labs.restbrowser.catalog.OperationDetails;
@@ -30,6 +31,8 @@ import java.util.Map;
 import static org.junit.Assert.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 public class McpResourceTest {
@@ -121,6 +124,64 @@ public class McpResourceTest {
         assertEquals(1.5, JsonParser.parseObject((String) fractional.getEntity()).get("id"));
         Response empty = resource.rpc(bytes("[]"), request);
         assertEquals(-32600L, ((Map<String, Object>) JsonParser.parseObject((String) empty.getEntity()).get("error")).get("code"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void aBatchTakesTwentyMessagesAndStopsRunningRequestsOnceItsAnswerIsLarge() {
+        UserKey dev = new UserKey("dev");   // a licensed user who is no administrator can send a batch
+        when(userManager.getRemoteUserKey(request)).thenReturn(dev);
+        when(userManager.isLicensed(dev)).thenReturn(true);
+        when(userManager.isSystemAdmin(dev)).thenReturn(false);
+
+        Response twenty = resource.rpc(bytes(pings(20)), request);
+        assertEquals(20, ((List<Object>) JsonParser.parse((String) twenty.getEntity())).size());
+        Response tooMany = resource.rpc(bytes(pings(21)), request);
+        Map<String, Object> refused = JsonParser.parseObject((String) tooMany.getEntity());   // one error, not 21 answers
+        Map<String, Object> error = (Map<String, Object>) refused.get("error");
+        assertEquals(-32600L, error.get("code"));
+        assertTrue(String.valueOf(error.get("message")), String.valueOf(error.get("message")).contains("at most 20 messages"));
+        assertNull(refused.get("id"));
+
+        // a module whose OpenAPI document has about 600,000 characters: two of them pass 1 MiB
+        ModuleEntry big = CatalogTestSupport.module("big", "big/1", State.ok, "1.0");
+        OperationSpec spec = new OperationSpec("GET", "thing", List.of(), List.of("application/json"), List.of(), null,
+                false, null, "Thing", "x".repeat(600_000));
+        CatalogService bigCatalog = mock(CatalogService.class);
+        when(bigCatalog.current(any())).thenReturn(CatalogTestSupport.snapshot(
+                List.of(big), List.of(new Operation("big:GET:thing", "big", spec)), true, "1.0"));
+        McpResource bigResource = new McpResource(bigCatalog, userManager, props, plugins, details, source);
+        Response large = bigResource.rpc(bytes("[" + export("1") + "," + export("2") + "," + export("3")
+                + ",{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"},"
+                + "{\"jsonrpc\":\"2.0\",\"id\":\"last\",\"method\":\"ping\"}]"), request);
+        assertEquals(200, large.getStatus());
+        String text = (String) large.getEntity();
+        assertTrue("answer of " + text.length() + " characters", text.length() < 1_500_000);
+        List<Map<String, Object>> answers = (List<Map<String, Object>>) JsonParser.parse(text);
+        assertEquals(4, answers.size());   // the notification gets none
+        assertTrue(answers.get(0).containsKey("result"));
+        assertTrue(answers.get(1).containsKey("result"));
+        for (int i = 2; i < 4; i++) {
+            Map<String, Object> left = (Map<String, Object>) answers.get(i).get("error");
+            assertEquals(-32000L, left.get("code"));
+            assertTrue(String.valueOf(left.get("message")), String.valueOf(left.get("message")).contains("fewer requests per batch"));
+        }
+        assertEquals(3L, answers.get(2).get("id"));
+        assertEquals("last", answers.get(3).get("id"));
+        verify(bigCatalog, times(2)).current(any());   // the third export was not run
+    }
+
+    private static String pings(int count) {
+        StringBuilder b = new StringBuilder("[");
+        for (int i = 0; i < count; i++) {
+            b.append(i == 0 ? "" : ",").append("{\"jsonrpc\":\"2.0\",\"id\":").append(i).append(",\"method\":\"ping\"}");
+        }
+        return b.append(']').toString();
+    }
+
+    private static String export(String id) {
+        return "{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"method\":\"tools/call\",\"params\":"
+                + "{\"name\":\"export_module_openapi\",\"arguments\":{\"module\":\"big\"}}}";
     }
 
     @Test
