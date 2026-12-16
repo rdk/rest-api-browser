@@ -4,7 +4,9 @@
 Runs initialize, notifications/initialized, ping, tools/list, tools/call,
 resources/list, resources/templates/list, resources/read, prompts/list, and
 prompts/get against <url>/rest/restbrowser/1/mcp using ONLY
-``Authorization: Bearer <PAT>`` (no cookies, no Basic Auth, no X-Atlassian-Token).
+``Authorization: Bearer <PAT>`` (no cookies, no Basic Auth, no X-Atlassian-Token),
+and the protocol's edges: a request without an id, a JSON-RPC batch and a tool
+argument of the wrong type.
 
 If --pat is omitted, creates a short-lived (1-day) Data Center PAT via
 ``POST /rest/pat/latest/tokens`` using --user / --password and revokes it in a
@@ -123,8 +125,12 @@ def main():
               s == 200 and init_res.get('protocolVersion') == '2025-03-26'
               and all(k in caps for k in ('tools', 'resources', 'prompts')), (s, caps))
 
-        s_notif, _ = rpc(None, 'notifications/initialized')
-        check('PAT notifications/initialized answers 202', s_notif == 202, s_notif)
+        s_notif, notif = rpc(None, 'notifications/initialized')
+        check('PAT notifications/initialized answers 202 with no body', s_notif == 202 and notif is None, (s_notif, notif))
+
+        # without an id every method is a notification (JSON-RPC 2.0): never answered, whatever it names
+        s_noid, noid = rpc(None, 'ping')
+        check('PAT a request without an id answers 202 with no body', s_noid == 202 and noid is None, (s_noid, noid))
 
         s_ping, ping = rpc(2, 'ping')
         check('PAT ping returns empty result object', s_ping == 200 and isinstance(ping, dict) and ping.get('result') == {}, s_ping)
@@ -153,6 +159,34 @@ def main():
         tc_res = (tc or {}).get('result') or {} if isinstance(tc, dict) else {}
         check('PAT tools/call(search_operations) succeeds', s_tc == 200 and tc_res.get('isError') is False and bool(tc_res.get('content')),
               (s_tc, tc_res.get('isError')))
+
+        s_tf, tf = rpc(11, 'tools/call', {'name': 'search_operations', 'arguments': {'limit': 2, 'fields': 'full'}})
+        tf_res = (tf or {}).get('result') or {} if isinstance(tf, dict) else {}
+        tf_txt = (tf_res.get('content') or [{}])[0].get('text') or ''
+        try:
+            tf_ops = (json.loads(tf_txt) or {}).get('operations')
+        except (ValueError, AttributeError):
+            tf_ops = None
+        # fields=full gives each hit as {fullPath, operation{...}}; compact gives {key, method, fullPath, ...}
+        check('PAT tools/call(search_operations, fields=full) is accepted and answers whole operations',
+              s_tf == 200 and tf_res.get('isError') is False and isinstance(tf_ops, list)
+              and all(isinstance(o, dict) and isinstance(o.get('operation'), dict) for o in tf_ops),
+              (s_tf, tf_txt[:160]))
+
+        s_ta, ta = rpc(12, 'tools/call', {'name': 'search_operations', 'arguments': {'limit': ''}})
+        ta_err = (ta or {}).get('error') or {} if isinstance(ta, dict) else {}
+        check('PAT tools/call with an argument of the wrong type (limit: "") is JSON-RPC error -32602 naming it',
+              s_ta == 200 and ta_err.get('code') == -32602 and 'limit' in (ta_err.get('message') or ''), (s_ta, ta))
+
+        s_bt, bt = http_json('POST', mcp_url, pat_headers, [
+            {'jsonrpc': '2.0', 'id': 13, 'method': 'ping'},
+            {'jsonrpc': '2.0', 'id': 14, 'method': 'tools/list'},
+        ], ctx=ctx)
+        bt_by_id = {x.get('id'): x for x in bt if isinstance(x, dict)} if isinstance(bt, list) else {}
+        check('PAT a JSON-RPC batch of two requests is answered with an array of their two answers',
+              s_bt == 200 and isinstance(bt, list) and len(bt) == 2 and set(bt_by_id) == {13, 14}
+              and bt_by_id[13].get('result') == {}
+              and bool((bt_by_id[14].get('result') or {}).get('tools')), (s_bt, str(bt)[:160]))
 
         s_rl, rl = rpc(5, 'resources/list')
         resources = ((rl or {}).get('result') or {}).get('resources') if isinstance(rl, dict) else None

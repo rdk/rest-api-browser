@@ -61,5 +61,96 @@ class FailedChecksTest(unittest.TestCase):
         self.assertRegex(lines[-1], r'^(\d\d+) checks, 0 passed, \1 failed$')
 
 
+TOOLS = ('search_operations', 'resolve_url', 'get_catalog_summary', 'export_module_openapi')
+TEXTS = {
+    'rab://llms.txt': '# REST API Browser',
+    'rab://catalog/summary': json.dumps({'modules': [{'id': 'jira:api2', 'state': 'ok'}]}),
+    'rab://openapi/self': '{"openapi":"3.1.0"}',
+    'rab://catalog/openapi/jira%3Aapi2': '{"openapi":"3.1.0"}',
+}
+
+
+def plugin(without=()):
+    """The MCP endpoint as McpResource answers a licensed user. `without` names changes to leave out, to answer as
+    a server before them did: 'notification', 'batch', 'argument', 'fields'."""
+
+    def one(req):
+        """The answer to one JSON-RPC message, or None when it gets none."""
+        rid, method, params = req.get('id'), req.get('method'), req.get('params') or {}
+
+        def error(code, message):
+            return {'jsonrpc': '2.0', 'id': rid, 'error': {'code': code, 'message': message}}
+
+        if 'id' not in req and ('notification' not in without or method.startswith('notifications/')):
+            return None
+        result = None
+        if method == 'initialize':
+            result = {'protocolVersion': '2025-03-26', 'capabilities': {'tools': {}, 'resources': {}, 'prompts': {}},
+                      'instructions': 'Endpoints by keyword: search_operations. Endpoint for a URL: resolve_url.'}
+        elif method == 'ping':
+            result = {}
+        elif method == 'tools/list':
+            result = {'tools': [{'name': n} for n in TOOLS]}
+        elif method == 'tools/call' and params.get('name') == 'search_operations':
+            args = params.get('arguments') or {}
+            if not isinstance(args.get('limit', 30), int) and 'argument' not in without:
+                return error(-32602, "Invalid params: argument 'limit' must be an integer")
+            full = args.get('fields') == 'full' and 'fields' not in without
+            hit = ({'fullPath': '/rest/api/2/myself', 'operation': {'key': 'jira:api2:GET:myself'}} if full
+                   else {'key': 'jira:api2:GET:myself', 'method': 'GET', 'fullPath': '/rest/api/2/myself'})
+            result = {'content': [{'type': 'text', 'text': json.dumps({'format': 1, 'operations': [hit]})}],
+                      'isError': False}
+        elif method == 'resources/list':
+            result = {'resources': [{'uri': u} for u in list(TEXTS)[:3] + ['rab://llms-full.txt']]}
+        elif method == 'resources/templates/list':
+            result = {'resourceTemplates': [{'uriTemplate': 'rab://catalog/openapi/{module}'}]}
+        elif method == 'resources/read' and params.get('uri') in TEXTS:
+            result = {'contents': [{'uri': params['uri'], 'text': TEXTS[params['uri']]}]}
+        elif method == 'prompts/list':
+            result = {'prompts': [{'name': 'explore-endpoint-payload'}]}
+        elif method == 'prompts/get':
+            result = {'messages': [{'role': 'user', 'content': {
+                'type': 'text', 'text': 'Explore ' + params['arguments']['query']}}]}
+        if result is None:
+            return error(-32601, 'Method not found: %s' % method)
+        return {'jsonrpc': '2.0', 'id': rid, 'result': result}
+
+    def answer(body):
+        if isinstance(body, list):
+            if 'batch' in without:
+                return 200, {'jsonrpc': '2.0', 'id': None, 'error': {
+                    'code': -32600, 'message': 'Invalid Request: expected a JSON-RPC object'}}
+            body = [a for a in map(one, body) if a is not None] or None
+        else:
+            body = one(body)
+        return (202, None) if body is None else (200, body)
+
+    return answer
+
+
+class ProtocolChecksTest(unittest.TestCase):
+    NEW = {
+        'notification': 'PAT a request without an id answers 202 with no body',
+        'batch': 'PAT a JSON-RPC batch of two requests is answered with an array of their two answers',
+        'argument': 'PAT tools/call with an argument of the wrong type (limit: "") is JSON-RPC error -32602 naming it',
+        'fields': 'PAT tools/call(search_operations, fields=full) is accepted and answers whole operations',
+    }
+
+    def test_every_check_passes_on_what_the_plugin_answers(self):
+        code, lines = run_main(plugin())
+        self.assertEqual([ln for ln in lines[:-1] if not ln.startswith('PASS ')], [])
+        self.assertEqual(code, 0)
+        for name in self.NEW.values():
+            self.assertIn('PASS ' + name, lines)
+        self.assertIn('PASS PAT notifications/initialized answers 202 with no body', lines)
+
+    def test_each_new_check_fails_on_a_server_without_its_change(self):
+        for change, name in self.NEW.items():
+            code, lines = run_main(plugin(without=(change,)))
+            failed = [ln.split(' -- ')[0] for ln in lines if ln.startswith('FAIL ')]
+            self.assertEqual(failed, ['FAIL ' + name], change)
+            self.assertEqual(code, 1)
+
+
 if __name__ == '__main__':
     unittest.main()

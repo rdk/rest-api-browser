@@ -453,6 +453,37 @@ def new_ui(j, a, P):
         check(label, s_mcp == 200 and verify_fn(parsed_mcp), (s_mcp, raw_mcp[:160]))
 
 
+def code_api(j):
+    """Two POSTs of the code API (/rest/restbrowser/1/code/*, system administrators): both only read."""
+    CODE = '/rest/restbrowser/1/code'
+    post = {'Accept': 'application/json', 'Content-Type': 'application/json', 'X-Atlassian-Token': 'no-check'}
+
+    def post_json(path, payload):
+        # a decompile may wait 25 s for a slot and then run 45 s before the plugin answers
+        s, text, _ = j.call('POST', CODE + path, headers=post, body=json.dumps(payload).encode('utf-8'), timeout=120)
+        try:
+            data = json.loads(text) if text else None
+        except ValueError:
+            data = None
+        return s, data if isinstance(data, dict) else {}, text
+
+    # a class of the plugin itself: there in every product. maxLines at the top level is the default for each class
+    cls = 'com.atlassian.labs.restbrowser.rest.EchoResource'
+    s, data, text = post_json('/batch', {'classes': [cls], 'maxLines': 5})
+    results = data.get('results') or []
+    item = results[0] if len(results) == 1 and isinstance(results[0], dict) else {}
+    res = item.get('result') or {}
+    check('POST %s/batch decompiles a class of the plugin, the first 5 lines as the body\'s maxLines says' % CODE,
+          s == 200 and data.get('count') == 1 and item.get('requested') == cls and item.get('status') == 200
+          and res.get('class') == cls and 'package com.atlassian.labs.restbrowser.rest' in (res.get('source') or '')
+          and (res.get('startLine'), res.get('endLine'), res.get('truncated')) == (1, 5, True), (s, text[:300]))
+
+    # the fields are read before the operation is looked for, so the operation need not exist
+    s, data, text = post_json('/context', {'op': 'smoke:no-such-operation', 'maxLines': '250'})
+    check('POST %s/context with maxLines as a string answers 400 invalid-field naming it' % CODE,
+          s == 400 and data.get('error') == 'invalid-field' and 'maxLines' in (data.get('hint') or ''), (s, text[:200]))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--product', choices=sorted(PRODUCTS), default=os.environ.get('RAB_PRODUCT', 'jira'))
@@ -680,6 +711,9 @@ def main():
 
     # ---- the new UI and its catalog API
     new_ui(j, a, P)
+
+    # ---- the code API
+    code_api(j)
 
     # ---- the product's log: no error of the plugin since the install
     if log:

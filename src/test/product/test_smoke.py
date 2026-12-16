@@ -1,3 +1,6 @@
+import contextlib
+import io
+import json
 import os
 import sys
 import unittest
@@ -80,6 +83,65 @@ class QuietOutputTest(unittest.TestCase):
             'smoke.py: no plugin jar',
             '52 checks, 51 passed, 1 failed, 1 warnings',
         ])
+
+
+class FakeInstance(object):
+    """Answers each POST with what the test gives for the last part of its path: (status, body text)."""
+
+    def __init__(self, **answers):
+        self.answers = answers
+        self.sent = []
+
+    def call(self, method, path, body=None, headers=None, auth=True, timeout=60):
+        self.sent.append((method, path, json.loads(body), headers or {}))
+        status, text = self.answers[path.rsplit('/', 1)[-1]]
+        return status, text, {}
+
+
+class CodeApiChecksTest(unittest.TestCase):
+    CLS = 'com.atlassian.labs.restbrowser.rest.EchoResource'
+    # what CodeResource answers: the first 5 lines of the class, and the field of the wrong type named
+    BATCH = (200, json.dumps({'format': 1, 'count': 1, 'truncated': False, 'results': [{
+        'requested': CLS, 'status': 200, 'result': {
+            'class': CLS, 'scope': 'class', 'totalLines': 80, 'startLine': 1, 'endLine': 5, 'truncated': True,
+            'source': 'package com.atlassian.labs.restbrowser.rest;\n\nimport java.util.List;\n\n'}}]}))
+    CONTEXT = (400, '{"error":"invalid-field","hint":"expected integer for maxLines"}')
+
+    def run_checks(self, **answers):
+        del smoke.results[:]
+        j = FakeInstance(**dict({'batch': self.BATCH, 'context': self.CONTEXT}, **answers))
+        with contextlib.redirect_stdout(io.StringIO()):
+            smoke.code_api(j)
+        return j, [ok for _, ok in smoke.results]
+
+    def tearDown(self):
+        del smoke.results[:]
+
+    def test_both_pass_on_what_the_plugin_answers_and_only_post_what_reads(self):
+        j, passed = self.run_checks()
+        self.assertEqual(passed, [True, True])
+        self.assertEqual([(m, p) for m, p, _, _ in j.sent], [
+            ('POST', '/rest/restbrowser/1/code/batch'), ('POST', '/rest/restbrowser/1/code/context')])
+        self.assertEqual(j.sent[0][2], {'classes': [self.CLS], 'maxLines': 5})
+        self.assertEqual(j.sent[1][2]['maxLines'], '250')
+        for _, _, _, headers in j.sent:
+            self.assertEqual(headers.get('X-Atlassian-Token'), 'no-check')
+
+    def test_a_class_that_is_not_decompiled_fails_the_batch_check(self):
+        missing = (200, json.dumps({'count': 1, 'results': [{
+            'requested': self.CLS, 'status': 404, 'result': {'error': 'class-not-found'}}]}))
+        self.assertEqual(self.run_checks(batch=missing)[1], [False, True])
+        whole = json.loads(self.BATCH[1])
+        whole['results'][0]['result'].update(endLine=80, truncated=False)  # the body's maxLines was not the default
+        self.assertEqual(self.run_checks(batch=(200, json.dumps(whole)))[1], [False, True])
+        self.assertEqual(self.run_checks(batch=(400, '{"error":"invalid-json"}'))[1], [False, True])
+        self.assertEqual(self.run_checks(batch=(200, '<html>'))[1], [False, True])
+
+    def test_a_wrongly_typed_field_that_is_accepted_fails_the_context_check(self):
+        self.assertEqual(self.run_checks(context=(200, '{"key":"x"}'))[1], [True, False])
+        self.assertEqual(self.run_checks(context=(400, '{"error":"invalid-json"}'))[1], [True, False])
+        self.assertEqual(self.run_checks(context=(400, '{"error":"invalid-field","hint":"expected string for op"}'))[1],
+                         [True, False])
 
 
 if __name__ == '__main__':
