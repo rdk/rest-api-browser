@@ -338,6 +338,8 @@ class RabClient:
                 payload = exc.read()
             except Exception:
                 payload = b""
+            finally:
+                exc.close()  # it holds the connection; Python 3.14 warns on stderr when one is left open
             return exc.code, hdrs, payload
 
     def api_text(

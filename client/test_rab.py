@@ -9,6 +9,7 @@ import subprocess
 import sys
 import threading
 import unittest
+import urllib.error
 import urllib.parse
 import urllib.request
 from contextlib import redirect_stderr, redirect_stdout
@@ -1034,6 +1035,27 @@ class RabClientTests(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("<title>Bad Gateway</title>", err)
         self.assertLess(len(err), 260)
+
+    def test_an_error_answer_is_closed_once_read(self) -> None:
+        # urllib raises an error answer as an HTTPError that holds the connection. Left open, Python 3.14 warns
+        # when it is collected (ResourceWarning on stderr, which the CLI's error then follows).
+        client = rab.RabClient(self.base_url, token="t")
+        raised = []
+        opener_open = client._opener.open
+
+        def open_and_record(*args, **kwargs):  # type: ignore[no-untyped-def]
+            try:
+                return opener_open(*args, **kwargs)
+            except urllib.error.HTTPError as exc:
+                raised.append(exc)
+                raise
+
+        client._opener.open = open_and_record  # type: ignore[method-assign]
+        RecordingHandler.next_response = (503, "application/json", '{"error":"decompile-timeout"}', {})
+        status, _, body = client.request_raw("GET", "/rest/restbrowser/1/code/source?class=Foo")
+        self.assertEqual((status, body), (503, b'{"error":"decompile-timeout"}'))
+        self.assertEqual(len(raised), 1)
+        self.assertTrue(raised[0].fp.closed, "the HTTPError's connection is left open")
 
     def test_the_default_timeout_outlasts_the_servers_own_wait_for_a_decompile(self) -> None:
         # The server waits up to 25 s for a decompile slot and then 45 s for the decompiler, and answers 503 with
