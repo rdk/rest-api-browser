@@ -139,6 +139,40 @@ public class SourceMethodExtractorAndSlicerTest {
     }
 
     @Test
+    public void anAnnotationLineOfThirtyThousandCharactersDoesNotOverflowTheStack() {
+        // CFR prints an annotation on one line: Kotlin's @Metadata runs to thousands of characters.
+        String longString = "x".repeat(30_000);
+        String aboveTheClass = "@Metadata(mv={1, 9, 0}, d1={\"" + longString + "\"}, d2={\"a\", \"b\"})\n"
+                + "public final class A {\n"
+                + "    public void m() {\n"
+                + "    }\n"
+                + "}";
+        assertEquals(3, SourceMethodExtractor.findMethodLine(aboveTheClass, "m"));
+        assertEquals("public void m() {\n}", SourceMethodExtractor.extractMethod(aboveTheClass, "m"));
+        assertEquals(0, SourceMethodExtractor.findMethodLine(aboveTheClass, "absent"));
+
+        // The same on the header's own line, with nested annotations, parentheses in strings and escaped quotes.
+        String nested = "@Foo(a = @Bar(value = \"y\\\")\", b = @Baz(" + "1, ".repeat(10_000) + "1)), c = \"" + longString
+                + "\") @Qux('\\'') @Quux(')') ";
+        String onTheHeader = "public class B {\n"
+                + "    " + nested + "public String n(int x) {\n"
+                + "        return \"n\";\n"
+                + "    }\n"
+                + "}";
+        assertEquals(2, SourceMethodExtractor.findMethodLine(onTheHeader, "n", 1));
+        String n = SourceMethodExtractor.extractMethod(onTheHeader, "n", 1);
+        assertTrue(n != null && n.startsWith("@Foo(a = @Bar(") && n.endsWith("public String n(int x) {\n    return \"n\";\n}"));
+
+        // A long list of type parameters is read the same way.
+        String generic = "public class C {\n"
+                + "    public <" + "T extends java.util.List<String>, ".repeat(3_000) + "U> U g() {\n"
+                + "        return null;\n"
+                + "    }\n"
+                + "}";
+        assertEquals(2, SourceMethodExtractor.findMethodLine(generic, "g", 0));
+    }
+
+    @Test
     public void lineSlicerClampsBoundsAndCountsTrailingLines() {
         LineSlicer.Slice s = LineSlicer.slice("a\nb\nc\nd", 4, 2, 2);
         assertEquals("b\nc", s.text());

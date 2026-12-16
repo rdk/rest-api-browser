@@ -117,15 +117,20 @@ public final class SourceMethodExtractor {
         return chosen.isEmpty() ? null : String.join("\n\n", chosen);
     }
 
-    private static final String STRING_LITERAL = "\"(?:[^\"\\\\]|\\\\.)*\"";
-    private static final String CHAR_LITERAL = "'(?:[^'\\\\]|\\\\.)*'";
+    // Whatever repeats once per character is possessive (++, *+), here and for the type parameters in the header
+    // pattern: java.util.regex walks a possessive repeat in a loop and any other repeat of a group by recursion, one
+    // level per character, which overflows the stack on a line of a few thousand characters (CFR prints Kotlin's
+    // @Metadata on one line). The alternatives start with different characters, so nothing that matched before is
+    // lost by never backtracking into them.
+    private static final String STRING_LITERAL = "\"[^\"\\\\]*+(?:\\\\.[^\"\\\\]*+)*+\"";
+    private static final String CHAR_LITERAL = "'[^'\\\\]*+(?:\\\\.[^'\\\\]*+)*+'";
 
     /** {@code (...)} with string and char literals, and parentheses nested up to {@code levels} deep inside. */
     private static String balancedParens(int levels) {
-        String inner = "[^()\"']|" + STRING_LITERAL + "|" + CHAR_LITERAL;
-        String group = "\\((?:" + inner + ")*\\)";
+        String inner = "[^()\"']++|" + STRING_LITERAL + "|" + CHAR_LITERAL;
+        String group = "\\((?:" + inner + ")*+\\)";
         for (int i = 0; i < levels; i++) {
-            group = "\\((?:" + inner + "|" + group + ")*\\)";
+            group = "\\((?:" + inner + "|" + group + ")*+\\)";
         }
         return group;
     }
@@ -141,7 +146,7 @@ public final class SourceMethodExtractor {
         // inline `@Annotation` on return type, return type OR constructor (empty return type).
         return Pattern.compile("^\\s*(?:(?:public|protected|private|static|final|abstract|synchronized|native|default|strictfp)\\s+)*"
                 + "(?:" + ANNOTATION + ")*"
-                + "(?:<(?:[^<>]|<[^>]*>)*>\\s+)?"
+                + "(?:<(?:[^<>]++|<[^>]*+>)*+>\\s+)?"
                 + "(?:(?:" + ANNOTATION + ")*(?:[\\w$.<>?, \\[\\]]+?)\\s+)?"
                 + Pattern.quote(methodName) + "\\s*\\(");
     }

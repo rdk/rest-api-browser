@@ -460,6 +460,33 @@ public class OperationSourceTest {
 
     @Test
     @SuppressWarnings("unchecked")
+    public void aSourceLineOfThirtyThousandCharactersDoesNotFailTheRequest() {
+        // CFR prints an annotation on one line; Kotlin's @Metadata runs to thousands of characters.
+        String longAnnotation = "@Metadata(mv={1, 9, 0}, d1={\"" + "x".repeat(30_000) + "\"})\n"
+                + "public class SampleResource {\n    public int count() {\n        return 42;\n    }\n}";
+        OperationSource source = withEngine(new DecompileRunner(2, 1_000, 5_000),
+                () -> new DecompilerEngine.DecompileOutput(longAnnotation, List.of()));
+        Result r = source.decompile(null, SampleResource.class.getName(), -1, "class", "cfr", "count", null, null, false);
+        assertEquals(200, r.status());
+        assertEquals(3, ((Number) ((Map<String, Object>) parseJson(r.json())).get("methodLine")).intValue());
+
+        // A line the header pattern still cannot read (it recurses once per modifier): the answer comes without
+        // the method's line instead of a StackOverflowError on the request thread.
+        String manyModifiers = "public class SampleResource {\n    " + "public ".repeat(30_000) + "int count() {\n"
+                + "        return 42;\n    }\n}";
+        OperationSource deep = withEngine(new DecompileRunner(2, 1_000, 5_000),
+                () -> new DecompilerEngine.DecompileOutput(manyModifiers, List.of()));
+        Result whole = deep.decompile(null, SampleResource.class.getName(), -1, "class", "cfr", "count", null, null, false);
+        assertEquals(200, whole.status());
+        assertEquals(5, ((Number) ((Map<String, Object>) parseJson(whole.json())).get("totalLines")).intValue());
+        Result text = deep.decompileText(null, SampleResource.class.getName(), -1, "method", "cfr", "count", null, null);
+        assertEquals(200, text.status());
+        assertEquals(404, deep.decompileText(null, SampleResource.class.getName(), -1, "method", "vineflower",
+                "noSuchMethod", null, null).status());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
     public void scopeMethodForAMissingMethodIsMethodNotFoundWithTheMethodsAvailable() {
         OperationSource source = new OperationSource(mock(ModuleDiscovery.class), () -> null, () -> true);
         for (Engine engine : Engine.values()) {

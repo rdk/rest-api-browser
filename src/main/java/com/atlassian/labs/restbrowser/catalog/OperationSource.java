@@ -316,7 +316,7 @@ public class OperationSource {
         String text = lineNumbers ? LineSlicer.formatWithLineNumbers(slice.text(), slice.startLine()) : slice.text();
         // Compute methodLine dynamically for the requested method (never cached across sibling operations on scope=class)
         int methodLine = methodName != null && !methodName.isBlank()
-                ? SourceMethodExtractor.findMethodLine(cached.source(), methodName, overloadParams)
+                ? methodLineOf(cached.source(), methodName, overloadParams)
                 : 0;
         String note = null;
         if ("method".equals(scope) && methodName != null && methodLine == 0) {
@@ -478,11 +478,23 @@ public class OperationSource {
         }
     }
 
+    /**
+     * The method's header line in the source, or 0. This runs on the request thread: a line the header pattern cannot
+     * read without overflowing the stack counts as "not found" and never fails the request.
+     */
+    private static int methodLineOf(String source, String methodName, int overloadParams) {
+        try {
+            return SourceMethodExtractor.findMethodLine(source, methodName, overloadParams);
+        } catch (StackOverflowError e) {
+            return 0;
+        }
+    }
+
     /** scope=method for a method that neither the source nor the bytecode has. */
     private static boolean methodMissing(ResolvedClassInfo resolved, String scope, String methodName,
                                          CachedOutput cached, int overloadParams) {
         return "method".equals(scope) && methodName != null
-                && SourceMethodExtractor.findMethodLine(cached.source(), methodName, overloadParams) == 0
+                && methodLineOf(cached.source(), methodName, overloadParams) == 0
                 && !declaresMethod(resolved, methodName);
     }
 
