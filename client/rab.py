@@ -1051,10 +1051,13 @@ def format_batch(data: Dict[str, Any]) -> str:
                 f"{res.get('class')} · bundle={res.get('bundleId')} · {res.get('decompiler')} · {span}"
                 + (" · truncated" if res.get("truncated") else "")
             )
+            if res.get("note"):
+                lines.append(f"note: {res['note']}")
             if res.get("warnings"):
                 lines.append("warnings: " + "; ".join(res["warnings"]) + f" (try --decompiler {res.get('decompilerFallback')})")
-            if res.get("schema") is not None:
-                lines.append("schema: " + json.dumps(res["schema"], separators=(",", ":")))
+            for key in ("meta", "schema", "example"):  # --meta, and both of --schema
+                if res.get(key) is not None:
+                    lines.append(f"{key}: " + json.dumps(res[key], separators=(",", ":")))
             lines.append("```java")
             lines.append(str(res.get("source") or "").rstrip("\n"))
             lines.append("```")

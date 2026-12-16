@@ -846,6 +846,28 @@ class RabClientTests(unittest.TestCase):
         self.assertEqual(body["items"][1], {"class": "a.B", "scope": "method", "method": "run"})
         self.assertNotIn("classes", body)
 
+    def test_batch_text_shows_the_meta_example_and_note_it_asked_for(self) -> None:
+        payload = json.dumps({"format": 1, "count": 1, "truncated": False, "results": [
+            {"requested": "com.example.A", "status": 200, "result": {
+                "class": "com.example.A", "bundleId": 5, "decompiler": "Vineflower", "totalLines": 2,
+                "startLine": 1, "endLine": 2, "truncated": False,
+                "note": "Method run is in the class but was not located in the decompiled source; the whole class is shown.",
+                "source": "class A {\n}\n",
+                "meta": {"class": "com.example.A", "kind": "class", "methods": [{"name": "run"}]},
+                "schema": {"type": "object"}, "example": {"id": 1, "name": "string"}}},
+        ]})
+        rc, out, _ = self._cli(["batch", "com.example.A", "--scope", "method", "--method", "run", "--meta", "--schema"],
+                               (200, "application/json", payload, {}))
+        self.assertEqual(rc, 0)
+        sent = json.loads(RecordingHandler.requests[0]["body"])
+        self.assertEqual((sent["includeMeta"], sent["includeSchema"]), (True, True))
+        lines = out.splitlines()
+        self.assertIn("note: Method run is in the class but was not located in the decompiled source; the whole class is shown.", lines)
+        self.assertIn('meta: {"class":"com.example.A","kind":"class","methods":[{"name":"run"}]}', lines)
+        self.assertIn('schema: {"type":"object"}', lines)
+        self.assertIn('example: {"id":1,"name":"string"}', lines)
+        self.assertLess(lines.index('example: {"id":1,"name":"string"}'), lines.index("```java"))
+
     def test_batch_refuses_what_the_server_would_cut_or_reject(self) -> None:
         many = ["com.example.C%d" % i for i in range(11)]
         for argv, needle in (
