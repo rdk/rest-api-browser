@@ -92,6 +92,12 @@ export const CANCEL_GRACE_MS = 400;
 export const isSendGestureClick = (detail: number, msSinceShown: number): boolean =>
   detail > 1 || msSinceShown < CANCEL_GRACE_MS;
 
+/**
+ * Whether a click on Send is a later click of a multiple click: the gesture's first click sent already, or it
+ * cancelled and Send took Cancel's place under the pointer. A click made with the keyboard has no count (detail 0).
+ */
+export const isRepeatClick = (detail: number): boolean => detail > 1;
+
 export function tryBuild(summary: Summary, op: Operation, draft: Draft): {
   request?: BuiltRequest; url: string; parts: UrlPart[]; error?: string;
 } {

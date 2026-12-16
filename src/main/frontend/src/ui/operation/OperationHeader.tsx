@@ -1,11 +1,12 @@
-import { useRef, useState } from 'preact/hooks';
+import type { RefObject } from 'preact';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { accessFact } from '../../core/facts';
 import { fetchModuleOpenApi, moduleOpenApiFilename } from '../../core/openapi';
 import { toCurl, type BuiltRequest, type CurlAuthMode, type UrlPart } from '../../core/request';
 import { buildOperationShareUrl, buildScalpelTraceUrl } from '../../core/router';
 import type { Module, Operation } from '../../core/types';
 import { tipProps, type UiTipSpec } from '../../core/uitips';
-import { isSendGestureClick, type Draft } from '../../core/operationform';
+import { isRepeatClick, isSendGestureClick, type Draft } from '../../core/operationform';
 import type { OpenTabRequest } from '../../core/sourcetabs';
 import { formatBytes } from '../../core/bytes';
 import { BusyButton, CopyButton, download, MethodBadge, PathText, useBusyFlash, WRITE_METHODS } from '../bits';
@@ -79,10 +80,11 @@ const CURL_CHOICES: { mode: CurlAuthMode; label: string; testId: string; title: 
  * Cancel, in Send's place while a request runs. A node of its own (its key), and deaf to the rest of the gesture
  * that sent: a double click on Send must not cancel what its first click sent.
  */
-function CancelButton({ onCancel }: { onCancel: () => void }) {
+function CancelButton({ onCancel, buttonRef }: { onCancel: () => void; buttonRef: RefObject<HTMLButtonElement | null> }) {
   const shownAt = useRef(Date.now());
   return (
     <button
+      ref={buttonRef}
       class="rab-n-button rab-n-cancel-btn"
       data-testid="cancel"
       onClick={(e) => {
@@ -133,6 +135,21 @@ export function OperationHeader({
     download(new Blob([json], { type: 'application/json;charset=utf-8' }), moduleOpenApiFilename(mod));
     return 'done';
   });
+
+  // Send and Cancel are two nodes. When the one that has the focus gives way to the other, the focus goes with it:
+  // it would drop to the page, and the keyboard would lose its place at every send and every answer. Read while the
+  // old button is still there (this render), moved once the new one is (the effect).
+  const actionRef = useRef<HTMLButtonElement>(null);
+  const wasRunning = useRef(running);
+  const takeFocus = useRef(false);
+  if (wasRunning.current !== running) {
+    wasRunning.current = running;
+    takeFocus.current = !!actionRef.current && document.activeElement === actionRef.current;
+  }
+  useLayoutEffect(() => {
+    if (takeFocus.current) actionRef.current?.focus();
+    takeFocus.current = false;
+  }, [running]);
 
   return (
     <div class="rab-n-op-head">
@@ -247,12 +264,16 @@ export function OperationHeader({
       {/* Send has a row of its own: the URL keeps the header's whole width, and Send stays put whatever its length. */}
       <div class="rab-n-sendbar" data-testid="sendbar">
         {running ? (
-          <CancelButton key="cancel" onCancel={onCancel} />
+          <CancelButton key="cancel" onCancel={onCancel} buttonRef={actionRef} />
         ) : (
           <button
             key="send"
+            ref={actionRef}
             class={'rab-n-button rab-n-send' + (write ? ' write' : '') + (isDelete ? ' danger' : '')}
-            onClick={onSend}
+            onClick={(e) => {
+              // once per gesture: the second click of a double click sent already, or it was aimed at Cancel
+              if (!isRepeatClick(e.detail)) onSend();
+            }}
             disabled={!built.request}
             data-testid="send"
             {...tipProps(built.error

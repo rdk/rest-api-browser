@@ -202,6 +202,93 @@ describe('ui/OperationView', () => {
     expect(run).toHaveBeenCalledTimes(1);
   });
 
+  /** A POST operation whose request ends when the test says so: `finish()`, or `finish('aborted')` as the runner's abort does. */
+  function pendingSend(store: string) {
+    const mod = module('jira:api2', 'api/2');
+    const postOp = op('jira:api2', 'POST', 'issue', { params: [{ name: 'notify', in: 'query', type: 'string', required: false }] });
+    let resolve: ((r: unknown) => void) | undefined;
+    const finish = (error?: string) => resolve!({
+      method: 'POST', url: '/jira/rest/api/2/issue', status: 201, statusText: 'Created', ok: true, durationMs: 5,
+      size: 0, truncated: false, kind: 'empty' as const, contentType: '', headers: [], requestHeaders: [], sessionExpired: false,
+      ...(error ? { error } : {}),
+    });
+    const run = vi.fn(() => new Promise((r) => {
+      resolve = r;
+    }));
+    const abort = vi.fn(() => finish('aborted'));
+    const runner = { running: false, abort, run } as unknown as RequestRunner;
+    act(() => render(
+      <div class="rab-n">
+        <OperationView summary={summary([mod])} op={postOp} module={mod} onDraft={() => undefined} runner={runner}
+                       userStore={new UserStore(store, null)} split={0.45} onSplit={() => undefined} />
+      </div>,
+      document.body,
+    ));
+    const button = (id: 'send' | 'cancel') => document.querySelector(`[data-testid=${id}]`) as HTMLButtonElement;
+    const click = (id: 'send' | 'cancel', detail: number) => act(() => {
+      button(id).dispatchEvent(new MouseEvent('click', { bubbles: true, detail }));
+    });
+    const settle = () => act(() => new Promise<void>((r) => setTimeout(r, 0)));
+    return { run, abort, finish, button, click, settle };
+  }
+
+  it('a double click sends once: its second click on Send does nothing, after a cancel or after a fast answer', async () => {
+    let now = 1_000_000;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    const { run, abort, finish, button, click, settle } = pendingSend('test-double');
+    click('send', 1);
+    expect(run).toHaveBeenCalledTimes(1);
+    // later, a double click on Cancel: the first click cancels, Send takes Cancel's place under the second
+    now += 5000;
+    click('cancel', 1);
+    expect(abort).toHaveBeenCalledTimes(1);
+    await settle();
+    click('send', 2);
+    expect(run).toHaveBeenCalledTimes(1);
+
+    // a double click on Send with an answer that comes between its clicks
+    click('send', 1);
+    expect(run).toHaveBeenCalledTimes(2);
+    finish();
+    await settle();
+    click('send', 2);
+    click('send', 3);
+    expect(run).toHaveBeenCalledTimes(2);
+
+    // Enter or Space on the focused button is a click with no count: it sends
+    click('send', 0);
+    expect(run).toHaveBeenCalledTimes(3);
+    expect(button('cancel')).not.toBeNull();
+  });
+
+  it('keeps the keyboard focus on the button through send and answer, and leaves a focus elsewhere alone', async () => {
+    const { run, finish, button, click, settle } = pendingSend('test-focus');
+    const send = button('send');
+    send.focus();
+    expect(document.activeElement).toBe(send);
+    click('send', 0);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(button('cancel')).not.toBe(send);
+    expect(document.activeElement).toBe(button('cancel'));
+    finish();
+    await settle();
+    expect(button('send')).not.toBeNull();
+    expect(document.activeElement).toBe(button('send'));
+
+    // sent from a field with Ctrl+Enter: the focus stays in the field
+    const field = document.querySelector('input[name=notify]') as HTMLInputElement;
+    field.focus();
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true }));
+    });
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(button('cancel')).not.toBeNull();
+    expect(document.activeElement).toBe(field);
+    finish();
+    await settle();
+    expect(document.activeElement).toBe(field);
+  });
+
   it('a request restored from history says what was left out, and is not sent while its body holds the placeholder', async () => {
     const mod = module('jira:api2', 'api/2');
     const postOp = op('jira:api2', 'POST', 'user/password', { consumes: ['application/json'] });

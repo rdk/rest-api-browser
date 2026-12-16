@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  CANCEL_GRACE_MS, checkAt, countFormWarnings, emptyDraft, isSendGestureClick, regexOf, templateRegexes, tryBuild, valuesOf, withTemplateParams,
+  CANCEL_GRACE_MS, checkAt, countFormWarnings, emptyDraft, isRepeatClick, isSendGestureClick, regexOf, templateRegexes, tryBuild, valuesOf,
+  withTemplateParams,
 } from './operationform';
 import { cleanValues, restoredForm } from './historyvalues';
 import type { Operation, Summary } from './types';
@@ -112,5 +113,9 @@ describe('operationform', () => {
     expect(isSendGestureClick(1, CANCEL_GRACE_MS)).toBe(false);
     // a click from the keyboard has detail 0
     expect(isSendGestureClick(0, 1000)).toBe(false);
+  });
+
+  it('counts a second or third click on Send as the same gesture, and a keyboard click as a gesture of its own', () => {
+    expect([0, 1, 2, 3].map(isRepeatClick)).toEqual([false, false, true, true]);
   });
 });
